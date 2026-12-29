@@ -17,7 +17,7 @@ func _ready() -> void:
 	var air := Air.new(); air.shelter = 0.35; air.refresh()
 	var bbs := BBManager.new(); bbs.air = air; add_child(bbs)
 	var sfx := Sfx.new(); add_child(sfx)
-	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]))
+	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]), {"map": a[5] if a.size() > 5 else "", "wood": a[6] if a.size() > 6 else ""})
 	g = Match.new(); add_child(g)
 	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": 30})
 	if g.mode == "dominio": w.add_flags()
@@ -51,7 +51,8 @@ func _physics_process(_d: float) -> void:
 		print("hits por classe ", k)
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
-		print("placar %.0f %.0f hits %d %d espelho %s" % [g.points[0], g.points[1], h[0], h[1], w0.reflect])
+		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
+		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)
 		f.store_string(JSON.stringify({"u": g.units.map(func(u): return {"t": u.team, "c": u.cls, "p": trace[u]}), "ob": g.world.obstacles.map(func(o): return [o.c.x, o.c.y, o.half.x if o.has("half") else o.r, o.n.x if o.has("half") else 0, o.n.y if o.has("half") else 0])}))

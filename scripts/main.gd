@@ -18,6 +18,8 @@ var game: Match
 var setup := SetupPanel.new()
 var net := Net.new()
 var room := RoomPanel.new()
+var hop := HopPanel.new()
+var _air_keep: Air               ## ar do estande, devolvido depois da partida
 var fired := 0
 var t0 := 0.0
 var holes: Array[Vector2] = []
@@ -52,6 +54,8 @@ func _ready() -> void:
 	panel.refresh()
 	panel.visible = false
 	panel.closed.connect(_toggle_panel)
+	ui.add_child(hop)
+	hop.closed.connect(_toggle_hop)
 	add_child(net)
 	setup.visible = false
 	ui.add_child(setup)
@@ -96,7 +100,7 @@ func _build_menu() -> void:
 			["Partida na mata", _open_setup],
 			["Jogar com amigos (sala com código)", _open_room],
 			["Laboratório de balística", _open_lab],
-			["Ajustar réplica, BB e ar", func() -> void: _show_menu(false); _toggle_panel()],
+			["Escolher arma, hop e ar do estande", func() -> void: _show_menu(false); _toggle_panel()],
 			["Sair da sala", func() -> void: net.leave(); setup.set_room(false); start("estande"); _show_menu(true)],
 			["Sair", func() -> void: _save(); get_tree().quit()]]:
 		if d[0] == "Sair" and OS.has_feature("web"):
@@ -153,9 +157,7 @@ func _close_lab() -> void:
 	_show_menu(true)
 
 func _from_lab(s: Scenario) -> void:
-	for k in Loadout.KEYS:
-		if not k in ["name", "fire_mode", "cycle", "mag", "sight_height", "zero_dist", "zero_elev"]:
-			gun.set(k, s.l.get(k))
+	gun.set_hop(s.l.hop)                 # energia, BB e cadência continuam as da classe
 	for k in Air.KEYS:
 		var v: Variant = s.air.get(k)
 		air.set(k, v.duplicate(true) if v is Array else v)
@@ -166,11 +168,18 @@ func _from_lab(s: Scenario) -> void:
 	if game == null:
 		player.refit()
 	_close_lab()
-	hud.say("Cenário \"%s\" em uso. Luneta zerada a %d m." % [s.name, gun.zero_dist], 5)
+	hud.say("Hop e ar do cenário \"%s\" em uso. Energia e cadência são as da classe." % s.name, 5)
+
+func _toggle_hop() -> void:
+	if hop.visible:
+		hop.visible = false
+	elif player.alive and not over and not menu.visible:
+		hop.open(player)
+	_update_active()
 
 func _toggle_panel() -> void:
 	if game and not panel.visible:
-		hud.say("Na partida a réplica é a da classe. Ajuste no estande.", 3)
+		hud.say("Na partida só o hop-up é ajustável: F3", 3)
 		return
 	panel.visible = not panel.visible
 	if panel.visible:
@@ -182,16 +191,24 @@ func _toggle_panel() -> void:
 	_update_active()
 
 func _update_active() -> void:
-	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible
+	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible and not hop.visible
 	player.active = free and not over and player.alive
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
-	get_tree().paused = not free and mode == "mata" and not over and net.role == ""      # em rede o jogo não para
+	get_tree().paused = not free and not hop.visible and mode == "mata" and not over and net.role == ""      # em rede o jogo não para
 	for n: Node in [ui, self]:
 		n.process_mode = Node.PROCESS_MODE_ALWAYS
 	for n: Node in [bbs, world, player]:
 		n.process_mode = Node.PROCESS_MODE_PAUSABLE
 
 func start(m: String, cfg := {}) -> void:
+	if m == "mata" and _air_keep == null:
+		_air_keep = air.copy()
+	elif m != "mata" and _air_keep:
+		for k in Air.KEYS:
+			air.set(k, _air_keep.get(k))
+		_air_keep = null
+		air.refresh()
+	hop.visible = false
 	mode = m
 	over = false
 	get_tree().paused = false
@@ -217,11 +234,12 @@ func start(m: String, cfg := {}) -> void:
 	last_hit = ""
 	group = ""
 	hud.range_m = -1
-	air.shelter = 1.0 if m == "estande" else 0.35
-	air.origin_z = 75.0 if m == "estande" else World.BASE_Z
+	air.shelter = 1.0 if m == "estande" else 0.5
+	bbs.hide_trail = m == "mata"
+	air.origin_z = 75.0 if m == "estande" else 70.0
 	world = World.new()
 	add_child(world)
-	world.build(m, bbs, cfg.get("seed", randi()) if m == "mata" else 1)
+	world.build(m, bbs, cfg.get("seed", randi()) if m == "mata" else 1, cfg)
 	player = Player.new()
 	player.load_ = gun
 	player.ammo = player.load_.mag
@@ -247,10 +265,10 @@ func start(m: String, cfg := {}) -> void:
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
 		game.ended.connect(_end)
-		game.too_close.connect(func(by: Node3D, med: float) -> void:
+		game.too_close.connect(func(by: Node3D, _med: float) -> void:
 			if by == player:
-				hud.say("Não valeu: a menos de %d m use a pistola (2)" % med, 2.5))
-		hud.say("Tome e segure o máximo de bandeiras" if game.mode == "dominio" else "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower(), 5)
+				hud.say("Não valeu: perto demais. Use a pistola (2)", 2.5))
+		hud.say("Tome e segure os três pontos" if game.mode == "dominio" else "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower(), 5)
 	_update_active()
 
 # ---------- sala com código ----------
@@ -392,10 +410,11 @@ func _stats() -> void:
 	group = "Grupo a %d m   %d tiros   dispersão extrema %.1f cm (%.1f MOA)   raio médio %.1f cm   centro %+.1f / %+.1f cm" % [
 		world.paper_dist, holes.size(), es * 100, es / world.paper_dist * 3437.75, mr * 100, c.x * 100, c.y * 100]
 
-func _player_out(by: Node3D, dist: float, energy: float) -> void:
+func _player_out(by: Node3D, _dist: float, _energy: float) -> void:
 	_killer = by
+	hop.visible = false
 	_spect = player.cam.global_position
-	hud.say("Hit de %s (%s) a %.0f m, %.2f J" % [by.nick, Roster.CLASSES[by.cls].title, dist, energy], 5)
+	hud.say("Hit de %s (%s)" % [by.nick, Roster.CLASSES[by.cls].title] if by else "Eliminado: você ficou 3 s no spawn adversário", 5)
 	_update_active()
 
 func _end(w: int, why: String) -> void:
@@ -464,11 +483,12 @@ func _input(ev: InputEvent) -> void:
 		KEY_F1:
 			hud.help.visible = not hud.help.visible
 			hud._help_t = 0.0
-		KEY_F3: hud.perf.visible = not hud.perf.visible
+		KEY_F3: _toggle_hop()
+		KEY_F4: hud.perf.visible = not hud.perf.visible
 		KEY_V when game == null: Engine.time_scale = 0.15 if Engine.time_scale > 0.5 else 1.0
-		KEY_T: bbs.show_trail = not bbs.show_trail
-		KEY_G: follow = not follow
-		KEY_B: _rangefinder()
+		KEY_T when game == null: bbs.show_trail = not bbs.show_trail
+		KEY_G when game == null: follow = not follow
+		KEY_B when game == null: _rangefinder()
 		KEY_X: _new_paper(world.paper_dist)
 		KEY_PAGEUP: _new_paper(minf(world.paper_dist + 5, 110))
 		KEY_PAGEDOWN: _new_paper(maxf(world.paper_dist - 5, 10))
@@ -528,11 +548,17 @@ func _process(_dt: float) -> void:
 	var w := air.mean(player.global_position, 2.0) + air.fluct(player.global_position, bbs.clock)
 	if mode == "estande":
 		world.update_flag(w)
+	hud.mic = net.mic if net.role != "" else -1.0
+	hud.talking.clear()
+	if game:
+		for q in net.levels:
+			if game.peers.has(q):
+				hud.talking[game.peers[q]] = net.levels[q]
 	var s := chrono + "\n" + last_hit
 	if group != "":
 		s += "\n" + group
 	if mode == "mata":
-		s = last_hit
+		s = ""
 	else:
 		s += "\nVento agora %.1f m/s" % w.length()
 	if Engine.time_scale < 0.5:
@@ -562,13 +588,9 @@ func _load() -> bool:
 	var c := ConfigFile.new()
 	if c.load("user://ajustes.cfg") != OK:
 		return false
-	for k in Loadout.KEYS:
-		gun.set(k, c.get_value("replica", k, gun.get(k)))
-	if Roster.PRESETS.has(gun.name):              # modo de tiro vem sempre da classe atual
-		for k in ["fire_mode", "cycle"]:
-			gun.set(k, Roster.PRESETS[gun.name][k])
-		gun.burst = Roster.PRESETS[gun.name].get("burst", 0)
-		gun.burst_gap = Roster.PRESETS[gun.name].get("burst_gap", 0.0)
+	Roster.apply(gun, Roster.of(str(c.get_value("replica", "name", ""))))
+	gun.set_hop(clampf(float(c.get_value("replica", "hop", 0.5)), 0.0, 1.0))
+	gun.zero_elev = Solver.elevation_for(gun, air.calm(), gun.zero_dist)
 	for k in Air.KEYS:
 		air.set(k, c.get_value("ar", k, air.get(k)))
 	air.refresh()

@@ -4,6 +4,8 @@ extends RefCounted
 ## Frente = -Z, metros.
 
 const BLACK := Color("34373a")
+const CLOTH := Color(1, 1, 1, 0)       ## alfa 0: recebe a estampa da roupa (Wear.mat)
+const CLOTH2 := Color(0.72, 0.72, 0.72, 0)
 const STEEL := Color("565b60")
 const OLIVE := Color("55583a")
 const TAN := Color("8a7752")
@@ -25,7 +27,7 @@ static func mat() -> StandardMaterial3D:
 func tri(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
 	var n := (c - a).cross(b - a).normalized()
 	for v in [a, b, c]:
-		st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4)))
+		st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a))
 		st.set_normal(n)
 		st.add_vertex(v)
 
@@ -296,58 +298,101 @@ static func _pistol(n: Node3D, sh: bool) -> void:
 	m.node(n, "mag", sh)
 
 ## Braços em primeira pessoa segurando a arma.
-static func arms(n: Node3D, cls: String) -> void:
-	if cls == "pistol":
-		var q := Kit.new()
-		q.box(Vector3(0.05, 0.075, 0.05), Vector3(0.004, -0.055, 0.048), Color("3a3a30"))
-		q.box(Vector3(0.05, 0.06, 0.05), Vector3(-0.024, -0.062, 0.03), Color("45453a"))
-		q.cyl(0.034, 0.046, Vector3(0.01, -0.075, 0.07), Vector3(0.10, -0.20, 0.42), Color("5b6040"), 9)
-		q.cyl(0.034, 0.046, Vector3(-0.03, -0.075, 0.06), Vector3(-0.16, -0.20, 0.40), Color("5b6040"), 9)
-		q.node(n, "arms", false)
-		return
-	var fore: float = {"assault": -0.20, "dmr": -0.27, "support": -0.33, "sniper": -0.24}[cls]
+static func arms(n: Node3D, cls: String, fit := "verde_oliva") -> void:
 	var k := Kit.new()
-	var glove := Color("3a3a30")
-	var sleeve := Color("5b6040")
-	k.cyl(0.036, 0.045, Vector3(0.012, -0.10, 0.075), Vector3(0.12, -0.24, 0.36), sleeve, 9)
-	k.box(Vector3(0.05, 0.085, 0.05), Vector3(0.002, -0.075, 0.045), glove, Basis(Vector3.RIGHT, -0.35))
-	k.box(Vector3(0.016, 0.018, 0.06), Vector3(0.016, -0.035, 0.0), glove)
-	k.box(Vector3(0.066, 0.034, 0.085), Vector3(0, -0.035, fore), glove)
-	k.box(Vector3(0.014, 0.05, 0.07), Vector3(-0.032, -0.008, fore), glove)
-	k.cyl(0.034, 0.046, Vector3(-0.02, -0.055, fore + 0.03), Vector3(-0.22, -0.26, fore + 0.42), sleeve, 9)
-	k.node(n, "arms", false)
+	var glove := Color("33342f")
+	var fore: float = {"assault": -0.20, "dmr": -0.27, "support": -0.33, "sniper": -0.24, "pistol": 0.0}[cls]
+	var right := [Vector3(0.012, -0.10, 0.075), Vector3(0.12, -0.24, 0.36)]
+	var left := [Vector3(-0.02, -0.055, fore + 0.03), Vector3(-0.22, -0.26, fore + 0.42)]
+	if cls == "pistol":
+		right = [Vector3(0.01, -0.075, 0.07), Vector3(0.10, -0.20, 0.42)]
+		left = [Vector3(-0.03, -0.075, 0.06), Vector3(-0.16, -0.20, 0.40)]
+		k.box(Vector3(0.05, 0.075, 0.05), Vector3(0.004, -0.055, 0.048), glove)
+		k.box(Vector3(0.05, 0.06, 0.05), Vector3(-0.024, -0.062, 0.03), glove.lightened(0.06))
+	else:
+		k.box(Vector3(0.05, 0.085, 0.05), Vector3(0.002, -0.075, 0.045), glove, Basis(Vector3.RIGHT, -0.35))
+		k.box(Vector3(0.016, 0.018, 0.06), Vector3(0.016, -0.035, 0.0), glove)
+		k.box(Vector3(0.066, 0.034, 0.085), Vector3(0, -0.035, fore), glove)
+		k.box(Vector3(0.014, 0.05, 0.07), Vector3(-0.032, -0.008, fore), glove)
+	k.cyl(0.036, 0.046, right[0], right[1], CLOTH, 10)
+	k.cyl(0.034, 0.046, left[0], left[1], CLOTH, 10)
+	if Wear.GHILLIES.has(fit):
+		var g := RandomNumberGenerator.new()
+		g.seed = 7
+		for q in [right, left]:
+			Wear.leaves(k, fit, q[0].lerp(q[1], 0.3), q[1], 0.038, 0.046, 26, g)
+	k.node(n, "arms", false).material_override = Wear.mat(fit)
 
 # ---------- jogador visto de fora ----------
-static func soldier(n: Node3D, cls: String, team: Color, camo: Color) -> Dictionary:
-	var dark := camo.darkened(0.28)
-	var vest := Color("4b4c36")
+static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Dictionary:
+	var gear := Wear.gear(fit)
+	var dark := gear.darkened(0.35)
+	var hard := Color("26282a")
+	var ghillie: bool = Wear.GHILLIES.has(fit)
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(fit)
 	var body := Node3D.new()
 	n.add_child(body)
 	var k := Kit.new()
 	# origem do tronco no quadril (y = 0)
-	k.box(Vector3(0.34, 0.16, 0.22), Vector3(0, 0.05, 0), dark)
-	k.box(Vector3(0.38, 0.44, 0.23), Vector3(0, 0.33, 0), camo)
-	k.box(Vector3(0.40, 0.34, 0.29), Vector3(0, 0.34, 0), vest)
-	for x in [-0.12, 0.0, 0.12]:
-		k.box(Vector3(0.10, 0.13, 0.06), Vector3(x, 0.25, -0.165), vest.darkened(0.2))
-	k.box(Vector3(0.28, 0.32, 0.12), Vector3(0, 0.36, 0.19), vest.darkened(0.15))
-	k.cyl(0.055, 0.055, Vector3(0, 0.52, 0), Vector3(0, 0.62, 0), Color("a07a5f"), 8)
-	k.box(Vector3(0.16, 0.19, 0.18), Vector3(0, 0.71, -0.01), Color("a07a5f"))
-	k.box(Vector3(0.17, 0.06, 0.05), Vector3(0, 0.735, -0.095), Color("1b1d20"))             # óculos de proteção
-	k.box(Vector3(0.165, 0.08, 0.05), Vector3(0, 0.65, -0.09), dark)                         # máscara
-	k.cyl(0.118, 0.125, Vector3(0, 0.76, 0), Vector3(0, 0.81, 0), camo, 10)
-	k.cyl(0.125, 0.07, Vector3(0, 0.81, 0), Vector3(0, 0.89, 0), camo, 10)
-	k.cyl(0.128, 0.128, Vector3(0, 0.775, 0), Vector3(0, 0.80, 0), team, 10)                 # faixa do time
+	k.box(Vector3(0.33, 0.17, 0.21), Vector3(0, 0.05, 0), CLOTH2)
+	k.box(Vector3(0.345, 0.05, 0.225), Vector3(0, 0.12, 0), dark)                            # cinto
+	k.box(Vector3(0.37, 0.42, 0.22), Vector3(0, 0.33, 0), CLOTH)
+	for s in [-1.0, 1.0]:
+		k.cyl(0.075, 0.066, Vector3(s * 0.15, 0.50, 0), Vector3(s * 0.225, 0.50, 0), CLOTH, 9)
+	if not ghillie:
+		# colete porta-placas com porta-carregadores, rádio e bolsa nas costas
+		k.box(Vector3(0.30, 0.33, 0.29), Vector3(0, 0.35, 0), gear)
+		k.box(Vector3(0.40, 0.13, 0.25), Vector3(0, 0.25, 0), gear.darkened(0.12))
+		for s in [-1.0, 1.0]:
+			k.box(Vector3(0.05, 0.10, 0.27), Vector3(s * 0.12, 0.515, 0), gear.darkened(0.12))
+		for x in [-0.095, 0.0, 0.095]:
+			k.box(Vector3(0.078, 0.13, 0.05), Vector3(x, 0.26, -0.168), gear.darkened(0.2))
+			k.box(Vector3(0.05, 0.05, 0.03), Vector3(x, 0.34, -0.165), hard)
+		k.box(Vector3(0.17, 0.05, 0.035), Vector3(0, 0.44, -0.155), gear.darkened(0.2))
+		k.box(Vector3(0.055, 0.12, 0.045), Vector3(-0.165, 0.40, 0.05), hard)                # rádio
+		k.cyl(0.005, 0.003, Vector3(-0.175, 0.46, 0.05), Vector3(-0.185, 0.66, 0.06), hard, 5)
+		k.box(Vector3(0.24, 0.28, 0.09), Vector3(0, 0.36, 0.185), gear.darkened(0.15))
+	# pescoço e cabeça: balaclava, máscara telada e óculos
+	k.cyl(0.06, 0.055, Vector3(0, 0.52, 0), Vector3(0, 0.63, 0), dark, 9)
+	k.cyl(0.085, 0.09, Vector3(0, 0.62, 0), Vector3(0, 0.76, 0), dark, 11)
+	k.box(Vector3(0.15, 0.095, 0.07), Vector3(0, 0.655, -0.07), hard.lightened(0.10))        # máscara
+	k.box(Vector3(0.09, 0.055, 0.03), Vector3(0, 0.645, -0.112), hard.lightened(0.18))
+	k.box(Vector3(0.175, 0.062, 0.06), Vector3(0, 0.735, -0.072), hard)                      # óculos
+	k.box(Vector3(0.145, 0.042, 0.01), Vector3(0, 0.735, -0.104), Color("6d7f86"))
+	if ghillie:
+		for q in [[0.115, 0.125, 0.66, 0.76], [0.125, 0.105, 0.76, 0.85], [0.105, 0.05, 0.85, 0.90]]:
+			k.cyl(q[0], q[1], Vector3(0, q[2], 0.025), Vector3(0, q[3], 0.025), CLOTH2, 11)
+		Wear.leaves(k, fit, Vector3(0, 0.64, 0.02), Vector3(0, 0.90, 0.02), 0.125, 0.07, 150, g, 0.12)
+		Wear.leaves(k, fit, Vector3(0, 0.02, 0), Vector3(0, 0.58, 0), 0.20, 0.20, 420, g, 0.85)
+		Wear.leaves(k, fit, Vector3(-0.22, 0.52, 0), Vector3(0.22, 0.52, 0), 0.08, 0.08, 110, g, 0.8)
+	else:
+		# capacete com trilhos, suporte frontal e abafadores
+		for q in [[0.124, 0.128, 0.755, 0.80], [0.128, 0.112, 0.80, 0.86], [0.112, 0.07, 0.86, 0.898]]:
+			k.cyl(q[0], q[1], Vector3(0, q[2], 0.008), Vector3(0, q[3], 0.008), CLOTH if fit != "preto" else gear, 14)
+		k.box(Vector3(0.05, 0.05, 0.02), Vector3(0, 0.825, -0.118), hard)
+		for s in [-1.0, 1.0]:
+			k.box(Vector3(0.014, 0.024, 0.14), Vector3(s * 0.127, 0.79, 0.01), hard)
+			k.box(Vector3(0.035, 0.085, 0.065), Vector3(s * 0.108, 0.70, 0.015), dark)
+			k.box(Vector3(0.012, 0.09, 0.016), Vector3(s * 0.082, 0.655, -0.03), hard)           # jugular
 	# braços já na posição de tiro
 	for s in [-1.0, 1.0]:
-		k.cyl(0.065, 0.055, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), camo, 8)
-		k.cyl(0.068, 0.066, Vector3(s * 0.235, 0.45, -0.02), Vector3(s * 0.242, 0.39, -0.045), team, 8)   # braçadeira
-	k.cyl(0.052, 0.04, Vector3(0.25, 0.27, -0.10), Vector3(0.12, 0.40, -0.24), camo, 8)
-	k.cyl(0.052, 0.04, Vector3(-0.25, 0.27, -0.10), Vector3(0.05, 0.42, -0.48), camo, 8)
-	k.node(body, "torso")
-	var g := gun(cls)
-	g.position = Vector3(0.10, 0.49, -0.24)
-	body.add_child(g)
+		k.cyl(0.066, 0.056, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), CLOTH, 9)
+		k.cyl(0.07, 0.068, Vector3(s * 0.235, 0.45, -0.02), Vector3(s * 0.242, 0.39, -0.045), team, 9)   # braçadeira
+		k.box(Vector3(0.08, 0.09, 0.08), Vector3(s * 0.255, 0.275, -0.085), dark, Basis(Vector3.RIGHT, 0.4))   # cotoveleira
+	var hands := [[Vector3(0.25, 0.27, -0.10), Vector3(0.12, 0.40, -0.24)], [Vector3(-0.25, 0.27, -0.10), Vector3(0.05, 0.42, -0.48)]]
+	for q in hands:
+		k.cyl(0.052, 0.042, q[0], q[1], CLOTH, 9)
+		k.box(Vector3(0.07, 0.07, 0.08), q[1], hard)
+		if ghillie:
+			Wear.leaves(k, fit, q[0], q[0].lerp(q[1], 0.75), 0.055, 0.045, 34, g)
+	if ghillie:
+		for s in [-1.0, 1.0]:
+			Wear.leaves(k, fit, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), 0.068, 0.058, 46, g)
+	k.node(body, "torso").material_override = Wear.mat(fit)
+	var w := gun(cls)
+	w.position = Vector3(0.10, 0.49, -0.24)
+	body.add_child(w)
 	var pst: Node3D = null
 	if Roster.has_pistol(cls):
 		pst = gun("pistol")
@@ -360,24 +405,34 @@ static func soldier(n: Node3D, cls: String, team: Color, camo: Color) -> Diction
 		hip.position = Vector3(s * 0.10, 0, 0)
 		body.add_child(hip)
 		var a := Kit.new()
-		a.cyl(0.095, 0.07, Vector3.ZERO, Vector3(0, -0.42, 0), camo, 8)
-		a.node(hip)
+		a.cyl(0.098, 0.072, Vector3.ZERO, Vector3(0, -0.42, 0), CLOTH, 10)
+		a.box(Vector3(0.05, 0.15, 0.10), Vector3(s * 0.095, -0.20, 0.01), CLOTH2)            # bolso cargo
+		if ghillie:
+			Wear.leaves(a, fit, Vector3(0, -0.02, 0), Vector3(0, -0.40, 0), 0.10, 0.075, 130, g, 1.0)
+		a.node(hip).material_override = Wear.mat(fit)
 		var knee := Node3D.new()
 		knee.position = Vector3(0, -0.42, 0)
 		hip.add_child(knee)
 		var b := Kit.new()
-		b.cyl(0.07, 0.055, Vector3.ZERO, Vector3(0, -0.38, 0), camo, 8)
-		b.box(Vector3(0.11, 0.12, 0.05), Vector3(0, -0.02, -0.06), vest)
-		b.box(Vector3(0.105, 0.09, 0.26), Vector3(0, -0.41, -0.04), Color("2b2620"))
-		b.node(knee)
+		b.cyl(0.072, 0.056, Vector3.ZERO, Vector3(0, -0.36, 0), CLOTH, 10)
+		b.box(Vector3(0.12, 0.15, 0.055), Vector3(0, -0.02, -0.062), dark)                       # joelheira
+		b.box(Vector3(0.085, 0.09, 0.03), Vector3(0, -0.02, -0.098), hard.lightened(0.08))
+		b.box(Vector3(0.15, 0.022, 0.14), Vector3(0, 0.035, 0.0), dark)
+		b.box(Vector3(0.14, 0.022, 0.13), Vector3(0, -0.085, 0.0), dark)
+		b.cyl(0.062, 0.066, Vector3(0, -0.29, 0), Vector3(0, -0.42, 0), Color("2e2a24"), 9)      # bota
+		b.box(Vector3(0.10, 0.075, 0.25), Vector3(0, -0.415, -0.045), Color("2e2a24"))
+		if ghillie:
+			Wear.leaves(b, fit, Vector3(0, -0.06, 0), Vector3(0, -0.36, 0), 0.075, 0.06, 80, g, 0.9)
+		b.node(knee).material_override = Wear.mat(fit)
 		legs.append([hip, knee])
 	# pano vermelho de eliminado
 	var arm := Node3D.new()
 	arm.position = Vector3(-0.23, 0.50, 0)
 	body.add_child(arm)
 	var r := Kit.new()
-	r.cyl(0.055, 0.05, Vector3.ZERO, Vector3(0, 0.55, 0), camo, 8)
-	r.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.60, 0), Color("e0201b"))
-	r.node(arm)
+	r.cyl(0.055, 0.05, Vector3.ZERO, Vector3(0, 0.55, 0), CLOTH, 8)
+	r.box(Vector3(0.07, 0.09, 0.05), Vector3(0, 0.58, 0), hard)
+	r.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.64, 0), Color("e0201b"))
+	r.node(arm).material_override = Wear.mat(fit)
 	arm.visible = false
-	return {"body": body, "gun": g, "pistol": pst, "legs": legs, "rag": arm}
+	return {"body": body, "gun": w, "pistol": pst, "legs": legs, "rag": arm}

@@ -2,7 +2,9 @@ class_name Sfx
 extends Node3D
 ## Sons sintetizados. O atraso do som (340 m/s) é aplicado pela distância.
 
+const SHOUTS := 12               ## gritos de "morto!", cada um com voz e entonação próprias
 var _s := {}
+var _last := -1
 var _t := 0.0
 var _queue: Array = []
 var _voices: Array[AudioStreamPlayer3D] = []
@@ -18,6 +20,11 @@ func _ready() -> void:
 	_s["madeira"] = _make(0.08, func(t: float) -> float: return sin(t * 3900) * exp(-t * 70) * 0.8)
 	_s["corpo"] = _make(0.09, func(t: float) -> float: return sin(t * 900) * exp(-t * 50) * 0.9)
 	_s["zunido"] = _make(0.14, func(t: float) -> float: return (randf() * 2 - 1) * exp(-pow((t - 0.05) * 30, 2)) * 0.5)
+	# gatilho sem BB: elétrica gira solta e bate oca; mola e pistola só estalam
+	_s["vazio_aeg"] = _make(0.22, func(t: float) -> float: return sin(t * TAU * (310.0 + 900.0 * t)) * exp(-t * 14) * 0.28 + (randf() * 2 - 1) * exp(-absf(t - 0.11) * 160) * 0.30)
+	_s["vazio"] = _make(0.07, func(t: float) -> float: return ((randf() * 2 - 1) * 0.5 + sin(t * 21000) * 0.5) * (exp(-t * 260) + 0.6 * exp(-absf(t - 0.028) * 320)) * 0.55)
+	for i in SHOUTS:
+		_s["morto%d" % i] = load("res://audio/morto_%02d.wav" % (i + 1))
 	_s["hit"] = _make(0.5, func(t: float) -> float: return signf(sin(t * TAU * (210 - 60 * t))) * exp(-pow((t - 0.2) * 5, 2)) * 0.25)
 
 func _make(dur: float, f: Callable) -> AudioStreamWAV:
@@ -31,6 +38,14 @@ func _make(dur: float, f: Callable) -> AudioStreamWAV:
 	w.mix_rate = 22050
 	w.data = d
 	return w
+
+## "Morto!", numa entonação sorteada que não repete a anterior.
+func shout(pos: Vector3) -> void:
+	var i := randi() % SHOUTS
+	if i == _last:
+		i = (i + 1) % SHOUTS
+	_last = i
+	play("morto%d" % i, pos, 6.0)
 
 ## Toca com o atraso do som. Vozes fixas: em tiroteio, a mais antiga é reaproveitada.
 func play(id: String, pos: Vector3, vol := 0.0) -> void:

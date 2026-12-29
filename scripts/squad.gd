@@ -98,7 +98,7 @@ func _plan() -> void:
 func _split(bots: Array) -> void:
 	var n := bots.size()
 	var c := _center(bots)
-	var count := clampi(ceili(n / 3.0), 1, 4)
+	var count := clampi(ceili(n / 3.0), 1, game.flags.size())
 	var rank := []
 	for i in game.flags.size():
 		var f: Dictionary = game.flags[i]
@@ -169,7 +169,7 @@ func _split_hunt(bots: Array) -> void:
 		if q.hunt == Vector2.INF:
 			q.hunt = game.base(1 - id) * 0.15 + Vector2((i * 2 - count + 1) * 38.0, 0)
 		elif c.distance_to(q.hunt) < 15.0:
-			q.hunt = Vector2(randf_range(-95, 95), randf_range(-95, 95))
+			q.hunt = legal(Vector2(randf_range(-0.75, 0.75), randf_range(-0.75, 0.75)) * Nav.LIM)
 
 ## Sem contato: avançar por lances. Metade anda, metade cobre.
 func _advance(q: Cell, c: Vector2) -> void:
@@ -281,7 +281,7 @@ func _engage(q: Cell, c: Vector2, cs: Array) -> void:
 		q.side = -1.0 if score[-1.0] < score[1.0] else 1.0
 		q.side_t = now()
 	for i in supp.size():
-		supp[i].order("suprimir", _safe(focus - d * supp[i].ideal()) + d.orthogonal() * (i * 9.0 - supp.size() * 4.0) * -q.side, focus)
+		supp[i].order("suprimir", legal(focus - d * supp[i].ideal()) + d.orthogonal() * (i * 9.0 - supp.size() * 4.0) * -q.side, focus)
 	for i in flank.size():
 		var s := q.side if i < 2 or flank.size() < 4 else -q.side      # com gente sobrando, pinça
 		flank[i].flank(focus, d, s, i)
@@ -290,11 +290,15 @@ func _engage(q: Cell, c: Vector2, cs: Array) -> void:
 		# cobre o foco e também o lado por onde o inimigo pode contornar
 		var a := (i % 3 - 1) * 0.45
 		var face := b.p2() + (focus - b.p2()).rotated(a)
-		b.order("segurar", _safe(focus - d * b.ideal()) + d.orthogonal() * (i * 11.0 - hold.size() * 5.0), face if i > 0 else focus)
+		b.order("segurar", legal(focus - d * b.ideal()) + d.orthogonal() * (i * 11.0 - hold.size() * 5.0), face if i > 0 else focus)
 
-## No Domínio ninguém monta posição dentro da base adversária.
-func _safe(p: Vector2) -> Vector2:
-	if game.mode == "dominio":
-		var s := signf(game.base(1 - id).y)
-		p.y = minf(p.y * s, World.BASE_Z - 32.0) * s
+## Ponto permitido: dentro do mapa e fora do spawn adversário.
+func legal(p: Vector2) -> Vector2:
+	p = p.clamp(Vector2.ONE * (6 - Nav.LIM), Vector2.ONE * (Nav.LIM - 6))
+	var b := game.base(1 - id)
+	var d := p - b
+	if d.length() < World.ZONE_R + 4.0:
+		if d.dot(b) > -4.0:          # atrás do spawn não há saída: volta para o lado do centro
+			d = d.slide(b.normalized()) - b.normalized() * 8.0
+		p = (b + d.normalized() * (World.ZONE_R + 4.0)).clamp(Vector2.ONE * (6 - Nav.LIM), Vector2.ONE * (Nav.LIM - 6))
 	return p

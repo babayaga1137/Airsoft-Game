@@ -13,10 +13,10 @@ const CLASSES := {
 		"reload": 2.8, "spare": 5, "speed": 0.93, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
 	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S", "optic": "iron", "zoom": [1.2, 1.2],
-		"reload": 6.5, "spare": 2, "speed": 0.8, "range": [15.0, 45.0], "limit": 1,
+		"reload": 6.5, "spare": 2, "speed": 0.85, "range": [15.0, 45.0], "limit": 1,
 		"group": "60 cm a 30 m", "text": "Bursts de 8 BBs para prender o adversário no abrigo. Um por equipe."},
 	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N", "optic": "scope", "zoom": [6.0, 10.0],
-		"reload": 3.2, "spare": 6, "speed": 0.95, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
+		"reload": 3.2, "spare": 6, "speed": 0.85, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
 }
 const PRESETS := {

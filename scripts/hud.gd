@@ -15,6 +15,9 @@ var feed: Array = []             ## [texto, time, segundos restantes]
 var top := Label.new()
 var perf := Label.new()
 var _help_t := 0.0
+var _wind_v := Vector2.ZERO
+var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem sala
+var talking := {}                ## unidade -> nível da voz
 var board := RichTextLabel.new()
 
 func _ready() -> void:
@@ -67,15 +70,15 @@ C agachar   Z deitar
 Roda zoom da luneta
 Shift (na luneta) prender o ar
 Setas torre 0.1 mrad   0 zera torre
-R recarregar   B telêmetro
+R recarregar   F3 hop-up
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q e E inclinam o corpo
 F ou botão do meio: marcar inimigo
 Tab placar
-F1 ajuda   F3 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
-Tab ajustar réplica, BB e ar
+F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
+Tab escolher arma, hop e ar
 V câmera lenta   T rastro   G seguir BB
-PgUp/PgDn alvo de papel   X limpar alvo
+B telêmetro   PgUp/PgDn alvo de papel   X limpar alvo
 F1 ocultar ajuda   Esc menu""")
 
 func add_feed(t: String, team: int) -> void:
@@ -101,11 +104,18 @@ func _process(dt: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	var l := player.load_
-	var s := "%s   BB %.2f g   %.2f J   %s\n" % [l.name, l.mass_g, l.energy, player.stance]
-	s += "Munição %d/%d%s%s" % [player.ammo, l.mag, "  +%d carreg." % player.spare if player.spare >= 0 else "", "   recarregando..." if player.reload_t > 0 else ("   ciclando ferrolho" if player.cooldown > 0.05 and l.fire_mode == "ferrolho" else "")]
-	s += "   Torre %+.1f / %+.1f mrad   Zero %d m" % [player.click_e, player.click_w, l.zero_dist]
-	if range_m > 0:
-		s += "   Telêmetro %.1f m" % range_m
+	var s := ""
+	if game:
+		# na partida o jogador não sabe quantas BBs restam nem a que distância está
+		s = "%s   %s%s" % [Roster.info(player.wep).gun, player.stance, "   recarregando..." if player.reload_t > 0 else ""]
+		if player.click_e != 0.0 or player.click_w != 0.0:
+			s += "   Torre %+.1f / %+.1f mrad" % [player.click_e, player.click_w]
+	else:
+		s = "%s   BB %.2f g   %.2f J   %s\n" % [l.name, l.mass_g, l.energy, player.stance]
+		s += "Munição %d/%d%s" % [player.ammo, l.mag, "   recarregando..." if player.reload_t > 0 else ("   ciclando ferrolho" if player.cooldown > 0.05 and l.fire_mode == "ferrolho" else "")]
+		s += "   Torre %+.1f / %+.1f mrad   Zero %d m" % [player.click_e, player.click_w, l.zero_dist]
+		if range_m > 0:
+			s += "   Telêmetro %.1f m" % range_m
 	if player.scoped and player.optic == "scope":
 		s += "\nZoom %.1fx   Fôlego %s" % [player.zoom, "|".repeat(int(player.breath * 4))]
 	info.text = s if player.alive else ""
@@ -208,13 +218,18 @@ func _match_draw() -> void:
 		var a := player.cam.global_position
 		var h := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, a - player.cam.global_basis.z * player.load_.med, 3, [player.get_rid()]))
 		if not h.is_empty() and h.collider is Bot and h.collider.team != player.team:
-			var t := "Perto demais: mínimo de %d m. Pistola na tecla 2" % player.load_.med
+			var t := "Perto demais. Pistola na tecla 2"
 			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))
 			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
 	# bandeiras: estado no alto e direção no terreno
+	_wind(font)
+	if player.alive and game.zone.has(player):
+		var s := "Área do spawn adversário. Saia em %d" % ceili(Match.ZONE_TIME - game.zone[player])
+		draw_rect(Rect2(0, size.y * 0.30, size.x, 62), Color(0.55, 0.05, 0.03, 0.78))
+		draw_string(font, Vector2(0, size.y * 0.30 + 41), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, Color.WHITE)
 	for i in game.flags.size():
 		var f: Dictionary = game.flags[i]
-		_flag_box(font, Vector2(size.x * 0.5 + (i - 2) * 44.0, 62.0), f, 15.0)
+		_flag_box(font, Vector2(size.x * 0.5 + (i - (game.flags.size() - 1) * 0.5) * 44.0, 62.0), f, 15.0)
 		if player.alive and player.p2().distance_to(f.pos) < Match.FLAG_R:
 			var s := "%s, %s" % [f.id, f.name]
 			draw_string_outline(font, Vector2(0, 142), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, 6, Color(0, 0, 0, 0.8))
@@ -225,9 +240,6 @@ func _match_draw() -> void:
 				var s := cam.unproject_position(p)
 				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s) and s.y > 150.0:
 					_flag_box(font, s, f, 11.0)
-					var m := "%d m" % cam.global_position.distance_to(p)
-					draw_string_outline(font, s + Vector2(-40, 26), m, HORIZONTAL_ALIGNMENT_CENTER, 80, 12, 4, Color(0, 0, 0, 0.7))
-					draw_string(font, s + Vector2(-40, 26), m, HORIZONTAL_ALIGNMENT_CENTER, 80, 12, Color.WHITE)
 	# companheiros
 	if cam and not player.scope_on():
 		for u in game.squads[game.my_team()].units:
@@ -241,6 +253,8 @@ func _match_draw() -> void:
 				continue
 			var col := Match.COLORS[game.my_team()]
 			draw_colored_polygon(PackedVector2Array([s, s + Vector2(-5, -8), s + Vector2(5, -8)]), col)
+			if talking.get(u, 0.0) > 0.03:
+				draw_arc(s + Vector2(0, -4), 11.0, 0, TAU, 20, Color("7ee081"), 2.0, true)
 			if cam.global_position.distance_to(p) < 45.0:
 				draw_string_outline(font, s + Vector2(-60, -12), u.nick, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color(0, 0, 0, 0.7))
 				draw_string(font, s + Vector2(-60, -12), u.nick, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, col.lightened(0.45))
@@ -254,6 +268,32 @@ func _match_draw() -> void:
 		draw_string(font, Vector2(size.x - w - 20, y - 20), f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, c)
 		y -= 21.0
 	_minimap(font)
+	if mic >= 0.0:
+		var c := Vector2(size.x - 234, size.y - 30)
+		draw_circle(c, 6.0 + minf(mic, 0.5) * 16.0, Color(0.9, 0.2, 0.15, 0.35))
+		draw_circle(c, 6.0, Color("e8402f"))
+		draw_string_outline(font, c + Vector2(-140, 5), "Microfone aberto", HORIZONTAL_ALIGNMENT_RIGHT, 126, 14, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, c + Vector2(-140, 5), "Microfone aberto", HORIZONTAL_ALIGNMENT_RIGHT, 126, 14, Color.WHITE)
+
+## Vento em relação a quem joga: a seta aponta para onde ele sopra (cima = em frente).
+func _wind(font: Font) -> void:
+	var c := Vector2(64, 74)
+	var w := bbs.air.mean(player.global_position, 2.0) + bbs.air.fluct(player.global_position, bbs.clock)
+	var v := Vector2(w.x, w.z)
+	_wind_v = _wind_v.lerp(v, 0.06)
+	draw_circle(c, 40.0, Color(0.08, 0.10, 0.09, 0.72))
+	draw_arc(c, 40.0, 0, TAU, 48, Color(1, 1, 1, 0.25), 1.5, true)
+	draw_line(c + Vector2(0, -40), c + Vector2(0, -34), Color.WHITE, 2.0)
+	var d := _wind_v.rotated(player.yaw)
+	if d.length() > 0.02:
+		d = d.normalized()
+		var o := d.orthogonal()
+		var k := Color("22c3e6")
+		draw_line(c - d * 24.0, c + d * 12.0, k, 4.0, true)
+		draw_colored_polygon(PackedVector2Array([c + d * 28.0, c + d * 10.0 + o * 10.0, c + d * 10.0 - o * 10.0]), k)
+	var t := "Vento %.1f m/s" % _wind_v.length()
+	draw_string_outline(font, c + Vector2(-60, 62), t, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, 5, Color(0, 0, 0, 0.8))
+	draw_string(font, c + Vector2(-60, 62), t, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, Color.WHITE)
 
 ## Letra da bandeira na cor do dono, com a captura em andamento na barra de baixo.
 func _flag_box(font: Font, at: Vector2, f: Dictionary, h: float) -> void:

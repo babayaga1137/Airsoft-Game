@@ -1,4 +1,4 @@
-# AirsoftSim: game design 0.5
+# AirsoftSim: game design 0.6
 
 ## Visão
 Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
@@ -17,11 +17,12 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 |---|---|---|---|---|
 | Energia | 1,5 J | 1,9 J | 1,5 J | 2,4 J |
 | BB | 0,28 g | 0,36 g | 0,28 g | 0,45 g |
-| Tiro | auto, 15/s | semi, até 3,6/s | bursts de 8 a 22/s, pausa de 0,8 s | ferrolho, 2 s |
+| Tiro | semi, até 8/s | semi, até 2/s | bursts de 8 a 22/s, pausa de 0,8 s | ferrolho, 2 s |
 | Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 60 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
 | Mira | holográfica, anel de 65 MOA | luneta 2 a 4x | ferro, aro e massa | luneta 6 a 10x |
 | Carregador | 120 | 100 | 1200 | 28 |
+| Velocidade andando | 3,2 m/s | 3,0 m/s | 2,7 m/s | 2,7 m/s |
 | Limite por time | não | não | 1 | não |
 
 ### De onde vêm
@@ -33,30 +34,43 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 
 A luneta amplia só dentro da lente; o resto da visão fica normal. Todas as miras estão alinhadas ao eixo óptico, e a torre e o zero seguem valendo.
 
-O Support só é firme deitado: em pé treme 2,2x mais e sobe mais no coice. Em 10 partidas simuladas de cada versão, caiu de 6,4 para 3,1 hits por bot.
+O Support só é firme deitado: em pé treme 2,2x mais e sobe mais no coice.
+
+Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência são da classe.
+
+## Mapa
+Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (145 a 250 m de lado), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
+Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas: Azul 26, Amarelo 30.
 
 ## Modos
-- **Domínio**: bandeira no centro, 1 ponto por segundo de posse, vence quem fizer 150. Volta em ondas de 15 s, no ponto da base mais longe dos adversários.
+- **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 4 a 9 min.
+- Volta: de 10 a 25 s, proporcional à distância entre o local do hit e a própria base.
+- Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
+- Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
+- Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
 
 Ricochete não conta como hit. Fogo amigo é opcional.
 
 ## IA
-**Time (`squad.gd`)**, 1 vez por segundo: junta o que todos viram e ouviram, escolhe um foco e distribui papéis.
+**Time (`squad.gd`)**, 1 vez por segundo: junta o que todos viram e ouviram, divide os bots em grupos por ponto disputado; cada grupo tem um foco e papéis.
 - Suprimir: support sempre, mais quem já vê o foco.
 - Flanquear: assaults, por arco de 21 a 34 m, pelo lado com menos adversários. Esperam agachados até a base de fogo atirar, por no máximo 5 s.
 - Segurar: sniper e DMR, em leque, cobrindo também os lados por onde o inimigo pode contornar.
-- Domínio: parte do time vai para a bandeira mesmo sob contato.
+- Domínio: parte do grupo vai para o ponto mesmo sob contato.
 - Sem contato: avança por lances, metade anda e metade cobre.
 
 **Indivíduo (`bot.gd`)**, 5 vezes por segundo:
-- Enxerga por cone de visão, distância, postura, movimento e folhagem no caminho. Ouve tiros com posição aproximada. Não sabe onde você está sem ver, ouvir ou ser avisado (exceção: na Eliminação, com 5 ou menos em jogo e sem contato, o rádio dá uma pista com erro de até uns 16 m).
-- Usa troncos, toras e barricadas; espia, recolhe, muda de abrigo.
+- Enxerga por cone de visão, distância, postura, movimento e folhagem no caminho. Ouve tiros com posição aproximada. Não sabe onde você está sem ver, ouvir ou ser avisado (exceção: na Eliminação, depois de 35 s sem contato, o rádio dá uma pista com erro de até uns 16 m).
+- Usa troncos, toras e barricadas; espia inclinando o corpo, recolhe, muda de abrigo.
 - BB que passa perto gera supressão: recolhe mais, espia menos e erra mais. Você também sofre: a mira treme e a borda da tela escurece.
 - Compensa queda e movimento do alvo com a tabela balística da própria arma, mais um erro humano conforme o nível.
 - Não atira com companheiro na linha.
 
-Medição em lote: `godot --headless --path . --fixed-fps 60 -s tools/simulate.gd -- dominio 6 Veterano 600 1`
+Medição em lote: `godot --headless --path . --fixed-fps 60 -s tools/simulate.gd -- dominio 8 Veterano 1300 1`
+
+## Roupas
+30 estampas para todas as classes e 13 ghillies para o Sniper: Novritsch (7 cores), Oak Master (4) e KTN (2). As cores do MultiCam vêm da paleta publicada na Wikipédia; as demais são aproximações minhas. Os bots sorteiam a roupa. Os times se distinguem só pelas braçadeiras.
 
 ## Distância mínima
 DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo avisa. As duas classes levam pistola GBB: 1,0 J, BB de 0,25 g, 24 tiros, grupo de cerca de 45 cm a 20 m (arbitrado). Teclas 1 e 2. Os bots trocam sozinhos.
@@ -67,6 +81,7 @@ DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo 
 - As poses dos outros são mostradas 0,1 s atrás, para o movimento ficar liso.
 - Conexão direta entre navegadores (WebRTC). O serviço público gratuito do PeerJS só apresenta um ao outro. Ele não tem garantia de disponibilidade; para algo permanente, dá para rodar um PeerServer próprio e trocar o endereço em `web/net.js`.
 - Sem proteção contra trapaça: é para jogar entre conhecidos.
+- Voz: uma conexão de áudio entre cada par de jogadores, com volume e direção pela posição. O navegador pede permissão; sem ela não se entra na sala.
 - Se quem criou sai, a sala acaba.
 
 ## Em aberto

@@ -8,6 +8,8 @@ const PACE := {"em pé": 1.0, "agachado": 0.5, "deitado": 0.18}
 ## Dificuldade: erro de mira (mrad), reação (s), visão, recuperação da supressão
 const SKILL := {"Recruta": [15.0, 0.85, 0.5, 0.15], "Veterano": [10.0, 0.5, 0.75, 0.22], "Elite": [5.5, 0.28, 1.15, 0.32]}
 
+const WINDAGE := {"Recruta": 0.3, "Veterano": 0.75, "Elite": 0.95}
+
 var game: Match
 var squad: Squad
 var foe: Squad
@@ -21,6 +23,7 @@ var team := 0
 var cls := "assault"
 var nick := ""
 var skill := "Veterano"
+var fit := ""                   ## roupa
 
 # estado comum a Player e Bot
 var alive := true
@@ -112,13 +115,12 @@ func _ready() -> void:
 	_col.shape = _cap
 	_col.position.y = 0.88
 	add_child(_col)
-	var camo: Color = [Color("6b6f48"), Color("7a6a48"), Color("5a6248")].pick_random()
-	_body = Kit.soldier(self, cls, Match.COLORS[team], camo)
+	_body = Kit.soldier(self, cls, Match.COLORS[team], Wear.valid(cls, fit))
 	_think = randf() * 0.2
 	ammo = gun.mag
 	spare = Roster.CLASSES[cls].spare
 	_ammo2 = guns.pistol.mag
-	yaw = PI if team == 1 else 0.0
+	yaw = game.facing(team)
 
 ## Inclinação: lean de -1 (esquerda) a +1 (direita). Deslocamento lateral da cabeça, em m.
 const LEAN := {"em pé": 0.38, "agachado": 0.30, "deitado": 0.16}
@@ -171,7 +173,7 @@ func order(kind: String, pos: Vector2, look: Vector2) -> void:
 		face = look
 		return
 	task = kind
-	post = pos.clamp(Vector2.ONE * (7 - Nav.LIM), Vector2.ONE * (Nav.LIM - 7))
+	post = squad.legal(pos)
 	face = look
 	if kind != "flanquear":
 		legs_wp.clear()
@@ -201,8 +203,8 @@ func suppress(k: float, from: Node3D) -> void:
 		squad.report(from, from.p2(), 5.0)
 	if puppet:
 		return
-		if target == null and randf() < 0.3:
-			face = from.p2()
+	if target == null and is_instance_valid(from) and randf() < 0.3:
+		face = from.p2()
 	if cov_k != null and out and supp > 0.5:
 		out = false
 		peek_t = randf_range(0.5, 1.1) * (1.0 + supp * 1.8)
@@ -299,6 +301,10 @@ func threat() -> Vector2:
 func _decide(dt: float) -> void:
 	var t := threat()
 	_cov_cd -= dt
+	if game.zone.has(self):              # entrou no spawn adversário: sai já
+		_leave_cover()
+		_go(squad.legal(p2()), true)
+		return
 	if cov_k != null:
 		var ref := t if t != Vector2.INF else face
 		var s := Nav.spot(cov_k, ref)
@@ -421,10 +427,10 @@ func _do_flank(dt: float) -> void:
 func _go(p: Vector2, r: bool, avoid := Vector2.INF) -> void:
 	run = r
 	_set_stance("em pé" if r or supp < 0.2 else "agachado")
-	if dest != Vector2.INF and dest.distance_to(p) < 2.0 and _pi < path.size():
+	if dest != Vector2.INF and dest.distance_to(squad.legal(p)) < 2.0 and _pi < path.size():
 		return
-	dest = p
-	path = nav.path(p2(), p, avoid, 15.0 if avoid != Vector2.INF else 0.0)
+	dest = squad.legal(p)
+	path = nav.path(p2(), dest, avoid, 15.0 if avoid != Vector2.INF else 0.0, game.base(1 - team))
 	_pi = 1 if path.size() > 1 else 0
 
 func _set_stance(s: String) -> void:
@@ -444,6 +450,8 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 		if s.is_empty():
 			continue
 		var h: Vector2 = s.hide
+		if h.distance_to(game.base(1 - team)) < World.ZONE_R + 2.0:
+			continue
 		var d := h.distance_to(t)
 		var c := p2().distance_to(h) * (1.4 if urgent else 0.6) + around.distance_to(h) * 0.5
 		c += maxf(0.0, rg[0] - d) * 0.5 + maxf(0.0, d - rg[1]) * 0.35
@@ -534,12 +542,12 @@ func _friend_line(t: Vector2) -> void:
 func _w3(p: Vector2, h: float) -> Vector3:
 	return Vector3(p.x, world.height(p.x, p.y) + h, p.y)
 
-func _solution(d: float) -> Vector2:
+func _solution(d: float) -> Vector3:
 	for i in range(1, table.size()):
 		if d <= table[i][0]:
 			var f: float = (d - table[i - 1][0]) / (table[i][0] - table[i - 1][0])
-			return Vector2(lerpf(table[i - 1][1], table[i][1], f), lerpf(table[i - 1][2], table[i][2], f))
-	return Vector2(table[-1][1], table[-1][2])
+			return Vector3(lerpf(table[i - 1][1], table[i][1], f), lerpf(table[i - 1][2], table[i][2], f), lerpf(table[i - 1][3], table[i][3], f))
+	return Vector3(table[-1][1], table[-1][2], table[-1][3])
 
 func _aim(dt: float) -> void:
 	_cool = maxf(-0.05, _cool - dt)
@@ -569,6 +577,9 @@ func _aim(dt: float) -> void:
 	var sol := _solution(clampf(d, 10.0, 78.0))
 	if seen:
 		pt += Vector3(target.velocity.x, 0, target.velocity.z) * sol.y * 0.85
+	# vento: compensa a deriva lateral, melhor quanto mais experiente
+	var across := Vector3(pt.z - mz.z, 0, mz.x - pt.x).normalized() * -1.0
+	pt -= across * (bbs.air.mean(mz, 2.0).dot(across) * sol.z * WINDAGE[skill])
 	# erro de mira: vagueia, diminui com o tempo no alvo, cresce com movimento e supressão
 	_err_t -= dt
 	if _err_t <= 0.0:
@@ -744,7 +755,8 @@ func hit(_by: Node3D) -> void:
 	stance = "em pé"
 	_out_t = 0.0
 	(_body.rag as Node3D).visible = true
-	sfx.play("hit", global_position + Vector3.UP * 1.6, 2.0)
+	sfx.play("hit", global_position + Vector3.UP * 1.6, -4.0)
+	sfx.shout(global_position + Vector3.UP * 1.6)
 
 func revive(p: Vector2) -> void:
 	alive = true

@@ -1,4 +1,4 @@
-# AirsoftSim 0.5
+# AirsoftSim 0.6
 
 Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, não por animação.
 
@@ -7,12 +7,13 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 2. Importar > escolha `project.godot` desta pasta > F5.
 
 ## Partida
-Menu > Partida na mata: classe, tamanho dos times, nível da IA e modo. O design completo está em `DESIGN.md`.
-No estande, as teclas 1 a 4 trocam de classe. F3 mostra o desempenho.
+Menu > Partida na mata: classe, tamanho dos times, roupa, tamanho do mapa, nível da IA e modo. O design completo está em `DESIGN.md`.
+No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, F3 abre o hop-up e F4 mostra o desempenho.
 
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
 Todos usam o mesmo `AirsoftSim.html`. Quem cria deve manter a janela visível.
+O microfone é obrigatório e fica aberto no saguão e na partida. Na partida, a voz perde volume com a distância e some a 45 m, para os dois times.
 
 ## Versão para navegador
 `AirsoftSim.html` abre com dois cliques no Chrome ou Edge, sem instalar nada. Para gerar de novo:
@@ -38,7 +39,7 @@ Menu inicial > Laboratório de balística. Usa o mesmo motor das partidas.
 - Esquerda: parâmetros de lançador, projétil, ambiente e calibração. O "?" explica cada um, e a etiqueta diz se o valor é conhecido, medido ou estimado.
 - Centro: vista 3D (arrastar gira, botão direito move, roda aproxima, clique no traço vai àquele ponto), linha do tempo e gráficos.
 - Direita: telemetria, cenários (JSON e CSV), dispersão (Monte Carlo) e método com validação.
-- "Usar no jogo" leva o cenário para o estande e a mata.
+- "Usar no jogo" leva o hop e o ar do cenário para o estande. Energia, BB e cadência são fixas por classe fora do laboratório.
 - Espaço reproduz ou pausa. Esc volta ao menu.
 
 O CSV usa ponto e vírgula e vírgula decimal, para abrir direto no Excel em português.
@@ -60,4 +61,6 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - `lab.gd` interface do laboratório; `lab_view.gd` vista 3D; `chart.gd` gráficos; `params.gd` controles e explicações
 - `scenario.gd` cenário e JSON; `track.gd` telemetria; `monte_carlo.gd` séries; `fit.gd` calibração; `validation.gd` testes
 - Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação
+- Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados por `tools/gritos.py`: para usar gravações de verdade, troque os WAV mantendo os nomes.
+- Voz e sala: `net.gd` e `web/net.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

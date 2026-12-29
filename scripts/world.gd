@@ -2,19 +2,33 @@ class_name World
 extends Node3D
 ## Cenários: "estande" (plano, alvos medidos) e "mata" (relevo, araucárias, sub-bosque).
 
-const SIZE := 270.0
-const BASE_Z := 108.0
-## Tipos de local que o sorteio espalha pelo mapa.
-const SITES := {"cabana": "Cabana", "serraria": "Serraria", "bunker": "Bunker", "trincheira": "Trincheira", "deposito": "Depósito"}
+## Parâmetros do gerador. Cada partida sorteia um mapa a partir da semente; tudo é
+## espelhado em relação ao centro, então os dois times jogam no mesmo terreno.
+const SIZES := {"pequeno": [72.0, 80.0], "medio": [90.0, 100.0], "grande": [112.0, 124.0]}   ## meia largura, m
+const WOODS := {"aberta": 0.6, "media": 1.0, "fechada": 1.4}      ## densidade relativa da mata
+const TREES := 0.0125           ## árvores por m²
+const BUSHES := 0.0385          ## moitas por m²
+const BASE_IN := 22.0           ## do spawn até o limite do mapa, m
+const BASE_TURN := 0.45         ## quanto a linha entre os spawns pode girar, rad
+const SITE_SIDE := [0.42, 0.60] ## afastamento lateral de A e C, fração da meia largura
+const SITE_SHIFT := 12.0        ## A e C podem ficar até isto mais perto de um dos times, m
+const RELIEF := [4.0, 8.5]      ## amplitude do relevo, m
+const SITES := {"cabana": "Cabana", "serraria": "Serraria", "clareira": "Clareira", "trincheira": "Trincheira", "ruina": "Ruína"}
+const ZONE_R := 30.0            ## área do spawn onde o adversário não pode ficar, m
+
+var half := 85.0
+var map_seed := 0
+var bases: Array = [Vector2(0, 70), Vector2(0, -70)]
+var flags: Array = []           ## [{id, name, pos}]
+var axis := Vector2(0, 1)       ## do centro para o spawn azul
+var relief := 6.5
+var wood := 1.0
 const CHUNK := 45.0             ## a mata é desenhada em blocos, para descartar o que está fora da tela
 var mode := "estande"
 var paper: StaticBody3D
 var paper_dist := 50.0
 var flag: Node3D
 var obstacles: Array = []       ## para a navegação e os abrigos dos bots
-var flags: Array = []            ## [{id, name, kind, pos, turn}], sorteadas a cada partida
-var reflect := false            ## metade amarela: espelho em z ou giro de 180 graus
-var _amp := 6.5
 var _forts: Array = []          ## só barricadas
 var _cloth: Array = []
 var _hills := FastNoiseLite.new()
@@ -23,14 +37,24 @@ var _mats := {}
 func height(x: float, z: float) -> float:
 	if mode == "estande":
 		return 0.0
-	# plano junto às bandeiras e às bases
-	var k := smoothstep(4.0, 22.0, BASE_Z + 14.0 - absf(z)) if absf(x) < 60.0 else 1.0
-	k = lerpf(k, 1.0, smoothstep(40.0, 60.0, absf(x)))
+	# plano junto aos pontos e aos spawns
+	var k := 1.0
+	var p := Vector2(x, z)
 	for f in flags:
-		var d: float = Vector2(x, z).distance_to(f.pos)
-		if d < 26.0:
-			k *= smoothstep(9.0, 26.0, d)
-	return (_hills.get_noise_2d(x, z) * _amp + _hills.get_noise_2d(x * 4.0, z * 4.0 + 900.0) * 0.6) * k
+		var d: float = p.distance_squared_to(f.pos)
+		if d < 676.0:
+			k *= smoothstep(9.0, 26.0, sqrt(d))
+	for b: Vector2 in bases:
+		var d := p.distance_squared_to(b)
+		if d < 1225.0:
+			k *= smoothstep(16.0, 35.0, sqrt(d))
+	if k <= 0.0:
+		return 0.0
+	return (_n(x, z) * relief + _n(x * 4.0, z * 4.0) * 0.4) * k
+
+## Ruído igual em p e -p.
+func _n(x: float, z: float) -> float:
+	return (_hills.get_noise_2d(x, z) + _hills.get_noise_2d(-x, -z)) * 0.7
 
 func mat(c: Color, rough := 0.95) -> StandardMaterial3D:
 	if not _mats.has(c):
@@ -40,13 +64,15 @@ func mat(c: Color, rough := 0.95) -> StandardMaterial3D:
 		_mats[c] = m
 	return _mats[c]
 
-func build(which: String, bbs: BBManager, rng_seed: int) -> void:
+func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 	mode = which
+	map_seed = rng_seed
 	seed(rng_seed)
 	_hills.seed = rng_seed
 	_hills.frequency = 0.012
 	if mode == "mata":
-		_plan()
+		_plan(opt)
+		Nav.LIM = int(half) - 1
 	_light()
 	_ground()
 	if mode == "estande":
@@ -54,6 +80,22 @@ func build(which: String, bbs: BBManager, rng_seed: int) -> void:
 	else:
 		_forest(bbs)
 	randomize()
+
+## Sorteia as medidas do mapa: tamanho, direção dos spawns, pontos e vegetação.
+func _plan(opt: Dictionary) -> void:
+	var pick := func(d: Dictionary, k: String) -> String: return k if d.has(k) else d.keys().pick_random()
+	var sz: Array = SIZES[pick.call(SIZES, opt.get("map", ""))]
+	half = randf_range(sz[0], sz[1])
+	wood = WOODS[pick.call(WOODS, opt.get("wood", ""))]
+	relief = randf_range(RELIEF[0], RELIEF[1])
+	axis = Vector2(0, 1).rotated(randf_range(-BASE_TURN, BASE_TURN))
+	var b := axis * (half - BASE_IN) / maxf(absf(axis.y), absf(axis.x))
+	bases = [b, -b]
+	var a := axis.orthogonal() * half * randf_range(SITE_SIDE[0], SITE_SIDE[1]) * (1.0 if randf() < 0.5 else -1.0) + axis * randf_range(-SITE_SHIFT, SITE_SHIFT)
+	var kinds := SITES.keys()
+	kinds.shuffle()
+	flags = [{"id": "A", "name": SITES[kinds[0]], "kind": kinds[0], "pos": a}, {"id": "B", "name": SITES[kinds[1]], "kind": kinds[1], "pos": Vector2.ZERO},
+		{"id": "C", "name": SITES[kinds[0]], "kind": kinds[0], "pos": -a}]
 
 func _light() -> void:
 	var sun := DirectionalLight3D.new()
@@ -78,11 +120,11 @@ func _light() -> void:
 	add_child(we)
 
 func _ground() -> void:
-	var n := 2 if mode == "estande" else 136
+	var n := 2 if mode == "estande" else int(half)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half := SIZE * 0.5
-	var step := SIZE / (n - 1)
+	var half := self.half
+	var step := half * 2.0 / (n - 1)
 	var base := Color(0.17, 0.23, 0.10) if mode == "estande" else Color(0.27, 0.25, 0.16)
 	for j in n:
 		for i in n:
@@ -295,47 +337,52 @@ func _forest(bbs: BBManager) -> void:
 	var bush: Array[Transform3D] = []
 	var small: Array[Transform3D] = []
 	var bodies := {}
-	var half := SIZE * 0.5 - 4.0
-	for i in randi_range(700, 960):
-		var x := randf_range(-half, half)
-		var z := randf_range(-half, half)
+	var lim := half - 4.0
+	var area := pow(lim * 2.0, 2)
+	for i in int(area * TREES * wood * 0.5):
+		var x := randf_range(-lim, lim)
+		var z := randf_range(-lim, lim)
 		if _reserved(x, z, 0.8):
 			continue
 		var big := randf() < 0.45
 		var rad := randf_range(0.2, 0.42) if big else randf_range(0.06, 0.16)
 		var h := randf_range(13, 20) if big else randf_range(5, 9)
 		var y := height(x, z) - 0.3
-		t.append(Transform3D(Basis.from_scale(Vector3(rad, h, rad)), Vector3(x, y + h * 0.5, z)))
-		if big:
-			for k in 3:
-				var w := randf_range(2.6, 3.8) * (1.0 - 0.18 * k)
-				c.append(Transform3D(Basis.from_scale(Vector3(w, 0.9, w)), Vector3(x, y + h - k * 1.4, z)))
-		else:
-			small.append(Transform3D(Basis.from_scale(Vector3(1.5, 1.7, 1.5)), Vector3(x, y + h, z)))
-		var cs := CollisionShape3D.new()
-		var sh := CylinderShape3D.new()
-		sh.radius = rad * 0.95
-		sh.height = h
-		cs.shape = sh
-		cs.position = Vector3(x, y + h * 0.5, z)
-		var key := Vector2i(floori(x / CHUNK), floori(z / CHUNK))
-		if not bodies.has(key):
-			var sb := StaticBody3D.new()
-			sb.set_meta("kind", "madeira")
-			add_child(sb)
-			bodies[key] = sb
-		bodies[key].add_child(cs)
-		obstacles.append({"c": Vector2(x, z), "r": rad})
-	for i in randi_range(2200, 3000):
-		var x := randf_range(-half, half)
-		var z := randf_range(-half, half)
+		for m: float in [1.0, -1.0]:
+			var p := Vector3(x * m, y, z * m)
+			t.append(Transform3D(Basis.from_scale(Vector3(rad, h, rad)), p + Vector3.UP * h * 0.5))
+			if big:
+				for k in 3:
+					var w := randf_range(2.6, 3.8) * (1.0 - 0.18 * k)
+					c.append(Transform3D(Basis.from_scale(Vector3(w, 0.9, w)), p + Vector3.UP * (h - k * 1.4)))
+			else:
+				small.append(Transform3D(Basis.from_scale(Vector3(1.5, 1.7, 1.5)), p + Vector3.UP * h))
+			var cs := CollisionShape3D.new()
+			var sh := CylinderShape3D.new()
+			sh.radius = rad * 0.95
+			sh.height = h
+			cs.shape = sh
+			cs.position = p + Vector3.UP * h * 0.5
+			var key := Vector2i(floori(p.x / CHUNK), floori(p.z / CHUNK))
+			if not bodies.has(key):
+				var sb := StaticBody3D.new()
+				sb.set_meta("kind", "madeira")
+				add_child(sb)
+				bodies[key] = sb
+			bodies[key].add_child(cs)
+			obstacles.append({"c": Vector2(p.x, p.z), "r": rad})
+	for i in int(area * BUSHES * wood * 0.5):
+		var x := randf_range(-lim, lim)
+		var z := randf_range(-lim, lim)
 		if _reserved(x, z, -1.0):
 			continue
 		var tall := randf() < 0.38            # moitas altas quebram as linhas de visão longas
 		var r := randf_range(1.0, 1.7) if tall else randf_range(0.45, 1.1)
-		var p := Vector3(x, height(x, z) + r * (0.75 if tall else 0.5), z)
-		bush.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * r), p))
-		bbs.add_leaf(p, r)
+		var y := height(x, z) + r * (0.75 if tall else 0.5)
+		for m: float in [1.0, -1.0]:
+			var p := Vector3(x * m, y, z * m)
+			bush.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * r), p))
+			bbs.add_leaf(p, r)
 	_multi(trunk, Color(0.30, 0.24, 0.19), t)
 	_multi(crown, Color(0.13, 0.24, 0.13), c)
 	_multi(tuft, Color(0.20, 0.33, 0.14), small)
@@ -347,32 +394,58 @@ func _forest(bbs: BBManager) -> void:
 			w.set_meta("kind", "chao")
 			var cs := CollisionShape3D.new()
 			var sh := BoxShape3D.new()
-			sh.size = Vector3(1, 40, SIZE) if ax == 0 else Vector3(SIZE, 40, 1)
+			sh.size = Vector3(1, 60, half * 2.0) if ax == 0 else Vector3(half * 2.0, 60, 1)
 			cs.shape = sh
 			w.add_child(cs)
-			w.position = Vector3(s * (half + 2.0), 0, 0) if ax == 0 else Vector3(0, 0, s * (half + 2.0))
+			w.position = Vector3(s * (lim + 2.0), 0, 0) if ax == 0 else Vector3(0, 0, s * (lim + 2.0))
 			add_child(w)
 
-## Áreas livres: bases, bandeira e volta das barricadas.
+	_tape()
+
+## Áreas livres: spawns, pontos e volta das barricadas.
 func _reserved(x: float, z: float, m: float) -> bool:
 	var p := Vector2(x, z)
-	if absf(z) > BASE_Z - 6.0 and absf(x) < 26.0:
-		return true
+	for b: Vector2 in bases:
+		if p.distance_to(b) < 17.0:
+			return true
 	for f in flags:
 		if p.distance_to(f.pos) < 7.0 + m:
 			return true
 	for o in _forts:
-		if p.distance_to(o.c) < o.half.x + 0.9 + m:
+		var d: float = o.half.x + 0.9 + m
+		if p.distance_squared_to(o.c) < d * d:
 			return true
 	return false
 
+## Fita vermelha e branca no limite da área de cada spawn.
+func _tape() -> void:
+	for t in 2:
+		var k := Kit.new()
+		var n := 56
+		var last := Vector3.INF
+		for i in n + 1:
+			var p: Vector2 = bases[t] + Vector2.from_angle(i * TAU / n) * ZONE_R
+			if maxf(absf(p.x), absf(p.y)) > half - 3.0:
+				last = Vector3.INF
+				continue
+			var q := Vector3(p.x, height(p.x, p.y), p.y)
+			k.box(Vector3(0.05, 1.25, 0.05), q + Vector3.UP * 0.62, Color("7a5a3a"))
+			if last != Vector3.INF:
+				for u in 6:
+					var a := last.lerp(q, u / 6.0) + Vector3.UP * (1.08 - 0.10 * sin(PI * u / 6.0))
+					var b := last.lerp(q, (u + 1) / 6.0) + Vector3.UP * (1.08 - 0.10 * sin(PI * (u + 1) / 6.0))
+					var c := Color("e0241c") if u % 2 == 0 else Color("f2f2ee")
+					var h := Vector3.UP * 0.09
+					k.quad(a, a + h, b + h, b, c)
+					k.quad(b, b + h, a + h, a, c)
+			last = q
+		k.node(self, "", false)
+
 ## Barricadas e abrigos, espelhados para nenhum lado levar vantagem.
 ## kind: 0 tábuas, 1 tora, 2 sacos de areia, 3 parede de cabana.
-func _place(x: float, z: float, half: float, h: float, yaw: float, kind: int, once := false) -> void:
-	for s in (1 if once else 2):
-		var c := Vector2(x, z) if s == 0 else _mirror(Vector2(x, z))
-		if s == 1:
-			yaw = -yaw if reflect else yaw
+func _place(x: float, z: float, half: float, h: float, yaw: float, kind: int) -> void:
+	for s in ([1.0, -1.0] if absf(z) + absf(x) > 0.1 else [1.0]):
+		var c: Vector2 = Vector2(x, z) * s
 		var y := height(c.x, c.y)
 		var b: Node3D
 		var thick: float = [0.16, h, 0.5, 0.22][kind]
@@ -407,89 +480,52 @@ func _place(x: float, z: float, half: float, h: float, yaw: float, kind: int, on
 		obstacles.append(o)
 		_forts.append(o)
 
-func _mirror(p: Vector2) -> Vector2:
-	return Vector2(p.x, -p.y) if reflect else -p
+## Peças de cada tipo de ponto: [dx, dz, meia largura, altura, giro, tipo].
+const PIECES := {
+	"cabana": [[-4.2, 5.0, 1.7, 2.3, 0.0, 3], [3.6, 5.0, 2.3, 2.3, 0.0, 3], [-4.0, -5.0, 2.0, 2.3, 0.0, 3], [4.2, -5.0, 1.7, 2.3, 0.0, 3],
+		[-6.0, 2.6, 2.3, 2.3, PI / 2, 3], [-6.0, -3.4, 1.5, 2.3, PI / 2, 3], [6.0, 3.4, 1.5, 2.3, PI / 2, 3], [6.0, -2.6, 2.3, 2.3, PI / 2, 3],
+		[-6.0, -0.8, 1.0, 1.0, PI / 2, 3], [0.2, 5.0, 1.1, 1.0, 0.0, 3]],
+	"serraria": [[-5.5, 4.5, 2.4, 0.95, 0.3, 1], [5.0, 5.5, 2.2, 0.95, -0.4, 1], [-6.5, -3.0, 2.2, 0.95, 1.3, 1], [6.8, -2.0, 1.8, 2.1, 1.7, 0],
+		[0.5, -6.5, 2.0, 2.1, 0.1, 0], [0.0, 8.8, 1.8, 2.1, -0.1, 0], [-10.5, 1.0, 1.6, 1.1, 1.5, 2]],
+	"clareira": [[5.0, 5.0, 1.6, 1.1, 0.78, 2], [-5.0, 5.0, 1.6, 1.1, -0.78, 2], [-5.0, -5.0, 1.6, 1.1, 0.78, 2], [5.0, -5.0, 1.6, 1.1, -0.78, 2],
+		[11.0, 1.0, 1.4, 2.1, 1.45, 0], [-11.0, -1.0, 1.4, 2.1, 1.45, 0], [3.0, 12.0, 1.6, 2.1, 0.2, 0], [-3.0, -12.0, 1.6, 2.1, 0.2, 0]],
+	"trincheira": [[-4.6, 3.0, 1.9, 1.1, 0.12, 2], [0.4, 3.5, 1.9, 1.1, -0.08, 2], [5.2, 2.7, 1.7, 1.1, -0.3, 2], [-5.0, -2.8, 1.8, 1.1, -0.2, 2],
+		[-0.2, -3.4, 1.9, 1.1, 0.06, 2], [4.8, -3.0, 1.9, 1.1, 0.15, 2], [9.8, 0.0, 1.5, 2.1, 1.57, 0], [-9.8, 0.0, 1.5, 2.1, 1.57, 0]],
+	"ruina": [[-3.5, 5.5, 1.6, 2.3, 0.05, 3], [-5.6, 3.4, 1.8, 1.5, PI / 2, 3], [4.0, 4.6, 1.5, 1.0, -0.1, 3], [6.2, -0.5, 2.0, 2.3, PI / 2, 3],
+		[-1.0, 0.8, 1.6, 2.3, 0.0, 3], [2.5, -5.5, 1.9, 2.3, 0.0, 3], [-4.8, -4.6, 1.6, 1.0, 0.4, 3], [-9.0, -1.0, 1.6, 0.9, 1.2, 1]]}
 
-## Sorteia relevo e bandeiras. A e B ficam na metade azul, D e E são o reflexo delas,
-## C fica à mesma distância das duas bases.
-func _plan() -> void:
-	reflect = randf() < 0.5
-	_amp = randf_range(3.5, 9.0)
-	_hills.frequency = randf_range(0.009, 0.015)
-	var kinds := SITES.keys()
-	kinds.shuffle()
-	var c := Vector2(randf_range(-38, 38), 0) if reflect else Vector2.ZERO
-	var a := Vector2.ZERO
-	var b := Vector2.ZERO
-	for i in 200:
-		a = Vector2(randf_range(-98, -26), randf_range(24, 74))
-		b = Vector2(randf_range(26, 98), randf_range(24, 74))
-		if a.distance_to(b) > 70.0 and a.distance_to(c) > 46.0 and b.distance_to(c) > 46.0 and absf(a.distance_to(base_pos()) - b.distance_to(base_pos())) < 40.0:
-			break
-	var ta := randi() % 4
-	var tb := randi() % 4
-	flags = [{"id": "A", "pos": a, "kind": kinds[0], "turn": ta}, {"id": "B", "pos": b, "kind": kinds[1], "turn": tb},
-		{"id": "C", "pos": c, "kind": kinds[2], "turn": randi() % 2}]
-	var rest := [{"pos": _mirror(a), "kind": kinds[0]}, {"pos": _mirror(b), "kind": kinds[1]}]
-	rest.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.pos.x < q.pos.x)
-	for i in 2:
-		rest[i].id = ["D", "E"][i]
-		flags.append(rest[i])
-	for f in flags:
-		f.name = SITES[f.kind]
-
-func base_pos() -> Vector2:
-	return Vector2(0, BASE_Z)
-
-## Peças de cada local, em volta da bandeira: [x, z, meia largura, altura, giro, tipo].
-func _pieces(kind: String) -> Array:
-	match kind:
-		"cabana":       # ruína com portas e janelas
-			return [[-4.2, 5.0, 1.7, 2.3, 0.0, 3], [3.6, 5.0, 2.3, 2.3, 0.0, 3], [0.2, 5.0, 1.1, 1.0, 0.0, 3], [-4.0, -5.0, 2.0, 2.3, 0.0, 3], [4.2, -5.0, 1.7, 2.3, 0.0, 3],
-				[-6.0, 2.6, 2.3, 2.3, PI / 2, 3], [-6.0, -3.4, 1.5, 2.3, PI / 2, 3], [-6.0, -0.8, 1.0, 1.0, PI / 2, 3], [6.0, 3.4, 1.5, 2.3, PI / 2, 3], [6.0, -2.6, 2.3, 2.3, PI / 2, 3]]
-		"serraria":     # pilhas de toras e tábuas
-			return [[-5.5, 4.5, 2.4, 0.95, 0.3, 1], [5.0, 5.5, 2.2, 0.95, -0.4, 1], [-6.5, -3.0, 2.2, 0.95, 1.3, 1], [6.8, -2.0, 1.8, 2.1, 1.7, 0],
-				[0.5, -6.5, 2.0, 2.1, 0.1, 0], [0.0, 8.8, 1.8, 2.1, -0.1, 0], [-10.5, 1.0, 1.6, 1.1, 1.5, 2]]
-		"bunker":       # sacos de areia em volta e quebra-vento
-			return [[0.0, 6.5, 2.2, 1.1, 0.0, 2], [0.0, -6.5, 2.2, 1.1, 0.0, 2], [6.5, 0.0, 2.2, 1.1, PI / 2, 2], [-6.5, 0.0, 2.2, 1.1, PI / 2, 2],
-				[7.5, 8.0, 1.5, 2.1, 0.7, 0], [-7.5, -8.0, 1.5, 2.1, 0.7, 0]]
-		"trincheira":   # duas linhas de sacos com passagens
-			return [[-6.0, 4.2, 2.6, 1.1, 0.0, 2], [1.0, 4.2, 2.4, 1.1, 0.0, 2], [7.6, 4.2, 1.8, 1.1, 0.0, 2], [-7.6, -4.2, 1.8, 1.1, 0.0, 2], [-1.0, -4.2, 2.4, 1.1, 0.0, 2], [6.0, -4.2, 2.6, 1.1, 0.0, 2],
-				[-10.6, 0.0, 1.4, 2.1, PI / 2, 0], [10.6, 0.0, 1.4, 2.1, PI / 2, 0]]
-	return [[-5.0, 5.0, 2.6, 2.4, 0.0, 3], [-7.4, 2.8, 2.0, 2.4, PI / 2, 3], [5.0, -5.0, 2.6, 2.4, 0.0, 3], [7.4, -2.8, 2.0, 2.4, PI / 2, 3],
-		[4.5, 4.0, 1.1, 1.1, 0.5, 3], [-4.5, -4.0, 1.1, 1.1, 0.5, 3], [0.5, 8.5, 1.4, 2.1, 0.2, 0], [-0.5, -8.5, 1.4, 2.1, 0.2, 0]]      # depósito
+func _site(kind: String, at: Vector2) -> void:
+	var turn := randf_range(-PI, PI)
+	for q in PIECES[kind]:
+		# no centro, cada peça já ganha a sua cópia espelhada
+		if at == Vector2.ZERO and not (q[1] > 0.01 or absf(q[1]) <= 0.01 and q[0] > 0.0):
+			continue
+		var x: float = q[0] * cos(turn) + q[1] * sin(turn)
+		var z: float = -q[0] * sin(turn) + q[1] * cos(turn)
+		_place(at.x + x, at.y + z, q[2], q[3], q[4] + turn, q[5])
 
 func _fort() -> void:
-	for i in 3:
-		var f: Dictionary = flags[i]
-		for q in _pieces(f.kind):
-			var p := Vector2(q[0], q[1])
-			for k in f.turn:
-				p = p.orthogonal()            # (x, z) -> (z, -x): giro de +90 graus em torno de y
-			p += f.pos
-			if i == 2:                    # C: só metade das peças; o reflexo faz a outra
-				if p.y < -0.5 or absf(p.y) <= 0.5 and not reflect and p.x < f.pos.x:
-					continue
-				if absf(p.y) <= 0.5 and reflect:
-					_place(p.x, 0.0, q[2], q[3], q[4] + f.turn * PI / 2, q[5], true)
-					continue
-			_place(p.x, p.y, q[2], q[3], q[4] + f.turn * PI / 2, q[5])
-	# saída de cada base
-	for x in [-30.0, -18.0, -7.0, 7.0, 18.0, 30.0]:
-		_place(x, BASE_Z - 11.0 + absf(x) * 0.12, 1.5, 2.1, 0.0, 0)
+	_site(flags[1].kind, Vector2.ZERO)
+	_site(flags[0].kind, flags[0].pos)
+	# proteção na saída do spawn
+	var side := axis.orthogonal()
+	var face := atan2(axis.x, axis.y)
+	for u: float in [-21.0, -9.0, 3.0, 14.0, 25.0]:
+		var p: Vector2 = bases[0] - axis * (15.0 - absf(u) * 0.25) + side * u
+		if maxf(absf(p.x), absf(p.y)) < half - 6.0:
+			_place(p.x, p.y, 1.6, 2.1, face, 0)
 	# resto do mapa: malha com variação
-	var dens := randf_range(0.55, 0.85)
-	for i in range(-7, 8):
-		for j in 6:
-			var x := i * 16.5 + randf_range(-6, 6)
-			var z := 9.0 + j * 15.0 + randf_range(-5, 5)
-			var free := randf() < dens
+	var m := ceili(half * 1.4 / 15.0)
+	for i in range(-m, m + 1):
+		for j in m + 1:
+			var p := side * (i * 15.5 + randf_range(-5, 5)) + axis * (8.0 + j * 14.5 + randf_range(-4, 4))
+			var free := randf() < 0.75 and maxf(absf(p.x), absf(p.y)) < half - 7.0 and p.distance_to(bases[0]) > 25.0
 			for q in flags:
-				if Vector2(x, z).distance_to(q.pos) < 15.0:
+				if p.distance_to(q.pos) < 15.0:
 					free = false
 			if free:
 				var k := randi() % 3
-				_place(x, z, randf_range(1.1, 1.9), [2.1, 0.9, 1.1][k], randf_range(-0.6, 0.6), k)
+				_place(p.x, p.y, randf_range(1.1, 1.9), [2.1, 0.9, 1.1][k], face + randf_range(-0.6, 0.6), k)
 
 func _log(half: float, r: float, p: Vector3) -> Node3D:
 	var b := StaticBody3D.new()

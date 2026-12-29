@@ -7,13 +7,17 @@ signal back
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 
-var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 12}
+var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 12, "map": "", "wood": ""}
 var _cards := {}
 var _name := Label.new()
 var _text := Label.new()
 var _stats := RichTextLabel.new()
 var _vp := SubViewport.new()
 var _pivot := Node3D.new()
+var _vp2 := SubViewport.new()
+var _man := Node3D.new()
+var _fit := OptionButton.new()
+var _man_team := 0
 var _comp := Label.new()
 var room := false                ## saguão de uma sala
 var host := true
@@ -75,31 +79,23 @@ func _ready() -> void:
 	l.size_flags_horizontal = SIZE_EXPAND_FILL
 	l.size_flags_stretch_ratio = 1.3
 	h.add_child(l)
-	var box := SubViewportContainer.new()
-	box.stretch = true
-	box.size_flags_vertical = SIZE_EXPAND_FILL
-	box.custom_minimum_size.y = 200
-	l.add_child(box)
-	_vp.own_world_3d = true
-	_vp.msaa_3d = Viewport.MSAA_4X
-	box.add_child(_vp)
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("39434b")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color.WHITE
-	env.ambient_light_energy = 0.9
-	var we := WorldEnvironment.new()
-	we.environment = env
-	_vp.add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-40, 50, 0)
-	sun.light_energy = 1.6
-	_vp.add_child(sun)
-	var cam := Camera3D.new()
-	cam.fov = 24
-	cam.position = Vector3(0, 0.0, 1.75)
-	_vp.add_child(cam)
+	var views := HBoxContainer.new()
+	views.add_theme_constant_override("separation", 10)
+	views.size_flags_vertical = SIZE_EXPAND_FILL
+	l.add_child(views)
+	var man := VBoxContainer.new()
+	man.custom_minimum_size.x = 270
+	views.add_child(man)
+	_view(man, _vp2, Vector3(0, 0.90, 4.6), 27.0)
+	_vp2.add_child(_man)
+	_fit.focus_mode = FOCUS_NONE
+	_fit.item_selected.connect(func(i: int) -> void:
+		Wear.choose(cfg.cls, _fit.get_item_metadata(i))
+		_dress()
+		if room:
+			pick_changed.emit(cfg.cls, team))
+	man.add_child(_fit)
+	_view(views, _vp, Vector3(0, 0.0, 2.05), 24.0)
 	_vp.add_child(_pivot)
 	_name.add_theme_font_size_override("font_size", 22)
 	_name.add_theme_color_override("font_color", Color("22c3e6"))
@@ -118,9 +114,11 @@ func _ready() -> void:
 	r.add_child(_box)
 	_build_room()
 	_head(r, "Regras", 20)
-	_opts(r, "Modo", "mode", [["dominio", "Domínio (5 bandeiras)"], ["eliminacao", "Eliminação"]])
+	_opts(r, "Modo", "mode", [["dominio", "Domínio (3 pontos)"], ["eliminacao", "Eliminação"]])
 	_num(r, "Bots no time azul", "allies", 0, 11, 1)
 	_num(r, "Bots no time amarelo", "foes", 0, 12, 1)
+	_opts(r, "Tamanho do mapa", "map", [["", "Sorteado"], ["pequeno", "Pequeno"], ["medio", "Médio"], ["grande", "Grande"]])
+	_opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
 	_opts(r, "Nível da IA", "skill", [["Recruta", "Recruta"], ["Veterano", "Veterano"], ["Elite", "Elite"]])
 	_num(r, "Tempo (min)", "minutes", 3, 40, 1)
 	var ff := CheckButton.new()
@@ -158,6 +156,43 @@ func _ready() -> void:
 			b.add_theme_stylebox_override("hover", x)
 			b.add_theme_font_size_override("font_size", 20)
 	pick(cfg.cls)
+
+## Quadro 3D com luz e câmera próprias.
+func _view(parent: Node, vp: SubViewport, at: Vector3, fov: float) -> void:
+	var box := SubViewportContainer.new()
+	box.stretch = true
+	box.size_flags_vertical = SIZE_EXPAND_FILL
+	box.size_flags_horizontal = SIZE_EXPAND_FILL
+	box.custom_minimum_size.y = 200
+	parent.add_child(box)
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	box.add_child(vp)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("39434b")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color.WHITE
+	env.ambient_light_energy = 0.9
+	var we := WorldEnvironment.new()
+	we.environment = env
+	vp.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-40, 50, 0)
+	sun.light_energy = 1.4
+	vp.add_child(sun)
+	var cam := Camera3D.new()
+	cam.fov = fov
+	cam.position = at
+	vp.add_child(cam)
+
+func _dress() -> void:
+	for n in _man.get_children():
+		n.queue_free()
+	var n := Node3D.new()
+	_man.add_child(n)
+	var q := Kit.soldier(n, cfg.cls, Match.COLORS[team], Wear.chosen(cfg.cls))
+	(q.body as Node3D).position.y = 0.84
 
 func _head(p: Node, t: String, fs: int) -> void:
 	var l := Label.new()
@@ -225,6 +260,14 @@ func pick(c: String) -> void:
 		_cards[k].set_pressed_no_signal(k == c)
 	for n in _pivot.get_children():
 		n.queue_free()
+	_fit.clear()
+	var on := Wear.chosen(c)
+	for q in Wear.options(c):
+		_fit.add_item(Wear.title(q))
+		_fit.set_item_metadata(_fit.item_count - 1, q)
+		if q == on:
+			_fit.select(_fit.item_count - 1)
+	_dress()
 	var g := Kit.gun(c, false)
 	var mid: float = (Kit.muzzle_z(c) + 0.36) * 0.5
 	g.position = Vector3(0, 0.03, -mid)
@@ -236,7 +279,7 @@ func pick(c: String) -> void:
 	var v := sqrt(2.0 * p.energy / (p.mass_g * 1e-3))
 	var rate := "bursts de %d (%d/s), pausa de %.1f s" % [p.burst, roundi(1.0 / p.cycle), p.burst_gap] if p.fire_mode == "burst" else "%d BBs por segundo" % roundi(1.0 / p.cycle) if p.fire_mode == "auto" else ("semi, até %.0f por segundo" % (1.0 / p.cycle) if p.fire_mode == "semi" else "ferrolho, %.1f s por tiro" % p.cycle)
 	_stats.text = "[table=4]" + "".join([["Energia", "%.1f J" % p.energy], ["Cadência", rate], ["BB", "%.2f g a %d m/s" % [p.mass_g, v]],
-		["Carregador", "%d + %d extras" % [p.mag, i.spare]], ["Distância de uso", "%d a %d m" % [i.range[0], i.range[1]]], ["Distância mínima", "%d m; perto, pistola de 1.0 J" % i.med if i.has("med") else "não tem"], ["Grupo (10 tiros)", i.get("group", "")]].map(
+		["Carregador", "%d BBs + %d extras" % [p.mag, i.spare]], ["Distância de uso", "%d a %d m" % [i.range[0], i.range[1]]], ["Distância mínima", "%d m; perto, pistola de 1.0 J" % i.med if i.has("med") else "não tem"], ["Grupo (10 tiros)", i.get("group", "")]].map(
 		func(r: Array) -> String: return "[cell padding=0,2,12,2][color=#9aa7b2]%s[/color][/cell][cell padding=0,2,26,2]%s[/cell]" % r)) + "[/table]"
 	_teams()
 
@@ -303,7 +346,8 @@ func show_room(people: Dictionary, me: String, c: Dictionary, running: bool) -> 
 	_people.text = s + "[/table]" + ("\n[color=#9aa7b2]Partida em andamento. Você entra na próxima.[/color]" if running and not host else "")
 	if people.has(me):
 		team = int(people[me].team)
-		if people[me].cls != cfg.cls:
+		if people[me].cls != cfg.cls or team != _man_team:
+			_man_team = team
 			pick(people[me].cls)
 	_teams()
 
@@ -322,6 +366,8 @@ func _teams() -> void:
 	_comp.text = "Seu time: você (%s)%s\nAdversários: %s" % [Roster.CLASSES[cfg.cls].title, ", " + f.call(Roster.squad(cfg.allies, [cfg.cls])) if cfg.allies > 0 else "", f.call(Roster.squad(cfg.foes, []))]
 
 func _process(dt: float) -> void:
+	_vp2.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	if is_visible_in_tree():
+		_man.rotation.y = PI + 0.45 + sin(Time.get_ticks_msec() * 0.0004) * 1.1
 		_pivot.rotation.y = -PI / 2 + sin(Time.get_ticks_msec() * 0.0005) * 0.7

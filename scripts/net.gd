@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 6
+const VERSION := 7
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 240.0                        ## posição em 1/240 m (cabe até 136 m)
@@ -33,6 +33,10 @@ var _off := 0.0                          ## relógio de quem hospeda - relógio 
 var _synced := false
 var _last := -1.0
 var _silent := 0.0
+var _voice_t := 0.0
+var mic := -1.0                          ## nível do próprio microfone
+var voice_raw := ""
+var levels := {}                         ## id -> nível da voz recebida
 
 func _ready() -> void:
 	if available():
@@ -52,7 +56,7 @@ func create(n: String, c: Dictionary) -> void:
 	code = ""
 	for i in 5:
 		code += LETTERS[randi() % LETTERS.length()]
-	people = {me: {"nick": nick, "cls": c.cls, "team": 0}}
+	people = {me: {"nick": nick, "cls": c.cls, "team": 0, "fit": Wear.chosen(c.cls)}}
 	_js.host(code)
 
 func enter(c: String, n: String) -> void:
@@ -73,6 +77,8 @@ func _reset() -> void:
 	people = {}
 	game = null
 	_synced = false
+	mic = -1.0
+	levels.clear()
 	_shots.clear()
 
 static func clean(n: String) -> String:
@@ -99,7 +105,7 @@ func _event(a: Array) -> void:
 		"open":
 			if role == "client":
 				me = ""
-				_json("host", {"t": "hello", "v": VERSION, "nick": nick, "cls": cfg.get("cls", "assault")})
+				_json("host", {"t": "hello", "v": VERSION, "nick": nick, "cls": cfg.get("cls", "assault"), "fit": Wear.chosen(cfg.get("cls", "assault"))})
 		"close":
 			if role == "client":
 				_fail("A sala foi fechada ou a conexão caiu.")
@@ -156,13 +162,15 @@ func _allowed(id: String, cls: String, team: int) -> bool:
 
 ## Escolha de classe ou time de quem está nesta máquina.
 func choose(cls: String, team: int) -> bool:
+	var fit := Wear.chosen(cls)
 	if role == "client":
-		_json("host", {"t": "pick", "cls": cls, "team": team})
+		_json("host", {"t": "pick", "cls": cls, "team": team, "fit": fit})
 		return true
 	if not _allowed(me, cls, team):
 		return false
 	people[me].cls = cls
 	people[me].team = team
+	people[me].fit = fit
 	_lobby()
 	return true
 
@@ -182,7 +190,7 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				return
 			var team := 0 if _count(0) <= _count(1) else 1
 			var cls := str(d.get("cls", "assault"))
-			people[peer] = {"nick": clean(str(d.get("nick", ""))), "cls": cls if _allowed(peer, cls, team) else "assault", "team": team}
+			people[peer] = {"nick": clean(str(d.get("nick", ""))), "cls": cls if _allowed(peer, cls, team) else "assault", "team": team, "fit": str(d.get("fit", "")).left(24)}
 			_json(peer, {"t": "you", "id": peer})
 			_lobby()
 		"pick":
@@ -193,6 +201,7 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				if ok:
 					people[peer].cls = c
 					people[peer].team = t
+					people[peer].fit = str(d.get("fit", "")).left(24)
 				_lobby()
 				if not ok:
 					_json(peer, {"t": "say", "m": "Já há um Support nesse time."})
@@ -235,6 +244,12 @@ func _from_host(d: Dictionary) -> void:
 				if game.mode == "dominio":
 					game.respawn[who] = float(d.r)
 				game.apply_hit(who, by, float(d.d), float(d.e))
+		"out":
+			if game:
+				var u: Node3D = game.units[int(d.a)]
+				if game.mode == "dominio":
+					game.respawn[u] = float(d.r)
+				game.apply_out(u)
 		"rev":
 			if game:
 				var u: Node3D = game.units[int(d.a)]
@@ -284,6 +299,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 	if role == "host":
 		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float) -> void:
 			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "r": snappedf(g.back_time(who.team, who.p2()), 0.1)}))
+		g.out_called.connect(func(u: Node3D) -> void: _all({"t": "out", "a": u.id, "r": snappedf(g.back_time(u.team, u.p2()), 0.1)}))
 		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
 		g.too_close.connect(func(by: Node3D, m: float) -> void:
@@ -340,7 +356,34 @@ func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
 	if role == "host":
 		game.shot_fired(u, m)
 
+## Voz: diz à página onde cada um está. No saguão todos se ouvem igual.
+func _voice(dt: float) -> void:
+	_voice_t -= dt
+	if role == "" or me == "" or _voice_t > 0.0:
+		return
+	_voice_t = 0.1
+	var s := "0"
+	if running and game and is_instance_valid(game) and game.player:
+		var c := game.player.cam.global_transform
+		var f := -c.basis.z
+		var h := Vector2(f.x, f.z).normalized()
+		s = "%.2f,%.2f,%.2f,%.3f,%.3f" % [c.origin.x, c.origin.y, c.origin.z, h.x, h.y]
+		for p in game.peers:
+			var u: Variant = game.peers[p]
+			if p != me and is_instance_valid(u):
+				s += ";%s,%.2f,%.2f,%.2f" % [p, u.global_position.x, u.global_position.y + 1.6, u.global_position.z]
+	_js.people(me, ",".join(people.keys()))
+	voice_raw = str(_js.place(s))
+	var o := voice_raw.split(";")
+	mic = o[0].to_float()
+	levels.clear()
+	for i in range(1, o.size()):
+		var q := o[i].split(",")
+		if q.size() > 2:
+			levels[q[0]] = q[1].to_float() * maxf(0.0, q[2].to_float())
+
 func _process(dt: float) -> void:
+	_voice(dt)
 	if role == "" or not running or game == null or not is_instance_valid(game):
 		return
 	if role == "client":

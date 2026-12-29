@@ -2,7 +2,7 @@ class_name Nav
 extends RefCounted
 ## Navegação em grade (A* nativo do Godot) e pontos de abrigo.
 
-const LIM := 131              ## meia largura útil do mapa, m
+static var LIM := 84            ## meia largura útil do mapa, m
 const HASH := 10.0
 
 var grid := AStarGrid2D.new()
@@ -53,7 +53,11 @@ func free_near(p: Vector2) -> Vector2:
 	return Vector2(c)
 
 ## Caminho suavizado. `avoid`: centro de uma zona perigosa a contornar.
-func path(from: Vector2, to: Vector2, avoid := Vector2.INF, radius := 0.0) -> PackedVector2Array:
+func path(from: Vector2, to: Vector2, avoid := Vector2.INF, radius := 0.0, ban := Vector2.INF) -> PackedVector2Array:
+	if ban != Vector2.INF and Geometry2D.get_closest_point_to_segment(ban, from, to).distance_to(ban) < World.ZONE_R + 6.0:
+		# o caminho reto cruzaria o spawn adversário: contorna
+		avoid = ban
+		radius = World.ZONE_R + 2.0
 	var a := Vector2i(free_near(from))
 	var b := Vector2i(free_near(to))
 	var box := Rect2i()

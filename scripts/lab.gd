@@ -210,7 +210,7 @@ func _topbar() -> Control:
 	_toggle(h, "Parâmetros", true, func(o: bool) -> void: left.visible = o)
 	_toggle(h, "Gráficos", true, func(o: bool) -> void: bottom.get_child(1).visible = o)
 	_toggle(h, "Telemetria", true, func(o: bool) -> void: right.visible = o)
-	_btn(h, "Usar no jogo", func() -> void: use_in_game.emit(cur), "Leva réplica, BB e ar deste cenário para o estande e a mata")
+	_btn(h, "Usar no jogo", func() -> void: use_in_game.emit(cur), "Leva o hop e o ar deste cenário para o estande. Energia, BB e cadência são fixas por classe")
 	_btn(h, "Voltar ao menu", func() -> void: closed.emit())
 	return h
 

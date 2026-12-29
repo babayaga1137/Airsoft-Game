@@ -78,6 +78,8 @@ func clear() -> void:
 	_trail_pts.clear()
 	_im.clear_surfaces()
 
+var hide_trail := false            ## partida: sem rastro
+
 func add_leaf(c: Vector3, radius: float) -> void:
 	var v := Vector4(c.x, c.y, c.z, radius)
 	for i in range(floori((c.x - radius) / LEAF_CELL), floori((c.x + radius) / LEAF_CELL) + 1):
@@ -291,7 +293,7 @@ func _process(_dt: float) -> void:
 
 func _draw_trail() -> void:
 	_im.clear_surfaces()
-	if not show_trail or _trail_pts.size() < 2:
+	if hide_trail or not show_trail or _trail_pts.size() < 2:
 		return
 	_im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
 	for p in _trail_pts:

@@ -8,6 +8,7 @@ signal too_close(by: Node3D, med: float)
 signal ended(winner: int, why: String)
 signal hit_called(who: Node3D, by: Node3D, dist: float, energy: float)
 signal revived(who: Node3D, p: Vector2)
+signal out_called(who: Node3D)          ## eliminado por ficar no spawn adversário
 signal player_out(by: Node3D, dist: float, energy: float)
 
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
@@ -29,8 +30,13 @@ var points := [0.0, 0.0]
 var flags: Array = []            ## {id, name, pos, owner, prog}; prog de -1 (amarelo) a +1 (azul)
 var over := false
 var respawn := {}
+var zone := {}                   ## unidade -> s dentro do spawn adversário
 var client := false              ## true: quem manda é a máquina que hospeda
 var peers := {}                  ## id de rede -> unidade
+var _wind_dir := 0.0
+var _wind_v := 2.0
+var _wind_n := FastNoiseLite.new()
+var _wind_t := 0.0
 var _heard := {}
 var _hint := 0.0
 var _warned := {}
@@ -38,8 +44,9 @@ var guns := {}
 var tables := {}
 
 const FLAG_R := 9.0
-const GOAL := 500.0
+const GOAL := 300.0
 const RATE := 0.5                ## pontos por segundo, por bandeira
+const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
 const BACK_MIN := 10.0           ## volta: s na própria base
 const BACK_MAX := 25.0           ## volta: s na base adversária ou além
 
@@ -53,10 +60,10 @@ static func make_plan(cfg: Dictionary, humans: Array) -> Array:
 		for h in humans:
 			if int(h.team) == t:
 				taken.append(h.cls)
-				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer})
+				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer, "fit": h.get("fit", "")})
 		var bots := mini(int(cfg.allies if t == 0 else cfg.foes), 12 - taken.size())
 		for c in Roster.squad(bots, taken):
-			o.append({"team": t, "cls": c, "nick": names[o.size() % names.size()], "peer": ""})
+			o.append({"team": t, "cls": c, "nick": names[o.size() % names.size()], "peer": "", "fit": Wear.random(c)})
 	return o
 
 func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> void:
@@ -65,6 +72,14 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	mode = cfg.mode
 	client = cfg.get("client", false)
 	left = cfg.minutes * 60.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world.map_seed
+	_wind_dir = rng.randf() * 360.0
+	_wind_v = rng.randf_range(1.5, 6.0)
+	_wind_n.seed = world.map_seed
+	_wind_n.frequency = 1.0
+	air.zones_on = false
+	_wind(0.0)
 	if mode == "dominio":
 		for f in world.flags:
 			flags.append({"id": f.id, "name": f.name, "pos": f.pos, "owner": -1, "prog": 0.0})
@@ -80,7 +95,7 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	var me: String = cfg.get("me", "eu")
 	var plan: Array = cfg.get("plan", [])
 	if plan.is_empty():
-		plan = make_plan(cfg, [{"peer": me, "nick": "Você", "cls": cfg.cls, "team": 0}] if player else [])
+		plan = make_plan(cfg, [{"peer": me, "nick": "Você", "cls": cfg.cls, "team": 0, "fit": Wear.chosen(cfg.cls)}] if player else [])
 	var n := [0, 0]
 	for i in plan.size():
 		var d: Dictionary = plan[i]
@@ -93,9 +108,10 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 			player.team = t
 			player.squad = squads[t]
 			player.nick = d.nick
+			player.fit = Wear.valid(d.cls, str(d.get("fit", "")))
 			player.equip(d.cls, guns)
 			player.place(sp)
-			player.yaw = PI if t == 1 else 0.0
+			player.yaw = facing(t)
 		else:
 			var k := Bot.new()
 			k.game = self; k.world = world; k.nav = nav; k.bbs = bbs; k.sfx = sfx
@@ -109,6 +125,7 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 			k.tables = tables
 			k.skill = cfg.skill
 			k.nick = d.nick
+			k.fit = str(d.get("fit", ""))
 			k.puppet = client or d.peer != ""
 			k.process_mode = Node.PROCESS_MODE_PAUSABLE
 			add_child(k)
@@ -140,26 +157,42 @@ func drop(peer: String) -> void:
 func _table(l: Loadout) -> Array:
 	var o := []
 	var calm := air.calm()
+	var side := calm.copy()             # deriva para cada 1 m/s de vento lateral
+	side.shelter = 1.0
+	side.wind_from = 270.0
+	side.wind_speed = 1.0
+	side.refresh()
 	for d in [10, 20, 30, 40, 50, 60, 70, 80]:
 		var e := Solver.elevation_for(l, calm, d, -l.sight_height)
 		var tr := Solver.run(l, calm, e, d + 1.0, 60.0)
 		if d >= tr.t.size():
 			break
-		o.append([float(d), e, tr.t[d]])
+		var dr := Solver.run(l, side, e, d + 1.0, 60.0)
+		o.append([float(d), e, tr.t[d], dr.x[d] if d < dr.x.size() else 0.0])
 	return o
 
 func base(t: int) -> Vector2:
-	return Vector2(0, World.BASE_Z if t == 0 else -World.BASE_Z)
+	return world.bases[t]
+
+## Direção de quem nasce olhando para o centro do mapa.
+func facing(t: int) -> float:
+	var b := base(t)
+	return atan2(b.x, b.y)
 
 func spawn(t: int, i: int) -> Vector2:
-	return nav.free_near(base(t) + Vector2(((i + 1) / 2) * (4.0 if i % 2 else -4.0), (i % 3) * 2.0 * (1 if t == 0 else -1)))
+	var b := base(t)
+	var a := b.normalized()
+	return nav.free_near(b + a.orthogonal() * (((i + 1) / 2) * (3.5 if i % 2 else -3.5)) + a * (i % 3) * 2.0)
 
-## Volta longe dos adversários: escolhe o ponto mais seguro da linha de base.
+## Volta longe dos adversários: escolhe o ponto mais seguro da área do spawn.
 func safe_spawn(t: int) -> Vector2:
 	var best := -1.0
-	var o := base(t)
-	for x in [0.0, -22.0, 22.0, -42.0, 42.0]:
-		var p := Vector2(x + randf_range(-4, 4), base(t).y)
+	var b := base(t)
+	var o := b
+	for x: float in [0.0, -11.0, 11.0, -21.0, 21.0]:
+		var p := b + b.normalized().orthogonal() * (x + randf_range(-3, 3))
+		if maxf(absf(p.x), absf(p.y)) > Nav.LIM - 5:
+			continue
 		var d := 60.0 - absf(x) * 0.12
 		for u in squads[1 - t].units:
 			if u.alive:
@@ -168,6 +201,28 @@ func safe_spawn(t: int) -> Vector2:
 			best = d
 			o = p
 	return nav.free_near(o)
+
+## Quem está na área do spawn adversário tem 3 s para sair.
+func _zones(dt: float) -> void:
+	for u in units:
+		if u.alive and u.p2().distance_to(base(1 - u.team)) < World.ZONE_R:
+			zone[u] = zone.get(u, 0.0) + dt
+			if zone[u] >= ZONE_TIME and not client:
+				out_called.emit(u)
+				apply_out(u)
+		else:
+			zone.erase(u)
+
+func apply_out(who: Node3D) -> void:
+	zone.erase(who)
+	who.hit(null)
+	for q in squads:
+		q.forget(who)
+	feed.emit("%s ficou no spawn adversário" % who.nick, who.team)
+	if who == player:
+		player_out.emit(null, 0.0, 0.0)
+	if mode == "dominio" and not client:
+		respawn[who] = back_time(who.team, who.p2())
 
 ## Tempo de volta: cresce com a distância entre o ponto do hit e a própria base.
 func back_time(t: int, p: Vector2) -> float:
@@ -212,11 +267,22 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0) -
 	hit_called.emit(who, by, dist, energy)
 	apply_hit(who, by, dist, energy)
 
+## Vento da partida: direção e força sorteadas, que mudam devagar. Depende só da semente e
+## do relógio, então é igual em todas as máquinas da sala.
+func _wind(dt: float) -> void:
+	_wind_t -= dt
+	if _wind_t > 0.0:
+		return
+	_wind_t = 0.25
+	air.wind_from = fposmod(_wind_dir + 330.0 * _wind_n.get_noise_2d(clock / 170.0, 0.0), 360.0)
+	air.wind_speed = maxf(0.3, _wind_v * (1.0 + 1.3 * _wind_n.get_noise_2d(clock / 90.0, 40.0)))
+	air.refresh()
+
 ## Efeito do hit; roda igual em todas as máquinas.
 func apply_hit(who: Node3D, by: Node3D, dist: float, energy: float) -> void:
 	who.hit(by)
 	squads[1 - who.team].forget(who)
-	feed.emit("%s  >  %s   %.0f m" % [by.nick, who.nick, dist], by.team)
+	feed.emit("%s  >  %s" % [by.nick, who.nick], by.team)
 	if who == player:
 		player_out.emit(by, dist, energy)
 	if mode == "dominio" and not client:
@@ -227,6 +293,8 @@ func _physics_process(dt: float) -> void:
 	if over:
 		return
 	left -= dt
+	_wind(dt)
+	_zones(dt)
 	if client:
 		for u in respawn.keys():
 			respawn[u] = maxf(0.1, respawn[u] - dt)      # a ordem de voltar vem de quem hospeda

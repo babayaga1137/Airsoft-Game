@@ -16,6 +16,7 @@ var team := 0
 var squad: Squad
 var cls := "sniper"
 var nick := "Você"
+var fit := "verde_oliva"
 var alive := true
 var supp := 0.0
 var kills := 0
@@ -104,7 +105,7 @@ func _build_gun() -> void:
 		cls = wep
 	model = Kit.gun(wep, false)
 	gun.add_child(model)
-	Kit.arms(model, wep)
+	Kit.arms(model, wep, fit)
 	var inf := Roster.info(wep)
 	lens = null
 	_burst = 0
@@ -161,12 +162,34 @@ func lens_tan() -> float:
 func scope_on() -> bool:
 	return scoped and optic == "scope" and lens != null
 
+## Hop escolhido para cada arma, guardado entre partidas. Só o hop é ajustável em jogo.
+const HOP_CFG := "user://hop.cfg"
+
+func tuned(w: String, base: Loadout) -> Loadout:
+	var l := base.copy()
+	var c := ConfigFile.new()
+	c.load(HOP_CFG)
+	var h: Variant = c.get_value("hop", w, -1.0)
+	if h is float and h >= 0.0:
+		l.set_hop(clampf(h, 0.0, 1.0))
+		zero(l)
+	return l
+
+func keep_hop() -> void:
+	var c := ConfigFile.new()
+	c.load(HOP_CFG)
+	c.set_value("hop", wep, load_.hop)
+	c.save(HOP_CFG)
+
+func zero(l: Loadout) -> void:
+	l.zero_elev = Solver.elevation_for(l, bbs.air.calm(), l.zero_dist)
+
 ## Arma da partida: primária da classe e, se houver distância mínima, pistola.
 func equip(c: String, guns: Dictionary) -> void:
 	cls = c
-	slots = [{"l": guns[c], "ammo": guns[c].mag, "spare": Roster.CLASSES[c].spare}]
+	slots = [{"l": tuned(c, guns[c]), "ammo": guns[c].mag, "spare": Roster.CLASSES[c].spare}]
 	if Roster.has_pistol(c):
-		slots.append({"l": guns.pistol, "ammo": guns.pistol.mag, "spare": Roster.PISTOL.spare})
+		slots.append({"l": tuned("pistol", guns.pistol), "ammo": guns.pistol.mag, "spare": Roster.PISTOL.spare})
 	slot = 0
 	load_ = slots[0].l
 	ammo = slots[0].ammo
@@ -238,7 +261,8 @@ func hit(_by: Node3D) -> void:
 	scoped = false
 	collision_layer = 0
 	gun.visible = false
-	sfx.play("hit", cam.global_position)
+	sfx.play("hit", cam.global_position, -4.0)
+	sfx.shout(cam.global_position)
 
 func revive(p: Vector2) -> void:
 	alive = true
@@ -247,7 +271,7 @@ func revive(p: Vector2) -> void:
 	stance = "agachado"
 	set_stance("em pé")
 	place(p)
-	yaw = PI if team == 1 else 0.0
+	yaw = atan2(p.x, p.y)
 	pitch = 0.0
 	for q in slots:
 		q.ammo = q.l.mag
@@ -371,8 +395,12 @@ func _physics_process(dt: float) -> void:
 			ammo = load_.mag
 			if spare > 0:
 				spare -= 1
-	elif ammo <= 0 and _clicked:
-		_reload()
+	elif ammo <= 0 and _clicked and cooldown <= 0.0:
+		if spare < 0:                     # estande: recarrega sozinho
+			_reload()
+		else:
+			sfx.play("vazio_aeg" if load_.type == "AEG" else "vazio", muzzle())
+			cooldown = 0.18
 	var trig := active and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and (_clicked or Input.is_mouse_button_pressed(_fire_btn()))
 	if _clicked:
 		_clicked = false
