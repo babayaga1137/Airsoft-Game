@@ -571,6 +571,8 @@ func apply_hit(who: Node3D, by: Node3D, dist: float, _energy: float, weapon := "
 	downed[who] = {"left": BLEED, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "from": by.p2(), "from_y": by.global_position.y, "at": clock, "trail": [], "puller": null, "say": 0.7}
 	squads[1 - who.team].forget(who)
 	feed.emit("%s caiu na própria granada" % who.nick if who == by else "%s  >  %s%s" % [by.nick, who.nick, "  (granada)" if weapon == "granada" else ""], by.team)
+	if by == player and who.team != by.team:
+		sfx.kill()
 	if who == player:
 		player_down.emit(by, dist, weapon)
 
