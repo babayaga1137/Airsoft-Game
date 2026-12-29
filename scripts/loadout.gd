@@ -2,14 +2,16 @@ class_name Loadout
 extends RefCounted
 ## Réplica + munição. Tudo o que define o estado da BB na boca do cano.
 
-const KEYS := ["name", "type", "fire_mode", "cycle", "mag", "energy", "hold", "mass_g", "diameter_mm",
+const KEYS := ["name", "type", "fire_mode", "burst", "burst_gap", "cycle", "mag", "energy", "hold", "mass_g", "diameter_mm",
 	"spin_mode", "hop", "rpm", "axis_tilt", "hop_gain", "sight_height", "zero_dist", "zero_elev", "med",
 	"disp", "sd_speed", "sd_hop", "sd_axis_deg", "sd_bore", "sd_mass", "tol_d", "oval", "cg", "rough",
 	"wake", "cd_fixed", "cd_value", "k_cd", "k_cl", "k_decay"]
 
 var name := "Sniper (M24)"
 var type := "Spring"
-var fire_mode := "ferrolho"  ## ferrolho, semi, auto
+var fire_mode := "ferrolho"  ## ferrolho, semi, auto, burst
+var burst := 0               ## BBs por acionamento no modo burst
+var burst_gap := 0.0         ## pausa obrigatória entre bursts, s
 var cycle := 1.25            ## s entre disparos
 var mag := 30
 # Saída

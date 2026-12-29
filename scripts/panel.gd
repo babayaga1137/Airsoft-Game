@@ -134,6 +134,8 @@ func _slider(p: Node, key: String, title: String, a: float, b: float, st: float,
 
 func apply_preset(n: String) -> void:
 	l.name = n
+	l.burst = 0
+	l.burst_gap = 0.0
 	l.med = Roster.info(Roster.of(n)).get("med", 0.0)
 	for k in PRESETS[n]:
 		l.set(k, PRESETS[n][k])

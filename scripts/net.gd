@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 4
+const VERSION := 5
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 300.0                        ## posição em 1/300 m

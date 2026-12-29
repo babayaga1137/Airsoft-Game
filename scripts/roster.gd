@@ -6,16 +6,16 @@ extends RefCounted
 
 const ORDER := ["assault", "dmr", "support", "sniper"]
 const CLASSES := {
-	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "dot", "zoom": [1.6, 1.6],
+	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "holo", "zoom": [1.25, 1.25],
 		"reload": 2.4, "spare": 6, "speed": 1.0, "range": [12.0, 40.0], "limit": 99,
 		"group": "40 cm a 30 m", "text": "Rajadas rápidas e mobilidade. Forte até uns 40 m. Avança e flanqueia."},
-	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 6.0],
+	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 4.0],
 		"reload": 2.8, "spare": 5, "speed": 0.93, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
-	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S", "optic": "dot", "zoom": [1.4, 1.4],
+	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S", "optic": "iron", "zoom": [1.2, 1.2],
 		"reload": 6.5, "spare": 2, "speed": 0.8, "range": [15.0, 45.0], "limit": 1,
-		"group": "60 cm a 30 m", "text": "Volume de fogo para prender o adversário no abrigo. Um por equipe."},
-	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N", "optic": "scope", "zoom": [3.0, 12.0],
+		"group": "60 cm a 30 m", "text": "Bursts de 8 BBs para prender o adversário no abrigo. Um por equipe."},
+	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N", "optic": "scope", "zoom": [6.0, 10.0],
 		"reload": 3.2, "spare": 6, "speed": 0.95, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
 }
@@ -24,16 +24,16 @@ const PRESETS := {
 		"sd_speed": 2.0, "sd_hop": 0.09, "sd_axis_deg": 5.6, "sd_bore": 2.3},
 	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.28, "mag": 100, "energy": 1.9, "mass_g": 0.36, "zero_dist": 50.0,
 		"sd_speed": 1.0, "sd_hop": 0.027, "sd_axis_deg": 1.6, "sd_bore": 0.65},
-	"Support (M249)": {"type": "AEG", "fire_mode": "auto", "cycle": 1.0 / 22.0, "mag": 1200, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
+	"Support (M249)": {"type": "AEG", "fire_mode": "burst", "burst": 8, "burst_gap": 0.8, "cycle": 1.0 / 22.0, "mag": 1200, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
 		"sd_speed": 2.6, "sd_hop": 0.13, "sd_axis_deg": 7.5, "sd_bore": 4.0},
 	"Pistola (GBB)": {"type": "GBB", "fire_mode": "semi", "cycle": 0.16, "mag": 24, "energy": 1.0, "mass_g": 0.25, "zero_dist": 15.0,
 		"sd_speed": 2.0, "sd_hop": 0.10, "sd_axis_deg": 7.0, "sd_bore": 5.5},
-	"Sniper (M24)": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 1.4, "mag": 28, "energy": 2.4, "mass_g": 0.45, "zero_dist": 60.0,
+	"Sniper (M24)": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 2.0, "mag": 28, "energy": 2.4, "mass_g": 0.45, "zero_dist": 60.0,
 		"sd_speed": 0.7, "sd_hop": 0.018, "sd_axis_deg": 1.0, "sd_bore": 0.3},
 }
 ## Composição automática dos bots, em ordem de entrada.
 ## Secundária de quem tem distância mínima. Energia típica de GBB (limite comum: 1,1 J).
-const PISTOL := {"title": "Pistola", "gun": "GBB", "preset": "Pistola (GBB)", "letter": "P", "optic": "dot", "zoom": [1.25, 1.25],
+const PISTOL := {"title": "Pistola", "gun": "GBB", "preset": "Pistola (GBB)", "letter": "P", "optic": "iron", "zoom": [1.15, 1.15],
 	"reload": 1.8, "spare": 3, "speed": 1.0, "range": [0.0, 24.0], "limit": 99, "group": "50 cm a 20 m", "text": "Secundária para perto."}
 const WEAPONS := ["assault", "dmr", "support", "sniper", "pistol"]
 const FILL := ["assault", "support", "dmr", "assault", "sniper", "assault", "dmr", "assault", "assault", "sniper", "assault", "dmr"]

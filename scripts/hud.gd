@@ -63,11 +63,12 @@ func set_help(in_match: bool) -> void:
 	_help_t = 14.0 if in_match else 1e9
 	help.text = """WASD mover   Shift correr
 C agachar   Z deitar
-Botão dir. mirar   Roda zoom
+%s
+Roda zoom da luneta
 Shift (na luneta) prender o ar
 Setas torre 0.1 mrad   0 zera torre
 R recarregar   B telêmetro
-""" + ("""1 arma principal   2 pistola
+""" % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q marcar inimigo para o time
 Tab placar
 F1 ajuda   F3 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
@@ -148,20 +149,31 @@ func _draw() -> void:
 	if not player.active or not player.alive:
 		return
 	var c := size * 0.5
-	if player.scoped and player.optic == "dot":
-		draw_circle(c, 2.6, Color(1.0, 0.15, 0.1))
-		draw_circle(c, 5.5, Color(1.0, 0.15, 0.1, 0.22))
-		return
 	if not player.scoped:
 		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			draw_line(c + d * 6, c + d * 14, Color(1, 1, 1, 0.6), 1.5)
 		return
-	var r := size.y * 0.47
-	var w := size.length()
-	draw_arc(c, r + w * 0.5, 0, TAU, 128, Color.BLACK, w)
-	draw_arc(c, r, 0, TAU, 128, Color(0.05, 0.05, 0.05), 5, true)
-	# retículo em miliradianos reais (primeiro plano focal)
-	var px := size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5) * 1e-3
+	if player.optic == "holo":
+		# retículo colimado: fica no eixo da mira. Anel de 65 MOA e ponto central, em tamanho real
+		if player.reload_t <= 0.0 and player.gun.position.distance_to(player.aim_pos()) < 0.012:
+			var m := size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5) * 1e-3
+			var q := 9.45 * m
+			var red := Color(1.0, 0.16, 0.10, 0.95)
+			draw_arc(c, q, 0, TAU, 40, Color(1.0, 0.16, 0.10, 0.25), 4.0, true)
+			draw_arc(c, q, 0, TAU, 40, red, 1.6, true)
+			for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				draw_line(c + d * q, c + d * q * 1.35, red, 1.6)
+			draw_circle(c, 1.7, red)
+		return
+	if not player.scope_on() or player.reload_t > 0.0 or player.cam.is_position_behind(player.lens.global_position):
+		return                       # mira de ferro: quem manda é a arma na tela
+	# retículo gravado na lente, em miliradianos reais
+	c = player.cam.unproject_position(player.lens.global_position)
+	if c.distance_to(size * 0.5) > size.y * 0.1:
+		return
+	var away := -player.cam.to_local(player.lens.global_position).z
+	var r: float = size.y * 0.5 * Kit.LENS[player.wep] / away / tan(deg_to_rad(player.cam.fov) * 0.5) * 0.97
+	var px := r / 0.97 / tan(deg_to_rad(player.lens_cam.fov) * 0.5) * 1e-3
 	var k := Color(0, 0, 0, 0.9)
 	draw_line(c + Vector2(-r, 0), c + Vector2(-0.3 * px, 0), k, 1.2)
 	draw_line(c + Vector2(r, 0), c + Vector2(0.3 * px, 0), k, 1.2)
@@ -200,7 +212,7 @@ func _match_draw() -> void:
 			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))
 			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
 	# companheiros
-	if cam and not player.scoped:
+	if cam and not player.scope_on():
 		for u in game.squads[game.my_team()].units:
 			if u == player or not u.alive:
 				continue

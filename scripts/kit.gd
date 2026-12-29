@@ -58,6 +58,20 @@ func cyl(r0: float, r1: float, from: Vector3, to: Vector3, col: Color, seg := 10
 		tri(to, to + db * r1, to + da * r1, col)
 	return self
 
+## Aro voltado para o atirador.
+func ring(r0: float, r1: float, depth: float, c: Vector3, col: Color, seg := 20) -> Kit:
+	for i in seg:
+		var a := i * TAU / seg
+		var b := (i + 1) * TAU / seg
+		var u := Vector3(cos(a), sin(a), 0)
+		var v := Vector3(cos(b), sin(b), 0)
+		var f := Vector3(0, 0, depth * 0.5)
+		quad(c + u * r0 + f, c + v * r0 + f, c + v * r1 + f, c + u * r1 + f, col)
+		quad(c + u * r1 - f, c + v * r1 - f, c + v * r0 - f, c + u * r0 - f, col)
+		quad(c + u * r1 + f, c + v * r1 + f, c + v * r1 - f, c + u * r1 - f, col)
+		quad(c + u * r0 - f, c + v * r0 - f, c + v * r0 + f, c + u * r0 + f, col)
+	return self
+
 ## Silhueta lateral (z, y) com espessura `w`.
 func prof(pts: Array, w: float, col: Color, x := 0.0) -> Kit:
 	var p := PackedVector2Array()
@@ -102,18 +116,30 @@ static func gun(cls: String, shadow := true) -> Node3D:
 static func muzzle_z(cls: String) -> float:
 	return {"assault": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80, "pistol": -0.17}[cls]
 
+## Massa de mira com abas de proteção; a ponta fica na altura `y1`.
+static func _front(k: Kit, y0: float, y1: float, z: float, wing: float) -> void:
+	k.box(Vector3(0.0034, y1 - y0, 0.004), Vector3(0, (y0 + y1) * 0.5, z), BLACK)
+	k.box(Vector3(wing * 2.0 + 0.004, 0.006, 0.014), Vector3(0, y0, z), BLACK)
+	for x in [-wing, wing]:
+		k.box(Vector3(0.003, y1 - y0 + 0.007, 0.012), Vector3(x, (y0 + y1) * 0.5 + 0.0035, z), BLACK)
+
+## Onde fica a linha de mira: altura, z da peça de trás e distância dela até o olho.
+const SIGHT := {"assault": [0.084, 0.024, 0.15], "support": [0.112, 0.05, 0.17], "pistol": [0.031, 0.036, 0.42],
+	"dmr": [0.092, 0.14, 0.06], "sniper": [0.088, 0.15, 0.06]}
+const LENS := {"dmr": 0.0241, "sniper": 0.0227}      ## raio da lente ocular, m
+
 static func _grip(k: Kit, col: Color) -> void:
 	k.prof([[0.015, -0.03], [0.05, -0.03], [0.085, -0.125], [0.045, -0.13], [0.01, -0.05]], 0.026, col)
 	k.prof([[0.015, -0.032], [-0.055, -0.032], [-0.05, -0.062], [0.012, -0.064], [0.012, -0.057], [-0.044, -0.056], [-0.047, -0.038], [0.015, -0.038]], 0.01, col)
 	k.box(Vector3(0.006, 0.02, 0.006), Vector3(0, -0.043, -0.012), STEEL)
 
 static func _scope(k: Kit, y: float, z0: float, z1: float, r := 0.017) -> void:
-	k.cyl(r, r, Vector3(0, y, z0), Vector3(0, y, z1), BLACK, 12)
-	k.cyl(r, r * 1.6, Vector3(0, y, z0 + 0.0), Vector3(0, y, z0 - 0.05), BLACK, 12)
-	k.cyl(r * 1.6, r * 1.6, Vector3(0, y, z0 - 0.05), Vector3(0, y, z0 - 0.10), BLACK, 12)
-	k.cyl(r, r * 1.3, Vector3(0, y, z1), Vector3(0, y, z1 + 0.04), BLACK, 12)
-	k.cyl(r * 1.3, r * 1.3, Vector3(0, y, z1 + 0.04), Vector3(0, y, z1 + 0.08), BLACK, 12)
-	k.cyl(r * 1.45, r * 1.45, Vector3(0, y, z0 - 0.1005), Vector3(0, y, z0 - 0.101), Color("2d5a7a"), 12)
+	k.cyl(r, r, Vector3(0, y, z0), Vector3(0, y, z1), BLACK, 28)
+	k.cyl(r, r * 1.6, Vector3(0, y, z0 + 0.0), Vector3(0, y, z0 - 0.05), BLACK, 28)
+	k.cyl(r * 1.6, r * 1.6, Vector3(0, y, z0 - 0.05), Vector3(0, y, z0 - 0.10), BLACK, 28)
+	k.cyl(r, r * 1.55, Vector3(0, y, z1), Vector3(0, y, z1 + 0.04), BLACK, 28)
+	k.cyl(r * 1.55, r * 1.55, Vector3(0, y, z1 + 0.04), Vector3(0, y, z1 + 0.08), BLACK, 28)
+	k.cyl(r * 1.45, r * 1.45, Vector3(0, y, z0 - 0.1005), Vector3(0, y, z0 - 0.101), Color("2d5a7a"), 28)
 	var m := (z0 + z1) * 0.5
 	k.cyl(0.011, 0.011, Vector3(0, y, m), Vector3(0, y + r + 0.016, m), BLACK, 8)
 	k.cyl(0.011, 0.011, Vector3(0, y, m), Vector3(r + 0.016, y, m), BLACK, 8)
@@ -147,18 +173,23 @@ static func _m4(n: Node3D, sh: bool) -> void:
 	for x in [-0.025, 0.025]:
 		k.box(Vector3(0.006, 0.018, 0.165), Vector3(x, 0.018, -0.205), BLACK)
 	k.prof([[-0.16, -0.006], [-0.185, -0.006], [-0.195, -0.085], [-0.168, -0.085]], 0.024, BLACK)  # punho frontal
-	k.prof([[-0.295, 0.035], [-0.30, 0.052], [-0.32, 0.052], [-0.33, 0.02], [-0.295, 0.0]], 0.016, BLACK)  # massa rebatida
+	k.prof([[-0.295, 0.052], [-0.325, 0.052], [-0.33, 0.02], [-0.295, 0.0]], 0.016, BLACK)  # base da massa
 	k.cyl(0.009, 0.0085, Vector3(0, 0.018, -0.28), Vector3(0, 0.018, -0.47), STEEL)
 	k.cyl(0.0115, 0.0115, Vector3(0, 0.018, -0.465), Vector3(0, 0.018, -0.50), BLACK)
 	k.cyl(0.0117, 0.0117, Vector3(0, 0.018, -0.50), Vector3(0, 0.018, -0.52), TIP)
 	# tubo e coronha retrátil
 	k.cyl(0.015, 0.015, Vector3(0, 0.018, 0.10), Vector3(0, 0.018, 0.24), BLACK)
 	k.prof([[0.16, 0.038], [0.30, 0.04], [0.30, -0.10], [0.28, -0.10], [0.245, -0.012], [0.16, -0.008]], 0.034, BLACK)
-	# red dot
-	k.box(Vector3(0.03, 0.012, 0.06), Vector3(0, 0.056, -0.02), BLACK)
-	k.box(Vector3(0.004, 0.04, 0.034), Vector3(0.017, 0.082, -0.02), BLACK)
-	k.box(Vector3(0.004, 0.04, 0.034), Vector3(-0.017, 0.082, -0.02), BLACK)
-	k.box(Vector3(0.038, 0.004, 0.034), Vector3(0, 0.103, -0.02), BLACK)
+	# mira holográfica: janela retangular com capa e corpo da bateria
+	k.box(Vector3(0.034, 0.016, 0.092), Vector3(0, 0.056, -0.005), BLACK)
+	k.prof([[-0.055, 0.064], [-0.055, 0.078], [-0.03, 0.078], [-0.022, 0.064]], 0.030, Color("3f4346"))
+	for x in [-0.0215, 0.0215]:
+		k.prof([[-0.018, 0.05], [-0.018, 0.098], [0.022, 0.108], [0.026, 0.108], [0.026, 0.05]], 0.003, BLACK, x)
+	k.box(Vector3(0.046, 0.003, 0.012), Vector3(0, 0.107, 0.021), BLACK)
+	k.box(Vector3(0.046, 0.003, 0.034), Vector3(0, 0.1025, 0.0), BLACK, Basis(Vector3.RIGHT, -0.25))
+	for x in [-0.010, 0.010]:
+		k.box(Vector3(0.010, 0.005, 0.002), Vector3(x, 0.0565, 0.0415), STEEL)
+	k.box(Vector3(0.02, 0.008, 0.03), Vector3(0, 0.05, -0.31), BLACK)      # massa rebatida
 	k.node(n, "", sh)
 	var m := Kit.new()
 	m.prof([[-0.055, -0.04], [-0.11, -0.04], [-0.118, -0.12], [-0.135, -0.195], [-0.083, -0.21], [-0.062, -0.12]], 0.022, Color("4a4d50"))
@@ -197,18 +228,21 @@ static func _m249(n: Node3D, sh: bool) -> void:
 	k.cyl(0.012, 0.011, Vector3(0, 0.03, -0.25), Vector3(0, 0.03, -0.66), STEEL)
 	k.cyl(0.008, 0.008, Vector3(0, -0.004, -0.41), Vector3(0, -0.004, -0.52), STEEL, 8)      # tubo de gás
 	k.box(Vector3(0.016, 0.05, 0.022), Vector3(0, 0.013, -0.52), BLACK)
-	k.prof([[-0.60, 0.035], [-0.607, 0.10], [-0.615, 0.10], [-0.63, 0.035]], 0.008, BLACK)     # massa
+	k.prof([[-0.60, 0.035], [-0.605, 0.085], [-0.62, 0.085], [-0.63, 0.035]], 0.014, BLACK)     # base da massa
+	_front(k, 0.083, 0.112, -0.612, 0.012)
 	k.cyl(0.015, 0.015, Vector3(0, 0.03, -0.64), Vector3(0, 0.03, -0.695), BLACK)
 	k.cyl(0.0152, 0.0152, Vector3(0, 0.03, -0.695), Vector3(0, 0.03, -0.72), TIP)
 	# alça de transporte
-	k.box(Vector3(0.012, 0.05, 0.012), Vector3(0.012, 0.062, -0.29), BLACK)
-	k.cyl(0.012, 0.012, Vector3(0.012, 0.092, -0.27), Vector3(0.012, 0.092, -0.38), BLACK, 8)
+	k.box(Vector3(0.045, 0.012, 0.012), Vector3(0.03, 0.036, -0.29), BLACK)
+	k.cyl(0.012, 0.012, Vector3(0.056, 0.036, -0.27), Vector3(0.056, 0.036, -0.38), BLACK, 8)
 	# coronha
 	k.prof([[0.13, 0.035], [0.36, 0.03], [0.37, -0.09], [0.34, -0.095], [0.27, -0.03], [0.13, -0.03]], 0.04, BLACK)
 	# bipé
 	for s in [-1.0, 1.0]:
 		k.cyl(0.006, 0.005, Vector3(s * 0.01, -0.02, -0.47), Vector3(s * 0.03, -0.035, -0.26), STEEL, 6)
-	k.box(Vector3(0.036, 0.03, 0.05), Vector3(0, 0.092, -0.03), BLACK)                       # mira
+	k.box(Vector3(0.028, 0.03, 0.03), Vector3(0, 0.075, 0.05), BLACK)                       # alça de mira
+	k.ring(0.0085, 0.012, 0.006, Vector3(0, 0.112, 0.05), BLACK)
+	k.box(Vector3(0.010, 0.012, 0.01), Vector3(0, 0.095, 0.05), BLACK)
 	k.node(n, "", sh)
 	var m := Kit.new()
 	m.box(Vector3(0.09, 0.13, 0.15), Vector3(-0.012, -0.10, -0.135), OLIVE)
@@ -249,8 +283,11 @@ static func _pistol(n: Node3D, sh: bool) -> void:
 	k.prof([[0.012, -0.03], [-0.035, -0.024], [-0.04, -0.045], [0.005, -0.05], [0.005, -0.044], [-0.032, -0.040], [-0.03, -0.03], [0.012, -0.034]], 0.009, BLACK)
 	for i in 5:
 		k.box(Vector3(0.026, 0.016, 0.003), Vector3(0, 0.011, 0.012 + i * 0.006), BLACK)
-	k.box(Vector3(0.004, 0.007, 0.006), Vector3(0, 0.025, -0.125), STEEL)
-	k.box(Vector3(0.018, 0.007, 0.008), Vector3(0, 0.025, 0.036), STEEL)
+	k.box(Vector3(0.0034, 0.009, 0.006), Vector3(0, 0.0265, -0.125), BLACK)       # massa
+	k.box(Vector3(0.0022, 0.0022, 0.001), Vector3(0, 0.0285, -0.1215), Color("ffd9a0"))
+	for x in [-0.0064, 0.0064]:                                                   # entalhe com pontos
+		k.box(Vector3(0.0068, 0.009, 0.007), Vector3(x, 0.0265, 0.036), BLACK)
+		k.box(Vector3(0.0022, 0.0022, 0.001), Vector3(x * 0.95, 0.0285, 0.0398), Color("ffd9a0"))
 	k.cyl(0.006, 0.006, Vector3(0, 0.011, -0.13), Vector3(0, 0.011, -0.155), STEEL, 8)
 	k.cyl(0.0065, 0.0065, Vector3(0, 0.011, -0.155), Vector3(0, 0.011, -0.17), TIP, 8)
 	k.node(n, "", sh)

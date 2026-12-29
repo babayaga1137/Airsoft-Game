@@ -55,6 +55,11 @@ var pitch := 0.0
 var eye := 1.6
 var move_speed := 0.0
 var _inside := 0.0          ## > 0: cursor na janela (ou saiu há menos de 1 s)
+var lens: MeshInstance3D
+var lens_vp := SubViewport.new()        ## imagem ampliada, só dentro da lente
+var lens_cam := Camera3D.new()
+var _burst := 0
+static var swap_buttons := false        ## true: esquerdo mira, direito atira
 var free_look := false      ## navegador sem captura do mouse: mira pela posição do cursor
 var _clicked := false        ## clique mais curto que um quadro também dispara
 var _trigger_used := false
@@ -77,6 +82,14 @@ func _ready() -> void:
 	cam.far = 400.0
 	add_child(cam)
 	cam.add_child(gun)
+	lens_vp.size = Vector2i(512, 512)
+	lens_vp.msaa_3d = Viewport.MSAA_2X
+	lens_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	lens_vp.add_child(lens_cam)
+	lens_cam.cull_mask = 1               # não desenha a própria arma
+	lens_cam.near = 0.3
+	lens_cam.far = 400.0
+	add_child(lens_vp)
 	_build_gun()
 	_noise.frequency = 1.0
 
@@ -91,10 +104,60 @@ func _build_gun() -> void:
 	gun.add_child(model)
 	Kit.arms(model, wep)
 	var inf := Roster.info(wep)
+	lens = null
+	_burst = 0
+	if Kit.LENS.has(wep):
+		_build_lens()
+	for q in model.find_children("*", "MeshInstance3D", true, false):
+		q.layers = 2
 	optic = inf.optic
-	zoom = inf.zoom[1] if optic == "dot" else lerpf(inf.zoom[0], inf.zoom[1], 0.35)
+	zoom = inf.zoom[1] if optic != "scope" else lerpf(inf.zoom[0], inf.zoom[1], 0.35)
 	scoped = false
 	gun.position = HIP
+
+const LENS_SHADER := """shader_type spatial;
+render_mode unshaded, shadows_disabled;
+uniform sampler2D img : source_color, filter_linear;
+uniform float on = 0.0;
+void fragment() {
+	float d = length(UV - 0.5) * 2.0;
+	vec3 c = mix(vec3(0.02, 0.035, 0.05), texture(img, UV).rgb * smoothstep(1.0, 0.93, d), on);
+	ALBEDO = c;
+	if (d > 1.0) { discard; }
+}"""
+
+func _build_lens() -> void:
+	lens = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * Kit.LENS[wep] * 2.0
+	lens.mesh = q
+	var m := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = LENS_SHADER
+	m.shader = sh
+	m.set_shader_parameter("img", lens_vp.get_texture())
+	lens.material_override = m
+	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lens.position = Vector3(0, Kit.SIGHT[wep][0], Kit.SIGHT[wep][1] + 0.0008)
+	model.add_child(lens)
+
+## Lente ativa: imagem no aumento escolhido. O aumento é real: a mesma lente mostra
+## 1/zoom do campo que mostraria sem luneta.
+func _scope_view() -> void:
+	var on := lens != null and scoped and alive
+	lens_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	if lens:
+		(lens.material_override as ShaderMaterial).set_shader_parameter("on", 1.0 if on else 0.0)
+	if on:
+		lens_cam.global_transform = cam.global_transform
+		lens_cam.fov = rad_to_deg(2.0 * atan(lens_tan() / zoom))
+
+## Tangente do meio-ângulo que a lente ocupa na visão.
+func lens_tan() -> float:
+	return Kit.LENS[wep] / Kit.SIGHT[wep][2]
+
+func scope_on() -> bool:
+	return scoped and optic == "scope" and lens != null
 
 ## Arma da partida: primária da classe e, se houver distância mínima, pistola.
 func equip(c: String, guns: Dictionary) -> void:
@@ -128,6 +191,7 @@ func refit() -> void:
 	_build_gun()
 	ammo = load_.mag
 	reload_t = 0.0
+	cooldown = 0.0
 
 func p2() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
@@ -184,9 +248,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 		yaw -= ev.relative.x * k
 		pitch = clampf(pitch - ev.relative.y * k, -1.4, 1.4)
 	elif ev is InputEventMouseButton and ev.pressed:
+		if ev.button_index == _fire_btn():
+			_clicked = free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		elif ev.button_index == _aim_btn():
+			scoped = not scoped
 		match ev.button_index:
-			MOUSE_BUTTON_LEFT: _clicked = free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-			MOUSE_BUTTON_RIGHT: scoped = not scoped
 			MOUSE_BUTTON_WHEEL_UP: _zoom(1.15)
 			MOUSE_BUTTON_WHEEL_DOWN: _zoom(1.0 / 1.15)
 	elif ev is InputEventKey and ev.pressed:
@@ -203,6 +269,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_C: if not ev.echo: set_stance("agachado")
 			KEY_Z: if not ev.echo: set_stance("deitado")
 			KEY_R: if not ev.echo: _reload()
+
+func _fire_btn() -> MouseButton:
+	return MOUSE_BUTTON_RIGHT if swap_buttons else MOUSE_BUTTON_LEFT
+
+func _aim_btn() -> MouseButton:
+	return MOUSE_BUTTON_LEFT if swap_buttons else MOUSE_BUTTON_RIGHT
 
 func _zoom(k: float) -> void:
 	if optic == "scope":
@@ -266,11 +338,22 @@ func _physics_process(dt: float) -> void:
 				spare -= 1
 	elif ammo <= 0 and _clicked:
 		_reload()
-	var trig := active and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and (_clicked or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	var trig := active and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and (_clicked or Input.is_mouse_button_pressed(_fire_btn()))
 	if _clicked:
 		_clicked = false
 		_trigger_used = false
-	if trig and cooldown <= 0.0 and reload_t <= 0.0 and ammo > 0 and (load_.fire_mode == "auto" or not _trigger_used):
+	if load_.fire_mode == "burst":
+		# cada acionamento solta o burst inteiro; segurar repete depois da pausa
+		if reload_t > 0.0 or ammo <= 0 or not active:
+			_burst = 0
+		elif cooldown <= 0.0 and (trig or _burst > 0):
+			if _burst <= 0:
+				_burst = load_.burst
+			_burst -= 1
+			shoot()
+			if _burst == 0:
+				cooldown = load_.burst_gap
+	elif trig and cooldown <= 0.0 and reload_t <= 0.0 and ammo > 0 and (load_.fire_mode == "auto" or not _trigger_used):
 		_trigger_used = true
 		shoot()
 	if not trig:
@@ -285,25 +368,34 @@ func _aim(dt: float) -> void:
 	# a física roda a 60 Hz; a câmera interpola para telas mais rápidas
 	cam.position = (_prev - global_position) * (1.0 - Engine.get_physics_interpolation_fraction()) + Vector3.UP * eye
 	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 2.5 * supp) * 1e-3
+	if wep == "support":
+		a *= {"em pé": 2.2, "agachado": 1.4}.get(stance, 1.0)      # pesada: firme só deitado, no bipé
 	if breath < 0.3 and not holding:
 		a *= 1.8
 	_recoil = move_toward(_recoil, 0.0, dt * 0.02)
 	var sx := _noise.get_noise_2d(_t * 0.55, 0.0) * 2.0 * a + sin(_t * 1.6) * a * 0.5
 	var sy := _noise.get_noise_2d(_t * 0.55, 77.0) * 2.0 * a
 	cam.rotation = Vector3(pitch + sx + _recoil, yaw + sy, 0)
-	var fov := BASE_FOV if not scoped else rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / zoom))
-	cam.fov = fov
+	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
+	var z := (1.1 if optic == "scope" else zoom) if scoped else 1.0
+	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))
 	_gun_pose(dt)
+	_scope_view()
+
+## Posição da arma com a linha de mira no centro da tela.
+func aim_pos() -> Vector3:
+	var q: Array = Kit.SIGHT[wep]
+	return Vector3(0, -q[0], -q[1] - q[2])
 
 ## Mira, coice, recarga e ferrolho da arma em primeira pessoa.
 func _gun_pose(dt: float) -> void:
-	gun.visible = not (scoped and optic == "scope")
+	gun.visible = true
 	var to := HIP
 	if scoped:
-		to = Vector3(0, {"assault": -0.083, "pistol": -0.034}.get(wep, -0.118), -0.42 if wep == "pistol" else -0.22)
+		to = aim_pos()
 	elif move_speed > 4.0:
 		to = HIP + Vector3(0.02, -0.05, 0.03)
-	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * 0.004 * _agit, 0), minf(1.0, dt * 14.0))
+	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if scoped else 0.004) * _agit, 0), minf(1.0, dt * 14.0))
 	var tilt := 0.0
 	var mag := model.get_node_or_null("mag") as Node3D
 	if reload_t > 0.0:
@@ -335,8 +427,8 @@ func shoot() -> void:
 	if cooldown < load_.cycle * 0.5:
 		cooldown = load_.cycle
 	var s := bbs.fire(load_, muzzle(), barrel(), self, true, global_position.y)
-	gun.position.z += 0.012 if load_.fire_mode == "auto" else 0.03
-	_recoil += 0.0006
+	gun.position.z += 0.012 if load_.fire_mode in ["auto", "burst"] else (0.012 if scoped else 0.03)
+	_recoil += 0.0016 if wep == "support" and stance == "em pé" else 0.0006
 	sfx.play({"sniper": "mola", "pistol": "pistola"}.get(wep, "aeg"), muzzle())
 	if load_.fire_mode == "ferrolho":
 		get_tree().create_timer(0.35).timeout.connect(func() -> void: sfx.play("ferrolho", cam.global_position, -8))

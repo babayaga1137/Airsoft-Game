@@ -16,6 +16,7 @@ var _rng := RandomNumberGenerator.new()
 var shots: Array = []
 var leaves := {}                 ## célula -> [Vector4(x,y,z,raio)]
 var show_trail := true
+var viewer: Player
 var units: Array = []            ## quem pode ser suprimido por BB que passa perto
 var _tick := 0
 var _mm := MultiMesh.new()
@@ -271,7 +272,10 @@ func _process(_dt: float) -> void:
 	if cam == null:
 		return
 	# Tamanho real (6 mm), mas nunca menor que ~2 px, para enxergar a BB como em jogo.
-	var px := 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / get_viewport().get_visible_rect().size.y
+	var boost := 1.0
+	if viewer and is_instance_valid(viewer) and viewer.scope_on() and viewer.cam == cam:
+		boost = 1.0 / viewer.zoom      # a lente amplia de novo
+	var px := boost * 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / get_viewport().get_visible_rect().size.y
 	var frac := Engine.get_physics_interpolation_fraction()
 	var n := mini(shots.size(), MAX)
 	_mm.visible_instance_count = n

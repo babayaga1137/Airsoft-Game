@@ -106,6 +106,19 @@ func _build_menu() -> void:
 		b.custom_minimum_size = Vector2(400, 44)
 		b.pressed.connect(d[1])
 		v.add_child(b)
+	var sw := CheckButton.new()
+	sw.text = "Mirar com o botão esquerdo, atirar com o direito"
+	sw.focus_mode = Control.FOCUS_NONE
+	var cf := ConfigFile.new()
+	if cf.load("user://controles.cfg") == OK:
+		Player.swap_buttons = cf.get_value("mouse", "invertido", false) == true
+	sw.button_pressed = Player.swap_buttons
+	sw.toggled.connect(func(o: bool) -> void:
+		Player.swap_buttons = o
+		cf.set_value("mouse", "invertido", o)
+		cf.save("user://controles.cfg")
+		hud.set_help(game != null))
+	v.add_child(sw)
 	ui.add_child(menu)
 
 func _show_menu(on: bool) -> void:
@@ -113,6 +126,8 @@ func _show_menu(on: bool) -> void:
 	var v := menu.get_child(0)
 	for i in range(1, v.get_child_count()):
 		var b: Button = v.get_child(i)
+		if b is CheckButton:
+			continue
 		var leave := b.text == "Sair da sala"
 		b.visible = (leave or b.text == "Continuar") if net.role != "" else not leave
 	v.get_child(1).visible = not over
@@ -211,6 +226,7 @@ func start(m: String, cfg := {}) -> void:
 	player.load_ = gun
 	player.ammo = player.load_.mag
 	player.bbs = bbs
+	bbs.viewer = player
 	player.world = world
 	player.sfx = sfx
 	add_child(player)
@@ -545,6 +561,11 @@ func _load() -> bool:
 		return false
 	for k in Loadout.KEYS:
 		gun.set(k, c.get_value("replica", k, gun.get(k)))
+	if Roster.PRESETS.has(gun.name):              # modo de tiro vem sempre da classe atual
+		for k in ["fire_mode", "cycle"]:
+			gun.set(k, Roster.PRESETS[gun.name][k])
+		gun.burst = Roster.PRESETS[gun.name].get("burst", 0)
+		gun.burst_gap = Roster.PRESETS[gun.name].get("burst_gap", 0.0)
 	for k in Air.KEYS:
 		air.set(k, c.get_value("ar", k, air.get(k)))
 	air.refresh()

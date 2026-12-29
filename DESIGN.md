@@ -1,4 +1,4 @@
-# AirsoftSim: game design 0.4
+# AirsoftSim: game design 0.5
 
 ## Visão
 Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
@@ -17,9 +17,10 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 |---|---|---|---|---|
 | Energia | 1,5 J | 1,9 J | 1,5 J | 2,4 J |
 | BB | 0,28 g | 0,36 g | 0,28 g | 0,45 g |
-| Tiro | auto, 15/s | semi, até 3,6/s | auto, 22/s | ferrolho, 1,4 s |
+| Tiro | auto, 15/s | semi, até 3,6/s | bursts de 8 a 22/s, pausa de 0,8 s | ferrolho, 2 s |
 | Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 60 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
+| Mira | holográfica, anel de 65 MOA | luneta 2 a 4x | ferro, aro e massa | luneta 6 a 10x |
 | Carregador | 120 | 100 | 1200 | 28 |
 | Limite por time | não | não | 1 | não |
 
@@ -29,6 +30,10 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 - Grupo do Assault: relato de 30x30 a 50x50 cm por volta de 30 m com 0,30 g (airsoft-forums.uk). Grupo do DMR: relato de dono de SR-25 de "meio torso" a mais de 60 m. São relatos, não ensaios.
 - Grupo do Support e do Sniper: arbitrados (1,5x o Assault; 0,6x o DMR).
 - O desvio-padrão de cada classe foi calculado por Monte Carlo para dar esses grupos: `tools/calibrate.gd`.
+
+A luneta amplia só dentro da lente; o resto da visão fica normal. Todas as miras estão alinhadas ao eixo óptico, e a torre e o zero seguem valendo.
+
+O Support só é firme deitado: em pé treme 2,2x mais e sobe mais no coice. Em 10 partidas simuladas de cada versão, caiu de 6,4 para 3,1 hits por bot.
 
 ## Modos
 - **Domínio**: bandeira no centro, 1 ponto por segundo de posse, vence quem fizer 150. Volta em ondas de 15 s, no ponto da base mais longe dos adversários.

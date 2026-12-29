@@ -263,7 +263,7 @@ func _perceive(dt: float) -> void:
 	if got:
 		if got != target:
 			_seen_t = 0.0
-			_settle = _s(1) * randf_range(0.8, 1.4) * (1.6 if cls == "sniper" else 1.0)
+			_settle = _s(1) * randf_range(0.8, 1.4) * {"sniper": 1.6, "support": 1.5}.get(cls, 1.0)
 		look_at_unit(got)              # atualiza a altura visível
 		target = got
 		seen = true
@@ -570,6 +570,8 @@ func _aim(dt: float) -> void:
 			s *= 0.55
 		elif cls == "dmr":
 			s *= 0.75
+		elif cls == "support":
+			s *= 1.9 if stance == "em pé" else 1.5      # arma pesada: prende mais do que acerta
 		_err_to = Vector2(randfn(0, 1), randfn(0, 0.8)) * s * 1e-3
 	_err = _err.lerp(_err_to, minf(1.0, dt * 6.0))
 	var v := pt - mz
@@ -618,13 +620,13 @@ func _aim(dt: float) -> void:
 				_cool = randf_range(0.3, 0.8) * (1.5 if supf else 1.0)
 		"support":
 			if _burst <= 0:
-				_burst = randi_range(14, 34)
+				_burst = gun.burst
 			_burst -= 1
 			if _burst <= 0:
-				_cool = randf_range(0.4, 1.0)
+				_cool = gun.burst_gap + randf_range(0.05, 0.6)
 		"dmr": _cool = randf_range(0.35, 0.8)
 		"sniper":
-			_cool = randf_range(1.7, 2.6)
+			_cool = gun.cycle + randf_range(0.0, 1.0)
 			_shots += 1
 			if _shots >= 3 and cov_k != null:       # muda de posição depois de alguns tiros
 				_shots = 0
