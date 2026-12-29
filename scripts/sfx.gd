@@ -2,7 +2,7 @@ class_name Sfx
 extends Node3D
 ## Sons sintetizados. O atraso do som (340 m/s) é aplicado pela distância.
 
-const SHOUTS := 12               ## gritos de "morto!", cada um com voz e entonação próprias
+const SHOUTS := 16               ## gritos de "morto!", cada um com voz e entonação próprias
 var _s := {}
 var _last := -1
 var _t := 0.0

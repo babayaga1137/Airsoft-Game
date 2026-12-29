@@ -71,6 +71,7 @@ var _seen_at := -99.0
 var path := PackedVector2Array()
 var _pi := 0
 var dest := Vector2.INF
+var _goal := Vector2.INF        ## destino final; dest pode ser só o trecho atual
 var run := false
 var cov := {}
 var cov_k: Variant = null
@@ -427,9 +428,12 @@ func _do_flank(dt: float) -> void:
 func _go(p: Vector2, r: bool, avoid := Vector2.INF) -> void:
 	run = r
 	_set_stance("em pé" if r or supp < 0.2 else "agachado")
-	if dest != Vector2.INF and dest.distance_to(squad.legal(p)) < 2.0 and _pi < path.size():
+	p = squad.legal(p)
+	if dest != Vector2.INF and _goal.distance_to(p) < 2.0 and _pi < path.size():
 		return
-	dest = squad.legal(p)
+	_goal = p
+	# longe: calcula o caminho por trechos, para não travar o quadro num mapa grande
+	dest = p if p2().distance_to(p) < 85.0 else nav.free_near(p2() + (p - p2()).normalized() * 60.0)
 	path = nav.path(p2(), dest, avoid, 15.0 if avoid != Vector2.INF else 0.0, game.base(1 - team))
 	_pi = 1 if path.size() > 1 else 0
 

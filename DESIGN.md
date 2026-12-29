@@ -1,4 +1,4 @@
-# AirsoftSim: game design 0.6
+# AirsoftSim: game design 0.7
 
 ## Visão
 Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
@@ -39,11 +39,11 @@ O Support só é firme deitado: em pé treme 2,2x mais e sobe mais no coice.
 Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência são da classe.
 
 ## Mapa
-Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (145 a 250 m de lado), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
-Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas: Azul 26, Amarelo 30.
+Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (260 a 460 m de lado; "Enorme", até 590 m, só se escolhido), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
+Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas na versão 0.6: Azul 26, Amarelo 30. No mapa médio há de 94 a 115 m entre pontos vizinhos e uns 155 m do spawn ao centro.
 
 ## Modos
-- **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 4 a 9 min.
+- **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.
 - Volta: de 10 a 25 s, proporcional à distância entre o local do hit e a própria base.
 - Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.

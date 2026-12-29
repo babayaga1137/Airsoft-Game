@@ -4,15 +4,16 @@ extends Node3D
 
 ## Parâmetros do gerador. Cada partida sorteia um mapa a partir da semente; tudo é
 ## espelhado em relação ao centro, então os dois times jogam no mesmo terreno.
-const SIZES := {"pequeno": [72.0, 80.0], "medio": [90.0, 100.0], "grande": [112.0, 124.0]}   ## meia largura, m
+const SIZES := {"pequeno": [130.0, 142.0], "medio": [165.0, 182.0], "grande": [210.0, 230.0], "enorme": [280.0, 296.0]}   ## meia largura, m
+const DRAWN := ["pequeno", "medio", "grande"]      ## entram no sorteio; "enorme" só se escolhido
 const WOODS := {"aberta": 0.6, "media": 1.0, "fechada": 1.4}      ## densidade relativa da mata
 const TREES := 0.0125           ## árvores por m²
 const BUSHES := 0.0385          ## moitas por m²
-const BASE_IN := 22.0           ## do spawn até o limite do mapa, m
+const BASE_IN := 24.0           ## do spawn até o limite do mapa, m
 const BASE_TURN := 0.45         ## quanto a linha entre os spawns pode girar, rad
-const SITE_SIDE := [0.42, 0.60] ## afastamento lateral de A e C, fração da meia largura
-const SITE_SHIFT := 12.0        ## A e C podem ficar até isto mais perto de um dos times, m
-const RELIEF := [4.0, 8.5]      ## amplitude do relevo, m
+const SITE_SIDE := [0.54, 0.70] ## afastamento lateral de A e C, fração da meia largura
+const SITE_SHIFT := 26.0        ## A e C podem ficar até isto mais perto de um dos times, m
+const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Cabana", "serraria": "Serraria", "clareira": "Clareira", "trincheira": "Trincheira", "ruina": "Ruína"}
 const ZONE_R := 30.0            ## área do spawn onde o adversário não pode ficar, m
 
@@ -84,7 +85,8 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 ## Sorteia as medidas do mapa: tamanho, direção dos spawns, pontos e vegetação.
 func _plan(opt: Dictionary) -> void:
 	var pick := func(d: Dictionary, k: String) -> String: return k if d.has(k) else d.keys().pick_random()
-	var sz: Array = SIZES[pick.call(SIZES, opt.get("map", ""))]
+	var size: String = opt.get("map", "")
+	var sz: Array = SIZES[size if SIZES.has(size) else DRAWN.pick_random()]
 	half = randf_range(sz[0], sz[1])
 	wood = WOODS[pick.call(WOODS, opt.get("wood", ""))]
 	relief = randf_range(RELIEF[0], RELIEF[1])
@@ -114,13 +116,13 @@ func _light() -> void:
 	if mode == "mata":
 		env.fog_enabled = true
 		env.fog_light_color = Color(0.66, 0.74, 0.76)
-		env.fog_density = 0.007
+		env.fog_density = 0.0085
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 func _ground() -> void:
-	var n := 2 if mode == "estande" else int(half)
+	var n := 2 if mode == "estande" else int(half * 0.85)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half := self.half
@@ -383,9 +385,9 @@ func _forest(bbs: BBManager) -> void:
 			var p := Vector3(x * m, y, z * m)
 			bush.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * r), p))
 			bbs.add_leaf(p, r)
-	_multi(trunk, Color(0.30, 0.24, 0.19), t)
-	_multi(crown, Color(0.13, 0.24, 0.13), c)
-	_multi(tuft, Color(0.20, 0.33, 0.14), small)
+	_multi(trunk, Color(0.30, 0.24, 0.19), t, 0.12, false, 200.0)
+	_multi(crown, Color(0.13, 0.24, 0.13), c, 0.12, false, 200.0)
+	_multi(tuft, Color(0.20, 0.33, 0.14), small, 0.12, false, 200.0)
 	_multi(leaf, Color(0.20, 0.32, 0.12), bush, 0.2, true, 105.0)
 	# limites
 	for s in [-1.0, 1.0]:

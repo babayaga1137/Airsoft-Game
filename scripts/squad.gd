@@ -112,11 +112,11 @@ func _split(bots: Array) -> void:
 			s = 0.35 + 0.35 * mini(near, 3) + (0.5 if mine < 0.95 else 0.0)      # defender só se ameaçada
 		else:
 			s = 1.25 + (0.25 if f.owner == -1 else 0.0) + 0.3 * maxf(0.0, mine) - 0.08 * near
-			s -= f.pos.distance_to(game.base(id)) / 420.0
+			s -= f.pos.distance_to(game.base(id)) / (game.world.half * 4.4)
 		var by := INF
 		for b: Bot in bots:
 			by = minf(by, b.p2().distance_to(f.pos))
-		s -= by / 260.0
+		s -= by / (game.world.half * 2.7)
 		for q: Cell in cells:
 			if q.flag == i:
 				s += 0.35                # não abandonar o que já começou
@@ -167,7 +167,7 @@ func _split_hunt(bots: Array) -> void:
 		var q: Cell = cells[i]
 		var c := _center(q.bots)
 		if q.hunt == Vector2.INF:
-			q.hunt = game.base(1 - id) * 0.15 + Vector2((i * 2 - count + 1) * 38.0, 0)
+			q.hunt = game.base(1 - id) * 0.15 + Vector2((i * 2 - count + 1) * 0.4 * game.world.half, 0)
 		elif c.distance_to(q.hunt) < 15.0:
 			q.hunt = legal(Vector2(randf_range(-0.75, 0.75), randf_range(-0.75, 0.75)) * Nav.LIM)
 

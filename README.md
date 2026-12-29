@@ -1,4 +1,4 @@
-# AirsoftSim 0.6
+# AirsoftSim 0.7
 
 Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, não por animação.
 
@@ -61,6 +61,6 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - `lab.gd` interface do laboratório; `lab_view.gd` vista 3D; `chart.gd` gráficos; `params.gd` controles e explicações
 - `scenario.gd` cenário e JSON; `track.gd` telemetria; `monte_carlo.gd` séries; `fit.gd` calibração; `validation.gd` testes
 - Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação
-- Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados por `tools/gritos.py`: para usar gravações de verdade, troque os WAV mantendo os nomes.
+- Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados com o modelo de voz Chatterbox (Resemble AI, licença MIT) por `tools/gritos.py`: para usar gravações próprias, troque os WAV mantendo os nomes.
 - Voz e sala: `net.gd` e `web/net.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

@@ -9,10 +9,10 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 7
+const VERSION := 8
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
-const PX := 240.0                        ## posição em 1/240 m (cabe até 136 m)
+const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
 const LETTERS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 var role := ""                           ## "", "host", "client"

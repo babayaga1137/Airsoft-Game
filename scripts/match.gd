@@ -14,7 +14,7 @@ signal player_out(by: Node3D, dist: float, energy: float)
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
 const TEAMS := ["Azul", "Amarelo"]
 
-var cfg := {"cls": "assault", "allies": 5, "foes": 6, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 12, "watch": false}
+var cfg := {"cls": "assault", "allies": 5, "foes": 6, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 15, "watch": false}
 var mode := "dominio"
 var world: World
 var bbs: BBManager
