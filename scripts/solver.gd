@@ -8,6 +8,7 @@ class Traj:
 	var v := PackedFloat32Array()
 	var t := PackedFloat32Array()
 	var spin := PackedFloat32Array()  ## rad/s
+	var land := -1.0                  ## distância em que toca o solo plano (m); -1 = não tocou
 	var peak := 0.0                   ## subida máxima em relação ao eixo do cano na saída (m)
 
 static func make(l: Loadout, air: Air, elev_mrad: float, wind_mrad := 0.0, hop := -1.0) -> BB:
@@ -41,7 +42,10 @@ static func run(l: Loadout, air: Air, elev: float, dist := 120.0, eye := 1.6, wi
 			o.spin.append(b.omega.length())
 			next += 1.0
 		o.peak = maxf(o.peak, b.pos.y - d1 * axis.y / -axis.z)
-		if next > dist or b.pos.y < b.ground_ref:
+		if b.pos.y < b.ground_ref:
+			o.land = lerpf(d0, d1, clampf((p.y - b.ground_ref) / maxf(p.y - b.pos.y, 1e-6), 0.0, 1.0))
+			break
+		if next > dist:
 			break
 	return o
 

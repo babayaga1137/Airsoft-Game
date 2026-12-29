@@ -86,6 +86,17 @@ func copy() -> Air:
 	a.refresh()
 	return a
 
+## Mesmo ar visto por quem está virado para `yaw` (rad), sem rajada: o Solver atira sempre para -Z.
+func facing(yaw: float) -> Air:
+	var a := copy()
+	a.gust = 0.0
+	a.turb = 0.0
+	a.wind_from = fposmod(wind_from + rad_to_deg(yaw), 360.0)
+	for z in a.zones:
+		z[2] = fposmod(float(z[2]) + rad_to_deg(yaw), 360.0)
+	a.refresh()
+	return a
+
 ## Mesma atmosfera, sem vento (para zerar a luneta).
 func calm() -> Air:
 	var a := copy()

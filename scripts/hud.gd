@@ -15,6 +15,7 @@ var feed: Array = []             ## [texto, time, segundos restantes]
 var top := Label.new()
 var perf := Label.new()
 var touch := false               ## tela de toque: mapa no alto, embaixo ficam os botões
+var covered := false             ## painel do hop-up aberto por cima: esconde a ajuda
 var _help_t := 0.0
 var _wind_v := Vector2.ZERO
 var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem sala ou sem microfone
@@ -102,6 +103,7 @@ func _process(dt: float) -> void:
 			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, bbs.shots.size()]
 	if msg_t <= 0.0:
 		center.text = ""
+	help.modulate.a = 0.0 if covered else 1.0
 	if player == null or not is_instance_valid(player):
 		return
 	var l := player.load_
