@@ -78,6 +78,8 @@ R recarregar   F3 hop-up
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q e E inclinam o corpo
 G granada (só Assault)
+No companheiro abatido, segure:
+T torniquete   X puxar
 F tag no adversário   Botão do meio: indicar local
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
@@ -116,6 +118,7 @@ func _process(dt: float) -> void:
 		s = "%s   %s%s" % [Roster.info(player.wep).gun, player.stance, "   recarregando..." if player.reload_t > 0 else ""]
 		if player.cls == "assault":
 			s += "   Granadas %d%s" % [player.nades, " (G)" if not touch and player.nades > 0 else ""]
+		s += "   Torniquetes %d" % player.tqs
 		if player.click_e != 0.0 or player.click_w != 0.0:
 			s += "   Torre %+.1f / %+.1f mrad" % [player.click_e, player.click_w]
 	else:
@@ -155,7 +158,7 @@ func _match_text() -> void:
 		for q in game.squads:
 			for u in q.units:
 				var c := "#" + Match.COLORS[q.id].to_html(false)
-				for x in ["[color=%s]%s[/color]" % [c, u.nick], Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else "eliminado")]:
+				for x in ["[color=%s]%s[/color]" % [c, u.nick], Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else "eliminado"))]:
 					s += "[cell padding=6,2,26,2]%s[/cell]" % x
 		board.text = s + "[/table]"
 
@@ -228,6 +231,8 @@ func _match_draw() -> void:
 			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
 	if player.alive:
 		_nade_marks(font, cam)
+	elif player.down:
+		_down(font)
 	elif not killcam.is_empty() and is_instance_valid(killcam.who):
 		_killcam(font, cam)
 	# bandeiras: estado no alto e direção no terreno
@@ -249,6 +254,10 @@ func _match_draw() -> void:
 				var s := cam.unproject_position(p)
 				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s) and s.y > 150.0:
 					_flag_box(font, s, f, 11.0)
+	if cam:
+		_wounded(font, cam)
+	if player.alive:
+		_care(font)
 	# companheiros
 	if cam and not player.scope_on():
 		for u in game.squads[game.my_team()].units:
@@ -289,6 +298,74 @@ func _match_draw() -> void:
 func _text(font: Font, at: Vector2, s: String, fs: int, col: Color, w: float) -> void:
 	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 6, Color(0, 0, 0, 0.85))
 	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, col)
+
+const RED := Color("ff4a32")
+const GREEN := Color("7ee081")
+
+## Cruz de socorro.
+func _cross(c: Vector2, r: float, col: Color) -> void:
+	draw_circle(c, r, Color(0, 0, 0, 0.62))
+	draw_rect(Rect2(c - Vector2(r * 0.62, r * 0.2), Vector2(r * 1.24, r * 0.4)), col)
+	draw_rect(Rect2(c - Vector2(r * 0.2, r * 0.62), Vector2(r * 0.4, r * 1.24)), col)
+
+## Visão do abatido: contagem até a eliminação e quem o acertou.
+func _down(font: Font) -> void:
+	var k: Dictionary = game.downed.get(player, {})
+	if k.is_empty():
+		return
+	for i in 6:
+		draw_rect(Rect2(Vector2.ZERO, size).grow(-11.0 * i), Color(0.55, 0.03, 0.02, 0.30 - 0.05 * i), false, 22.0)
+	var c := Vector2(size.x * 0.5, size.y * 0.66)
+	var helped: bool = k.prog > 0.0
+	draw_circle(c, 46.0, Color(0.05, 0.05, 0.06, 0.78))
+	draw_arc(c, 46.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / Match.BLEED), 60, GREEN if helped else RED, 7.0, true)
+	_text(font, c + Vector2(-60, 14), str(ceili(k.left)), 40, Color.WHITE, 120.0)
+	_text(font, Vector2(0, c.y - 62), "Colocando o torniquete" if helped else "Você foi atingido. Espere um companheiro", 22, GREEN if helped else Color.WHITE, size.x)
+	if is_instance_valid(k.by) and k.by != player:
+		_text(font, Vector2(0, c.y + 76), "%s, %s a %d m" % [k.by.nick, "granada" if k.weapon == "granada" else Roster.info(k.weapon if k.weapon in Roster.WEAPONS else k.by.cls).gun, roundi(k.dist)], 15, Color("d8dde1"), size.x)
+
+## Abatidos do time: cruz sobre cada um; a contagem só aparece a até 20 m.
+func _wounded(font: Font, cam: Camera3D) -> void:
+	for u in game.squads[game.my_team()].units:
+		if u == player or not u.down or not game.downed.has(u):
+			continue
+		var p: Vector3 = u.global_position + Vector3.UP * 1.95
+		if cam.is_position_behind(p):
+			continue
+		var s := cam.unproject_position(p)
+		if s.y < 190.0 and s.y > -size.y:    # de perto, a cruz ficaria sobre o placar
+			s.y = 190.0
+		if not Rect2(Vector2.ZERO, size).has_point(s):
+			continue
+		if not sees_bleed(u):
+			_cross(s, 9.0, RED)
+			continue
+		var k: Dictionary = game.downed[u]
+		var helped: bool = k.prog > 0.0
+		draw_circle(s, 21.0, Color(0.05, 0.05, 0.06, 0.78))
+		draw_arc(s, 21.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / Match.BLEED), 40, GREEN if helped else RED, 4.0, true)
+		_text(font, s + Vector2(-30, 7), str(ceili(k.left)), 20, Color.WHITE, 60.0)
+		_text(font, s + Vector2(-80, -27), u.nick, 13, Color.WHITE, 160.0)
+
+func sees_bleed(u: Node3D) -> bool:
+	return u.global_position.distance_to(player.global_position) <= Match.SEE_BLEED
+
+## Ao alcance de um abatido: o que dá para fazer.
+func _care(font: Font) -> void:
+	var u: Node3D = player.act_on if player.act != 0 else player.care_target()
+	if u == null or not game.downed.has(u):
+		return
+	var y := size.y * 0.5 + 74.0
+	if player.act == 1:
+		var r := Rect2(size.x * 0.5 - 110, y, 220, 12)
+		draw_rect(r, Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(r.position, Vector2(220.0 * game.downed[u].prog, 12)), GREEN)
+		_text(font, Vector2(0, y - 10), "Torniquete em %s" % u.nick, 18, Color.WHITE, size.x)
+	elif player.act == 2:
+		_text(font, Vector2(0, y), "Puxando %s" % u.nick, 18, Color.WHITE, size.x)
+	else:
+		var a := "Sem torniquetes" if player.tqs <= 0 else ("Segure TORNIQ." if touch else "Segure T: torniquete (%d)" % player.tqs)
+		_text(font, Vector2(0, y), "%s     %s" % [a, "Segure PUXAR" if touch else "Segure X: puxar"], 18, Color.WHITE, size.x)
 
 ## Quem acertou: faixa com nome, classe e réplica, e um marcador sobre a pessoa.
 func _killcam(font: Font, cam: Camera3D) -> void:
@@ -402,6 +479,9 @@ func _minimap(font: Font) -> void:
 			var p: Vector2 = to.call(u.p2())
 			draw_circle(p, 6.5, Match.COLORS[game.my_team()])
 			draw_string(font, p + Vector2(-4, 4), Roster.CLASSES[u.cls].letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+	for u in game.squads[game.my_team()].units:
+		if u != player and u.down:
+			_cross(to.call(u.p2()), 7.5, RED)
 	for u in seen:
 		var p: Vector2 = to.call(u.p2())
 		draw_circle(p, 7.0, Color(0, 0, 0, 0.6))

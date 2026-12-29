@@ -270,7 +270,7 @@ func _toggle_panel() -> void:
 
 func _update_active() -> void:
 	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible and not hop.visible
-	player.active = free and not over and player.alive
+	player.active = free and not over and (player.alive or player.down)
 	hud.covered = hop.visible
 	if pad == null:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
@@ -357,6 +357,7 @@ func start(m: String, cfg := {}) -> void:
 			pad.game = game
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
+		game.player_down.connect(_player_down)
 		game.ended.connect(_end)
 		game.uav_called.connect(func() -> void: sfx.play("uav", get_viewport().get_camera_3d().global_position))
 		game.wind_changed.connect(func() -> void: hud.say("O vento está mudando", 4))
@@ -507,8 +508,14 @@ func _stats() -> void:
 	group = "Grupo a %d m   %d tiros   dispersão extrema %.1f cm (%.1f MOA)   raio médio %.1f cm   centro %+.1f / %+.1f cm" % [
 		world.paper_dist, holes.size(), es * 100, es / world.paper_dist * 3437.75, mr * 100, c.x * 100, c.y * 100]
 
+## Abatido: continua vendo pelos próprios olhos até ser socorrido ou eliminado.
+func _player_down(_by: Node3D, _dist: float, _weapon: String) -> void:
+	hop.visible = false
+	hud.killcam = {}
+	_update_active()
+
 func _player_out(by: Node3D, dist: float, weapon: String) -> void:
-	_killer = by if by != player else null
+	_killer = by if is_instance_valid(by) and by != player else null
 	_out_t = 0.0
 	hop.visible = false
 	_spect = player.cam.global_position
@@ -611,7 +618,7 @@ func _input(ev: InputEvent) -> void:
 				player.refit()
 				_new_paper(world.paper_dist)
 		KEY_F:
-			if game and player.active and not ev.is_echo():
+			if game and player.active and player.alive and not ev.is_echo():
 				_tag()
 		KEY_ESCAPE:
 			if panel.visible:
@@ -709,7 +716,7 @@ func _web_mouse(dt: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 func _process(_dt: float) -> void:
-	if game and player.alive and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
+	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
 		_update_active()
 	if OS.has_feature("web") and pad == null:
 		_web_mouse(_dt)
@@ -733,7 +740,7 @@ func _process(_dt: float) -> void:
 		s += "\nCÂMERA LENTA 0,15x"
 	hud.tele.text = s.strip_edges()
 	var shot := bbs.last_player_shot() if follow else null
-	if game and not player.alive:
+	if game and not player.alive and not player.down:
 		_spectate(_dt)
 	elif shot and shot.bounces == 0 and shot.bb.time > 0.02:
 		var p: Vector3 = shot.draw_pos

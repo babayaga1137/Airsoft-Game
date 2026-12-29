@@ -88,11 +88,11 @@ func _ready():
 	var wl = m.world.box(Vector3(12, 8, 0.1), Vector3(0, 60, -5), Color.WHITE, "madeira"); var fl = m.world.box(Vector3(12, 0.1, 12), Vector3(0, 58, 0), Color.WHITE, "madeira"); await w(2)
 	var e = Nade.landing(sp1, Vector3(0, 59.5, 0), Vector3(0, 2, -15)); ok(e.z > -5.0 and absf(e.y - 58.05 - Nade.R) < 0.03, "para na laje e na parede, sem usar a altura do terreno: %s" % e); wl.free(); fl.free()
 	# própria granada
-	p.place(q0); await w(10); g.burst(-1, p, p.global_position + Vector3(0.4, 0.1, 0), 5); await w(10); ok(not p.alive, "a própria granada elimina"); ok(m.hud.killcam.is_empty(), "sem killcam de si mesmo")
+	p.place(q0); await w(10); g.burst(-1, p, p.global_position + Vector3(0.4, 0.1, 0), 5); await w(10); g.apply_bleed(p); ok(not p.alive, "a própria granada elimina"); ok(m.hud.killcam.is_empty(), "sem killcam de si mesmo")
 	g.respawn[p] = 0.05; await w(10); ok(p.alive and p.nades == 2, "volta com duas")
 	# 4. killcam
 	f.revive(p.p2() + Vector2(0, 30)); f.global_position = Vector3(p.p2().x, m.world.height(p.p2().x, p.p2().y - 25), p.p2().y - 25); await w(3)
-	g.body_hit(p, f, 25.0, 1.0, 0.0, "assault"); await w(20)
+	g.body_hit(p, f, 25.0, 1.0, 0.0, "assault"); g.apply_bleed(p); g.respawn[p] = 12.0; await w(20)
 	var c = get_viewport().get_camera_3d(); ok(c == m.chase and m.hud.killcam.get("who") == f, "killcam aponta quem acertou: %s" % [m.hud.killcam.get("how")])
 	await w(50); ok((-c.global_basis.z).angle_to(f.global_position + Vector3.UP - c.global_position) < 0.1, "a visão vira para ele")
 	await w(60); ok(c.global_position.distance_to(f.global_position) < 5.0, "depois a câmera fica atrás dele (%.1f m)" % c.global_position.distance_to(f.global_position))
@@ -138,6 +138,7 @@ func room():
 	for i in 12:
 		if not gb.player.alive: break
 		var at = u.global_position + Vector3(1.0, 0.1, 0); var s = randi() & 0x7fffffff; at = at.snapped(Vector3.ONE * 0.001); var n = Nade.new(); n.from = h; n.key = 900 + i; ga.nade_burst.emit(n, at, s); ga.burst(n.key, h, at, s); n.free(); await w(15)
+	ok(u.down and gb.player.down, "granada abate nos dois lados"); ga.downed[u].left = 0.02; await w(8)
 	ok(not u.alive and not gb.player.alive and b.hud.killcam.get("how", "").begins_with("granada"), "hit de granada vale para os dois e abre a killcam no amigo: %s" % [b.hud.killcam.get("how")])
 	await w(120); ok(b.chase.global_position.distance_to(gb.units[h.id].global_position) < 6.0, "a câmera do amigo segue quem o acertou"); a.queue_free(); b.queue_free(); await w(2)
 
@@ -146,4 +147,4 @@ func images():
 	p.place(q + ax * 12); p.yaw = atan2(ax.x, ax.y); p.pitch = -0.05; p.active = true; await w(25); await shot("parado"); key(KEY_W, true); await w(20); p.active = true; await shot("andando"); key(KEY_W, false); await w(20)
 	p.throw_nade(); await w(20); await shot("arremesso"); p.place(q + ax * 5); await w(125); await shot("aviso"); await w(9); await shot("explode"); await w(60)
 	p.place(q + ax * 12); var f = g.squads[1].units[0]; var fp = q - ax * 9; f.global_position = Vector3(fp.x, g.world.height(fp.x, fp.y), fp.y); f.yaw = atan2(-ax.x, -ax.y); f._animate(0.1); await w(5); p.pitch = -0.3; p.yaw += 0.9
-	g.body_hit(p, f, 21.0, 1.0, 0.0, "assault"); await w(55); await shot("killcam1"); await w(70); await shot("killcam2")
+	g.body_hit(p, f, 21.0, 1.0, 0.0, "assault"); g.apply_bleed(p); await w(55); await shot("killcam1"); await w(70); await shot("killcam2")

@@ -56,6 +56,7 @@ func _ready():
 	# bots sentem na mesma regra
 	p.global_position = Vector3(30, 58.3, 30); foe.global_position = Vector3(0, 58.2, 0); foe.yaw = 0.0; foe.supp = 0.0; await w(3); pass_by(foe, p, 0.4); await w(24); var a = foe.supp; foe.supp = 0.0; pass_by(foe, p, 1.0); await w(24); ok(a > foe.supp and foe.supp > 0.0, "bot: %.2f a 0,4 m, %.2f a 1 m" % [a, foe.supp])
 	p.supp = 1.0; p.hit(null); ok(p.blur() == 0.0, "eliminado, a visão fica limpa"); p.revive(Vector2.ZERO); ok(p.supp == 0.0 and p._jolt == Vector2.ZERO, "volta sem supressão")
+	p.supp = 1.0; p.shock = 1.0; p._jolt_to = Vector2.ONE * 0.05; p.fall(null); ok(p.supp == 0.0 and p.blur() == 0.0 and p._jolt_to == Vector2.ZERO, "abatido, a visão fica limpa"); await w(3); p.stand(); ok(p.alive and p.blur() == 0.0, "volta pelo torniquete com a visão limpa")
 	print("FIM"); get_tree().quit()
 
 func images():
