@@ -1,7 +1,7 @@
 class_name City
 extends RefCounted
 ## Cenário "cidade": bairro do Oriente Médio, plano, de ruas estreitas e casas de até dois andares.
-## Quadras em faixas paralelas a X, separadas por ruas; a metade z < 0 é a outra girada 180 graus.
+## Ruas nos dois sentidos formam quadras; a metade z < 0 é a outra girada 180 graus.
 ## Um cenário novo segue o mesmo contrato: plan() preenche half, bases, flags e builds do World; raise() desenha o resto.
 
 const BLOCKS := {"pequeno": 3, "medio": 4, "grande": 5, "enorme": 6}      ## faixas de casas entre o centro e o spawn
@@ -27,7 +27,8 @@ const PROPS := {"sedan": [2.1, 0.88, false, "metal"], "picape": [2.5, 0.92, fals
 static var _mat: StandardMaterial3D
 var world: World
 var lim := 80                    ## muro da cidade, m
-var streets: Array = []          ## [z0, largura], só z > 0
+var streets: Array = []          ## ruas ao longo de X: [z0, largura], só z > 0
+var cross: Array = []            ## ruas ao longo de Z: [x0, largura], só x > 0 (há outra igual em -x)
 var gaps: Array = []             ## passagens entre casas: [x0, x1, z0, profundidade]
 var rects: Array[Rect2] = []     ## tudo o que é construído, para nada nascer dentro
 var plazas: Array = []           ## [Rect2, tipo]
@@ -86,11 +87,27 @@ func plan(opt: Dictionary) -> void:
 	world.axis = Vector2(0, 1)
 	world.spread = 12.0
 	World.ZONE_R = ZONE
-	var bx := roundi(randf_range(-0.42, 0.42) * lim)
+	# ruas transversais: duas ladeiam a praça do centro; entre elas, quadras de 20 a 26 m
+	var cols := []
+	var x := 10
+	while true:
+		var w := randi_range(5, 6)
+		cross.append([x, w])
+		x += w
+		var rest := lim - x
+		var last := rest < 34
+		w = rest if last else [20, 22, 24, 26].filter(func(k: int) -> bool: return rest - k >= 14).pick_random()
+		cols.append([x, w])
+		x += w
+		if last:
+			break
+	var mids: Array = cols.slice(0, -1).map(func(q: Array) -> int: return q[0] + q[1] / 2)
+	var bx: int = ([0] + mids.filter(func(q: int) -> bool: return q < lim * 0.5)).pick_random() * (1 if randf() < 0.5 else -1)
 	var b := Vector2(bx, rows[n] + 6)
 	world.bases = [b, -b]
 	# pontos: um no centro e um para cada lado, na faixa do meio ou na primeira quadra
-	var ax := mini(roundi(randf_range(0.5, 0.68) * lim), lim - 12) * (1 if randf() < 0.5 else -1)
+	mids.sort_custom(func(p: int, q: int) -> bool: return absf(p - lim * 0.55) < absf(q - lim * 0.55))
+	var ax: int = mids[0] * (1 if randf() < 0.5 else -1)
 	var mid := randf() < 0.5
 	var a := Vector2(ax, 0 if mid else rows[0] + ROW / 2)
 	var kinds := SITES.keys()
@@ -122,6 +139,8 @@ func plan(opt: Dictionary) -> void:
 ## Preenche uma faixa de casas, menos os trechos abertos.
 func _row(z0: int, deep: int, holes: Array) -> void:
 	holes = holes.duplicate()
+	for q in cross:
+		holes.append_array([[q[0], q[0] + q[1]], [-q[0] - q[1], -q[0]]])
 	holes.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var x := -lim
 	for h: Array in holes + [[lim, lim]]:
@@ -133,8 +152,20 @@ func _houses(x0: int, x1: int, z0: int, deep: int) -> void:
 	var x := x0
 	var run := 0
 	var last: Array = []             # as duas cópias da última casa
-	if randf() < 0.4 and x1 - x0 > 14:
-		x += _gap(x, 3, z0, deep)
+	if x1 - x0 in [20, 22, 24, 26]:          # quadra inteira: as casas vão de esquina a esquina
+		var sets := []
+		for a: int in [8, 10, 12]:
+			for b: int in [8, 10, 12]:
+				if x1 - x0 - a - b in [2, 4]:
+					sets.append([a, x1 - x0 - a - b, b])
+		var q: Array = sets.pick_random()
+		last = _house(x, q[0], z0, deep, false)
+		if q[1] == 2:
+			_wedge(x + q[0], 2, z0, deep, last)
+		else:
+			_gap(x + q[0], 4, z0, deep)
+		_house(x + q[0] + q[1], q[2], z0, deep, q[1] == 2)
+		return
 	while x1 - x >= 8:
 		var w: int = [8, 10, 10, 12].filter(func(k: int) -> bool: return k <= x1 - x).pick_random()
 		var joined := run > 0
@@ -200,7 +231,7 @@ func _side(pair: Array) -> void:
 
 func _wedge(x: int, w: int, z0: int, deep: int, last: Array) -> void:
 	_side(last)
-	var r := Rect2(x, z0 + 2.5, w, deep - 5) if deep == ROW else Rect2(x, z0 + 0.6, w, deep - 1.2)
+	var r := Rect2(x, z0 + 2.5, w, deep - 5) if deep == ROW and w == 1 else Rect2(x, z0 + 0.25, w, deep - 0.5)     # vão de 2 m: raso, para um carro na frente não fechar um buraco
 	var h := randf_range(2.3, 3.2)
 	var col: Color = Casa.TONES.pick_random().darkened(0.12)
 	for m in 2:
@@ -244,36 +275,10 @@ func _spawn(b: Vector2) -> void:
 	_put("palmeira", b + Vector2(6.0, 6.6), 0.0)
 
 func _streets() -> void:
-	for s: Array in streets:
-		var x := -lim + randf_range(1.0, 5.0)
-		var next_tall := x + randf_range(4.0, 14.0)
-		var side := 1.0 if randf() < 0.5 else -1.0
-		var tall_side := side
-		while x < lim - 2.0:
-			var tall := x > next_tall
-			if tall:                         # altos em lados alternados: a rua vira um zigue-zague
-				side = tall_side
-			var kind: String = ["muro" if s[1] < 6 else "muralha", "muro" if s[1] < 6 else "muralha", "van", "caminhao"].pick_random() if tall else \
-				["sedan", "sedan", "sedan", "picape", "queimado", "jersey", "jersey", "sacos", "tambores", "caixotes", "pneus", "entulho", "banca"].pick_random()
-			var i: Array = PROPS[kind]
-			var turn := kind in ["muro", "muralha", "jersey", "sacos", "tambores", "pneus"]       # atravessado: tapa quem vem pela rua
-			var hx: float = i[1] if turn else i[0]
-			var hz: float = i[0] if turn else i[1]
-			var edge: float = 0.05 if kind.begins_with("mur") else 0.3
-			var z: float = s[0] + edge + hz if side < 0.0 else s[0] + s[1] - edge - hz
-			var yaw := (PI / 2 if turn else 0.0) + (0.0 if kind.begins_with("mur") else randf_range(-0.07, 0.07))
-			if randf() < 0.5 and not turn:
-				yaw += PI
-			if _fits(kind, Vector2(x + hx, z), yaw, s[0] + 1, s[0] + s[1] - 1):
-				_put(kind, Vector2(x + hx, z), yaw)
-				if tall:
-					tall_side = -side
-					next_tall = x + randf_range(TALL_EVERY[0], TALL_EVERY[1])
-				x += hx * 2.0 + randf_range(2.5, 6.5)
-				side = -side if randf() < 0.75 else side
-			else:
-				x += 1.3
-				side = -side
+	for q: Array in streets:
+		_line(q, cross, false)
+	for q: Array in cross:
+		_line(q, streets, true)
 	for g: Array in gaps:
 		var w: int = g[1] - g[0]
 		if w < 4 or w > 7 or randf() < 0.3:
@@ -284,6 +289,44 @@ func _streets() -> void:
 		var p := Vector2(x, g[2] + randf_range(3.0, g[3] - 3.0))
 		if _clear(kind, p, PI / 2):
 			_put(kind, p, PI / 2)
+
+## Objetos ao longo de uma rua. down: a rua corre ao longo de Z.
+func _line(s: Array, others: Array, down: bool) -> void:
+	var x := -lim + randf_range(1.0, 5.0)
+	var next_tall := x + randf_range(4.0, 14.0)
+	var side := 1.0 if randf() < 0.5 else -1.0
+	var tall_side := side
+	while x < lim - 2.0:
+		var tall := x > next_tall
+		if tall:                         # altos em lados alternados: a rua vira um zigue-zague
+			side = tall_side
+		var kind: String = ["muro" if s[1] < 6 else "muralha", "muro" if s[1] < 6 else "muralha", "van", "caminhao"].pick_random() if tall else \
+			["sedan", "sedan", "sedan", "picape", "queimado", "jersey", "jersey", "sacos", "tambores", "caixotes", "pneus", "entulho", "banca"].pick_random()
+		var i: Array = PROPS[kind]
+		var turn := kind in ["muro", "muralha", "jersey", "sacos", "tambores", "pneus"]       # atravessado: tapa quem vem pela rua
+		var hx: float = i[1] if turn else i[0]
+		var hz: float = i[0] if turn else i[1]
+		var edge: float = 0.05 if kind.begins_with("mur") else 0.3
+		var z: float = s[0] + edge + hz if side < 0.0 else s[0] + s[1] - edge - hz
+		var yaw := (PI / 2 if turn else 0.0) + (0.0 if kind.begins_with("mur") else randf_range(-0.07, 0.07))
+		if randf() < 0.5 and not turn:
+			yaw += PI
+		var p := Vector2(x + hx, z)
+		if down:
+			p = Vector2(z, x + hx)
+			yaw += PI / 2
+		# cruzamento livre
+		var open := not others.any(func(o: Array) -> bool: return absf(x + hx) > o[0] - hx - 0.4 and absf(x + hx) < o[0] + o[1] + hx + 0.4)
+		if open and _fits(kind, p, yaw, s[0] + 1, s[0] + s[1] - 1, down):
+			_put(kind, p, yaw)
+			if tall:
+				tall_side = -side
+				next_tall = x + randf_range(TALL_EVERY[0], TALL_EVERY[1])
+			x += hx * 2.0 + randf_range(2.5, 6.5)
+			side = -side if randf() < 0.75 else side
+		else:
+			x += 1.3
+			side = -side
 
 ## Longe de portas, casas e outros objetos?
 func _clear(kind: String, p: Vector2, yaw: float) -> bool:
@@ -300,16 +343,18 @@ func _clear(kind: String, p: Vector2, yaw: float) -> bool:
 	return true
 
 ## Cabe na rua deixando passagem de pelo menos dois pontos da malha em toda a sua extensão?
-func _fits(kind: String, p: Vector2, yaw: float, za: int, zb: int) -> bool:
+func _fits(kind: String, p: Vector2, yaw: float, za: int, zb: int, down: bool) -> bool:
 	if not _clear(kind, p, yaw):
 		return false
 	var o := _shape(kind, p, yaw)
 	var r: float = o.half.length() + 0.4
-	for x in range(floori(p.x - r), ceili(p.x + r) + 1):
+	var along := p.y if down else p.x
+	for x in range(floori(along - r), ceili(along + r) + 1):
 		var run := 0
 		var best := 0
 		for z in range(za, zb + 1):
-			run = 0 if _solid.has(Vector2i(x, z)) or Nav._inside(o, Vector2(x, z), 0.3) else run + 1
+			var c := Vector2i(z, x) if down else Vector2i(x, z)
+			run = 0 if _solid.has(c) or Nav._inside(o, Vector2(c), 0.3) else run + 1
 			best = maxi(best, run)
 		if best < 2:
 			return false
@@ -339,6 +384,9 @@ func kind_at(p: Vector2) -> String:
 			return PAVE.get(q[1], "terra")
 	for s in streets:
 		if absf(p.y) >= s[0] and absf(p.y) < s[0] + s[1]:
+			return "concreto"
+	for s in cross:
+		if absf(p.x) >= s[0] and absf(p.x) < s[0] + s[1]:
 			return "concreto"
 	return "terra"
 
@@ -416,6 +464,8 @@ func _ground() -> void:
 			continue
 		var m := (za + zb) * 0.5
 		var xs := [-l, l]
+		for q in cross:
+			xs.append_array([q[0], q[0] + q[1], -q[0], -q[0] - q[1]])
 		for q in plazas:
 			if m > q[0].position.y and m < q[0].end.y:
 				xs.append_array([q[0].position.x, q[0].end.x])

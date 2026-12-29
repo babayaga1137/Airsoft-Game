@@ -80,11 +80,15 @@ func _ready():
 			last = u.global_position
 		ok(thru == 0 and u.global_position.y < 0.05, "  e desce para a rua (%d)" % thru)
 	# linhas de visão na altura do olho, na rua
-	await open(3, "medio"); var len = []
-	for s in m.world.city.streets: for x in range(-m.world.city.lim + 4, m.world.city.lim - 4, 3): for d in [-1, 1]:
-		var a = Vector3(x, 1.6, s[0] + s[1] * 0.5); if m.game.nav.is_shut(Vector2(a.x, a.z)): continue
-		var h = ray(a, a + Vector3(150 * d, 0, 0)); len.append(a.distance_to(h.position) if h else 150.0)
-	len.sort(); print("       vista ao longo da rua: mediana %.0f m, 90%% até %.0f m, máximo %.0f m" % [len[len.size() / 2], len[int(len.size() * 0.9)], len[-1]])
+	await open(3, "medio"); var c = m.world.city
+	for down in [false, true]:
+		var len = []
+		for s in (c.cross if down else c.streets): for x in range(-c.lim + 4, c.lim - 4, 3): for d in [-1, 1]:
+			var a = Vector3(x, 1.6, s[0] + s[1] * 0.5); var v = Vector3(150 * d, 0, 0)
+			if down: a = Vector3(a.z, 1.6, a.x); v = Vector3(0, 0, v.x)
+			if m.game.nav.is_shut(Vector2(a.x, a.z)): continue
+			var h = ray(a, a + v); len.append(a.distance_to(h.position) if h else 150.0)
+		len.sort(); print("       vista ao longo da rua (%s): mediana %.0f m, 90%% até %.0f m, máximo %.0f m; %d ruas" % ["Z" if down else "X", len[len.size() / 2], len[int(len.size() * 0.9)], len[-1], (c.cross if down else c.streets).size() * 2])
 	print("FIM, falhas: ", bad); get_tree().quit()
 
 func shot(n):
