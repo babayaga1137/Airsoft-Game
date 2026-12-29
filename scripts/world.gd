@@ -296,7 +296,8 @@ func _light() -> void:
 		env.background_color = Color(0.74, 0.81, 0.86)
 		env.ambient_light_color = Color(0.80, 0.78, 0.74)
 		env.ambient_light_energy = 0.6
-		env.fog_light_color = Color(0.80, 0.78, 0.71)
+		env.fog_light_color = Color(0.82, 0.80, 0.74)
+		env.fog_sky_affect = 0.25
 		env.fog_density = 0.013 if light else 0.005
 	var we := WorldEnvironment.new()
 	we.environment = env

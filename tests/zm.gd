@@ -1,6 +1,6 @@
 extends Node
 ## Cidade: malha dos caminhos, simetria, passagens, limite de altura, abrigos e subida às casas.
-## Conferência: godot --headless --path . --fixed-fps 60 tests/zm.tscn   (ZM_N=sementes)
+## Conferência: godot --headless --path . --fixed-fps 60 tests/zm.tscn   (ZM_N=sementes; ZM_PARTE=1 só mapas, 2 só movimento)
 ## Imagens em /tmp/zm_*.png: ZM_IMG=1 xvfb-run -a godot --rendering-driver opengl3 --fixed-fps 60 --path . tests/zm.tscn
 var m
 var bad := 0
@@ -24,7 +24,8 @@ func walk(p, b, from, to, t, y := 0.0):
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
 	if OS.get_environment("ZM_IMG") != "": await images(); get_tree().quit(); return
-	var total = int(OS.get_environment("ZM_N")) if OS.get_environment("ZM_N") != "" else 8
+	var part = OS.get_environment("ZM_PARTE")
+	var total = 0 if part == "2" else int(OS.get_environment("ZM_N")) if OS.get_environment("ZM_N") != "" else 8
 	var asym = 0; var lost = 0; var npost = 0; var shut = 0; var high = 0.0; var far = 0; var hides = 0; var stuck = 0; var ms = 0; var cars = 0; var types = {}
 	for s in range(1, total + 1):
 		var size = ["pequeno", "medio", "grande", "enorme"][s % 4]; var t0 = Time.get_ticks_msec(); await open(s, size, {"allies": 1, "foes": 1}); ms = maxi(ms, Time.get_ticks_msec() - t0)
@@ -46,14 +47,15 @@ func _ready():
 			hides += 1; var q = PhysicsShapeQueryParameters3D.new(); q.shape = SphereShape3D.new(); q.shape.radius = 0.15; q.collision_mask = 1; q.transform.origin = Vector3(h.hide.x, 0.8, h.hide.y)
 			if not get_viewport().get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty(): stuck += 1
 	ok(asym == 0, "malha espelhada (%d diferenças)" % asym); ok(lost == 0, "%d pontos abertos sem acesso" % lost); ok(far == 0, "os três pontos têm caminho"); ok(shut == 0, "%d postos de tiro, %d sem caminho" % [npost, shut])
-	ok(high <= 5.4, "no máximo 2 andares; construções %s; %.0f veículos por mapa" % [types, float(cars) / total]); ok(stuck == 0, "%d lugares de abrigo, %d dentro de parede" % [hides, stuck]); print("       montagem do mapa: até %d ms" % ms)
+	ok(high <= 5.4, "no máximo 2 andares; construções %s; %.0f veículos por mapa" % [types, float(cars) / maxi(total, 1)]); ok(stuck == 0, "%d lugares de abrigo, %d dentro de parede" % [hides, stuck]); print("       montagem do mapa: até %d ms" % ms)
+	if part == "1": print("FIM, falhas: ", bad); get_tree().quit(); return
 	# jogador: atravessa a casa, sobe ao andar e ao terraço
 	for t in ["casa", "sobrado", "loja"]:
 		for s in range(1, 30):
-			await open(s, "medio"); var l = m.world.builds.filter(func(b): return b is Casa and b.type == t)
+			await open(s, "medio"); var l = m.world.builds.filter(func(b): return b is Casa and b.type == t and absf(b.c.y) < 40)
 			if not l.is_empty(): break
 		for u in m.game.units: if u is Bot: u.set_physics_process(false)
-		var p = m.player; var b = m.world.builds.filter(func(q): return q is Casa and q.type == t)[0]; var a = b._slot(b.df); var x = b.hw - 1
+		var p = m.player; var b = m.world.builds.filter(func(q): return q is Casa and q.type == t and absf(q.c.y) < 40 and absf(q.c.x) < m.world.city.lim - 12)[0]; var a = b._slot(b.df); var x = b.hw - 1
 		var r = await walk(p, b, Vector2(a, -b.hd - 1), Vector2(a, -b.hd + 2), 3); ok(b.to_local(p.p2()).y > -b.hd + 1.5, "%s: entra pela porta" % t); ok(m.world.surface(p.p2(), r.y) == "concreto", "  piso soa a concreto")
 		r = await walk(p, b, Vector2(b._slot(1 - b.df), -b.hd - 1), Vector2(b._slot(1 - b.df), -b.hd + 2), 2); ok(b.to_local(p.p2()).y < -b.hd, "  a janela não deixa passar")
 		r = await walk(p, b, Vector2(x, 3.1), Vector2(x, -1.9), 5); ok(absf(r.y - 2.7) < 0.1, "  sobe a escada: %.2f m" % r.y)
@@ -65,6 +67,7 @@ func _ready():
 			u._move(1.0 / 60); if ray(last + Vector3.UP * 1.3, u.global_position + Vector3.UP * 1.3): thru += 1
 			last = u.global_position
 			if u._in_cover(): got = i / 60.0; break
+		if got < 0: print("    parou em ", b.to_local(u.p2()), " y ", u.global_position.y, " destino ", b.to_local(k.c), " via ", k.way.map(func(q): return b.to_local(Vector2(q.x, q.z))), " caminho ", u._pi, "/", u.path.size(), " dest ", u.dest, " largura ", b.hw, "x", b.hd, " alive ", u.alive)
 		ok(got > 0 and thru == 0, "  bot sobe ao posto dos fundos em %.1f s, sem atravessar parede (%d)" % [got, thru]); u._leave_cover(); u._go(m.world.bases[u.team], true)
 		for i in 600:
 			u._move(1.0 / 60); if ray(last + Vector3.UP * 1.3, u.global_position + Vector3.UP * 1.3): thru += 1

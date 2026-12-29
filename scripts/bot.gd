@@ -630,7 +630,7 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 		if s.is_empty():
 			continue
 		var h: Vector2 = s.hide
-		if h.distance_to(game.base(1 - team)) < World.ZONE_R + 2.0:
+		if h.distance_to(game.base(1 - team)) < World.ZONE_R + 4.1:      # o mesmo limite de Squad.legal
 			continue
 		var d := h.distance_to(t)
 		var c := p2().distance_to(h) * (1.4 if urgent else 0.6) + around.distance_to(h) * 0.5

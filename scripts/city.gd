@@ -4,12 +4,12 @@ extends RefCounted
 ## Quadras em faixas paralelas a X, separadas por ruas; a metade z < 0 é a outra girada 180 graus.
 ## Um cenário novo segue o mesmo contrato: plan() preenche half, bases, flags e builds do World; raise() desenha o resto.
 
-const BLOCKS := {"pequeno": 2, "medio": 3, "grande": 4, "enorme": 5}      ## faixas de casas entre o centro e o spawn
+const BLOCKS := {"pequeno": 3, "medio": 4, "grande": 5, "enorme": 6}      ## faixas de casas entre o centro e o spawn
 const ROW := 10                  ## profundidade da quadra, m
 const MID := 9                   ## meia largura da faixa do meio, m
 const YARD := 14                 ## faixa do spawn, m
-const ZONE := 20.0               ## área do spawn onde o adversário não pode ficar, m
-const TALL_EVERY := [18.0, 28.0]  ## a cada tantos metros de rua, algo alto corta a linha de visão
+const ZONE := 26.0               ## área do spawn onde o adversário não pode ficar, m
+const TALL_EVERY := [13.0, 20.0]  ## a cada tantos metros de rua, algo alto corta a linha de visão
 const SITES := {"mercado": "Mercado", "praca": "Praça", "oficina": "Oficina"}
 const GROUND := {"terra": Color("c8aa7c"), "concreto": Color("8f897d"), "brita": Color("a5977f")}
 const PAVE := {"mercado": "terra", "praca": "concreto", "oficina": "brita"}
@@ -20,7 +20,7 @@ const PAINT: Array[Color] = [Color("d8d5cc"), Color("7f8d94"), Color("a8483a"), 
 const CLOTHS: Array[Color] = [Color("b5402f"), Color("2f6f8c"), Color("d29a3c"), Color("e2d8c0"), Color("5b7f4b"), Color("7c3f63")]
 ## Meio comprimento, meia largura, alto (tapa a visão de quem está em pé) e tipo de material.
 const PROPS := {"sedan": [2.1, 0.88, false, "metal"], "picape": [2.5, 0.92, false, "metal"], "queimado": [2.1, 0.88, false, "metal"], "van": [2.4, 0.98, true, "metal"],
-	"caminhao": [3.2, 1.15, true, "metal"], "conteiner": [3.0, 1.2, true, "metal"], "muro": [1.25, 0.14, true, "parede"], "jersey": [1.2, 0.3, false, "parede"],
+	"caminhao": [3.2, 1.15, true, "metal"], "conteiner": [3.0, 1.2, true, "metal"], "muro": [1.25, 0.14, true, "parede"], "muralha": [1.5, 0.14, true, "parede"], "jersey": [1.2, 0.3, false, "parede"],
 	"sacos": [1.4, 0.32, false, "chao"], "tambores": [0.95, 0.32, false, "metal"], "caixotes": [0.95, 0.6, false, "madeira"], "banca": [1.3, 0.5, false, "madeira"],
 	"entulho": [1.2, 0.8, false, "parede"], "pneus": [1.0, 0.36, false, "chao"], "fonte": [1.6, 1.6, false, "parede"], "poste": [0.09, 0.09, true, "madeira"], "palmeira": [0.15, 0.15, true, "madeira"]}
 
@@ -50,7 +50,7 @@ static func mat() -> StandardMaterial3D:
 		if not World.light:
 			var n := FastNoiseLite.new()
 			n.seed = 3
-			n.frequency = 0.03
+			n.frequency = 0.045
 			n.fractal_octaves = 5
 			n.fractal_gain = 0.65
 			var a := n.get_seamless_image(256, 256)
@@ -59,7 +59,7 @@ static func mat() -> StandardMaterial3D:
 			g.seed = 5
 			for y in 256:
 				for x in 256:
-					var v := 0.76 + 0.24 * smoothstep(0.15, 0.85, a.get_pixel(x, y).r) - g.randf() * 0.05
+					var v := 0.89 + 0.11 * smoothstep(0.1, 0.9, a.get_pixel(x, y).r) - g.randf() * 0.055
 					img.set_pixel(x, y, Color(v, v, v * 0.985))
 			img.generate_mipmaps()
 			_mat.albedo_texture = ImageTexture.create_from_image(img)
@@ -248,22 +248,26 @@ func _streets() -> void:
 		var x := -lim + randf_range(1.0, 5.0)
 		var next_tall := x + randf_range(4.0, 14.0)
 		var side := 1.0 if randf() < 0.5 else -1.0
+		var tall_side := side
 		while x < lim - 2.0:
 			var tall := x > next_tall
-			var kind: String = ["muro", "muro", "van", "caminhao"].pick_random() if tall else \
+			if tall:                         # altos em lados alternados: a rua vira um zigue-zague
+				side = tall_side
+			var kind: String = ["muro" if s[1] < 6 else "muralha", "muro" if s[1] < 6 else "muralha", "van", "caminhao"].pick_random() if tall else \
 				["sedan", "sedan", "sedan", "picape", "queimado", "jersey", "jersey", "sacos", "tambores", "caixotes", "pneus", "entulho", "banca"].pick_random()
 			var i: Array = PROPS[kind]
-			var turn := kind in ["muro", "jersey", "sacos", "tambores", "pneus"]       # atravessado: tapa quem vem pela rua
+			var turn := kind in ["muro", "muralha", "jersey", "sacos", "tambores", "pneus"]       # atravessado: tapa quem vem pela rua
 			var hx: float = i[1] if turn else i[0]
 			var hz: float = i[0] if turn else i[1]
-			var edge: float = 0.05 if kind == "muro" else 0.3
+			var edge: float = 0.05 if kind.begins_with("mur") else 0.3
 			var z: float = s[0] + edge + hz if side < 0.0 else s[0] + s[1] - edge - hz
-			var yaw := (PI / 2 if turn else 0.0) + (0.0 if kind == "muro" else randf_range(-0.07, 0.07))
+			var yaw := (PI / 2 if turn else 0.0) + (0.0 if kind.begins_with("mur") else randf_range(-0.07, 0.07))
 			if randf() < 0.5 and not turn:
 				yaw += PI
 			if _fits(kind, Vector2(x + hx, z), yaw, s[0] + 1, s[0] + s[1] - 1):
 				_put(kind, Vector2(x + hx, z), yaw)
 				if tall:
+					tall_side = -side
 					next_tall = x + randf_range(TALL_EVERY[0], TALL_EVERY[1])
 				x += hx * 2.0 + randf_range(2.5, 6.5)
 				side = -side if randf() < 0.75 else side
@@ -367,6 +371,8 @@ func raise() -> void:
 	_ground()
 	for b: Build in world.builds:
 		b.raise()
+	# junto ao muro os bots não ficam (Squad.legal)
+	world.posts = world.posts.filter(func(q: Dictionary) -> bool: return maxf(absf(q.c.x), absf(q.c.y)) < lim - 3.0)
 	for f in _fill:
 		var r: Rect2 = f[0]
 		var m := r.get_center()
@@ -598,11 +604,12 @@ func _draw(q: Dictionary) -> void:
 			for x in 11:
 				box.call(Vector3(0.22, 2.2, 2.46), Vector3(-2.75 + x * 0.55, 1.27, 0), c.darkened(0.12))
 			hull.call(Vector3(6.0, 2.55, 2.42), Vector3(0, 1.27, 0))
-		"muro":
-			box.call(Vector3(2.5, 2.3, 0.26), Vector3(0, 1.15, 0), col.lerp(Color("cdb083"), 0.92))
-			box.call(Vector3(2.56, 0.1, 0.36), Vector3(0, 2.33, 0), Color("dcc7a8"))
-			box.call(Vector3(2.52, 0.3, 0.30), Vector3(0, 0.15, 0), Color("8f7a58"))
-			hull.call(Vector3(2.5, 2.35, 0.26), Vector3(0, 1.17, 0))
+		"muro", "muralha":
+			var l: float = i[0] * 2.0
+			box.call(Vector3(l, 2.3, 0.26), Vector3(0, 1.15, 0), col.lerp(Color("cdb083"), 0.92))
+			box.call(Vector3(l + 0.06, 0.1, 0.36), Vector3(0, 2.33, 0), Color("dcc7a8"))
+			box.call(Vector3(l + 0.02, 0.3, 0.30), Vector3(0, 0.15, 0), Color("8f7a58"))
+			hull.call(Vector3(l, 2.35, 0.26), Vector3(0, 1.17, 0))
 		"jersey":
 			box.call(Vector3(2.4, 0.3, 0.6), Vector3(0, 0.15, 0), Color("a39c8e"))
 			box.call(Vector3(2.4, 0.8, 0.3), Vector3(0, 0.65, 0), Color("aea799"))
@@ -676,7 +683,9 @@ func _draw(q: Dictionary) -> void:
 			hull.call(Vector3(0.6, 0.55, 0.6), Vector3(0, 1.1, 0))
 		"poste":
 			k.cyl(0.09, 0.07, o, o + Vector3.UP * 6.0, Color("6f5436"), 6)
-			box.call(Vector3(1.3, 0.08, 0.08), Vector3(0, 5.6, 0), Color("6f5436"))
+			box.call(Vector3(1.5, 0.1, 0.1), Vector3(0, 5.95, 0), Color("6f5436"))
+			for x: float in [-0.65, -0.3, 0.3, 0.65]:
+				box.call(Vector3(0.07, 0.16, 0.07), Vector3(x, 6.08, 0), Color("d8d6cc"))
 			hull.call(Vector3(0.16, 6.0, 0.16), Vector3(0, 3.0, 0))
 		"palmeira":
 			palm(k, o, 5.6, g)
