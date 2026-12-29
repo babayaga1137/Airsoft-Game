@@ -44,6 +44,22 @@ Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência s
 Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (260 a 460 m de lado; "Enorme", até 590 m, só se escolhido), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
 Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas na versão 0.6: Azul 26, Amarelo 30. No mapa médio há de 94 a 115 m entre pontos vizinhos e uns 155 m do spawn ao centro.
 
+### Construções (`build.gd`)
+| Tipo | O que tem | Onde |
+|---|---|---|
+| Casarão | dois andares, duas portas para fora, duas escadas, dez janelas | ponto |
+| Serraria | galpão aberto, meias paredes de metal, pilhas de tábuas | ponto |
+| Ruína | paredes quebradas, dois trechos de laje com escada | ponto |
+| Torres | duas torres de vigia de 3,6 m, uma de cada lado do círculo | ponto; mais um ou dois pares soltos |
+| Trincheira | vala de 1,3 m com rampas nas pontas e abrigo coberto no meio | ponto; versão curta em um ou dois pares soltos |
+| Casebre | um cômodo, duas portas, quatro janelas | um ou dois pares soltos |
+
+- BBs e pessoas colidem com paredes, lajes, telhados e parapeitos; passam por portas e janelas. O cano não atravessa parede fina.
+- Passos soam conforme o piso em que se está (assoalho, concreto, estrado). Parede, laje e telhado abafam; pela janela o som passa livre.
+- Bots usam janelas, parapeitos e trincheiras como abrigo; Sniper, DMR e, menos, Support preferem os andares altos. Para sair, descem pela escada. Granada de bot só sai se cair no mesmo nível do alvo.
+- Conferência em 32 partidas simuladas de 8 x 8: Azul 15, Amarelo 17; nenhum bot preso; 7% do tempo em janela, parapeito ou trincheira.
+- Peso: cerca de 2% mais triângulos que o mapa anterior, com o mesmo número de desenhos.
+
 ## Modos
 - **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.
 - Volta: de 10 a 25 s, proporcional à distância entre o local do hit e a própria base.

@@ -90,6 +90,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Som 3D: `sfx.gd` calcula distância, obstáculo e atraso; no navegador, `web/som.js` faz direção, eco e limitador. Teste: `godot --headless --path . tests/zt.tscn`
 - Passos e folhagem: `steps.gd` (quando tocam), `World.surface()` (em que piso), `tools/passos.py` (montagem). Teste: `godot --headless --path . --fixed-fps 60 tests/zp.tscn`; em sala: `tests/zn.tscn`
 - Granada: `nade.gd`. Teste de granada, killcam, dispersão em movimento e velocidades: `godot --headless --path . --fixed-fps 60 tests/zk.tscn`
+- Construções: `build.gd` (casas, torres, trincheiras; pisos em vários níveis e postos dos bots). Teste: `godot --headless --path . --fixed-fps 60 tests/zc.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`
