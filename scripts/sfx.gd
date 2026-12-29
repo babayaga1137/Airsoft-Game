@@ -4,9 +4,12 @@ extends Node3D
 ## No navegador quem toca é web/som.js (HRTF e eco da mata); fora dele, os tocadores 3D da Godot.
 
 const TAKES := 3
+const STEPS := 4                 ## variações de cada piso e do arbusto
+const HEAR := 45.0               ## m: além disso o passo some
 const SHOUTS := 16               ## gritos de "morto!", cada um com voz e entonação próprias
 var _s := {}
 var _last := -1
+var _foot := 0
 var _take := 0
 var _t := 0.0
 var _queue: Array = []
@@ -20,6 +23,15 @@ func _ready() -> void:
 		for i in TAKES:
 			for t in ["", "_l"]:
 				_s["tiro_%s%d%s" % [w, i, t]] = load("res://audio/tiro_%s_%d%s.wav" % [w, i + 1, t])
+	# passos e folhagem: gravações reais montadas por tools/passos.py
+	for k: String in World.SURFACES:
+		for i in STEPS:
+			_s["passo_%s%d" % [k, i]] = load("res://audio/passo_%s_%d.wav" % [k, i + 1])
+	for i in STEPS:
+		_s["moita%d" % i] = load("res://audio/moita_%d.wav" % (i + 1))
+	for i in 3:
+		_s["folha%d" % i] = load("res://audio/folha_%d.wav" % (i + 1))
+	_s["uav"] = _make(0.22, func(t: float) -> float: return sin(t * TAU * (1250.0 if t < 0.09 else 1670.0)) * minf(1.0, t * 200.0) * exp(-fmod(t, 0.09) * 14.0) * minf(1.0, (0.22 - t) * 30.0) * 0.5)
 	_s["ferrolho"] = load("res://audio/ferrolho.wav")
 	_s["vazio_aeg"] = load("res://audio/vazio_aeg.wav")
 	_s["pistola"] = _make(0.13, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 45) * 0.6 + sin(t * 1500) * exp(-t * 30) * 0.4)
@@ -96,12 +108,23 @@ func shout(pos: Vector3) -> void:
 	_last = i
 	play("morto%d" % i, pos)
 
+## Passo num piso (World.surface) ou corpo num arbusto ("moita"); a variação nunca se repete em seguida.
+func step(kind: String, pos: Vector3, vol := 0.0) -> void:
+	_foot = (_foot + 1 + randi() % (STEPS - 1)) % STEPS
+	play("%s%d" % ["moita" if kind == "moita" else "passo_" + kind, _foot], pos, vol)
+
+## BB tocando em folhas.
+func leaf(pos: Vector3) -> void:
+	play("folha%d" % (randi() % 3), pos)
+
 const OWN := 0.6                 ## m: som da própria pessoa (mesma constante em web/som.js)
 const NEAR := 2.0                ## m: distância em que valem os níveis abaixo
 const FAR := 130.0
 ## Nível a 2 m, em dB. Entre as armas, segue a distância em que cada uma denuncia a posição (Match.shot_fired).
 const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
-	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0}
+	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
+	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
+	"moita": -20.0, "folha": -24.0, "uav": -20.0}
 const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
 const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 
@@ -158,7 +181,11 @@ func play(id: String, pos: Vector3, vol := 0.0, wait := 0.0) -> void:
 	var h := path(id, cam.global_position, pos, vol)
 	if maxf(h[0], h[1]) < -66.0:
 		return
-	var rate := randf_range(0.975, 1.025) if id.begins_with("tiro") else 1.0
+	var rate := 1.0
+	if id.begins_with("tiro"):
+		rate = randf_range(0.975, 1.025)
+	elif id.begins_with("passo") or id.begins_with("moita") or id.begins_with("folha"):
+		rate = randf_range(0.93, 1.07)
 	if _js != null:
 		_js.play(id, pos.x, pos.y, pos.z, h[0], h[1], h[2], (wait + h[3]) / Engine.time_scale, rate)
 		return

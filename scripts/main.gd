@@ -191,7 +191,7 @@ func _build_menu() -> void:
 		vols.add_child(sl)
 	v.add_child(vols)
 	var cr := Label.new()               # atribuição exigida pela licença CC BY
-	cr.text = "Sons de réplica: Wrim e Cloud-10 (CC0), CosmicEmbers (CC BY 3.0), via Freesound, editados"
+	cr.text = "Sons de réplica: Wrim e Cloud-10 (CC0), CosmicEmbers (CC BY 3.0). Passos e folhagem: Mito551 (CC BY-SA 3.0), Erdie (CC BY 3.0),\nmypantsfelldown, Ryding e blukotek (CC0). Todos editados; detalhes em CREDITOS.md"
 	cr.add_theme_font_size_override("font_size", 11)
 	cr.add_theme_color_override("font_color", Color("7f8b94"))
 	cr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -353,6 +353,7 @@ func start(m: String, cfg := {}) -> void:
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
 		game.ended.connect(_end)
+		game.uav_called.connect(func() -> void: sfx.play("uav", get_viewport().get_camera_3d().global_position))
 		game.wind_changed.connect(func() -> void: hud.say("O vento está mudando", 4))
 		game.too_close.connect(func(by: Node3D, _med: float) -> void:
 			if by == player:
@@ -465,7 +466,9 @@ func _on_impact(i: Dictionary) -> void:
 	var s: BBManager.Shot = i.shot
 	var d := s.muzzle.distance_to(i.pos)
 	if i.kind == "folhagem":
-		last_hit = "BB tocou folhagem a %.1f m e desviou" % d
+		sfx.leaf(i.pos)
+		if s.is_player:
+			last_hit = "BB tocou folhagem a %.1f m e desviou" % d
 		return
 	sfx.play({"aco": "aco", "papel": "papel", "corpo": "corpo", "madeira": "madeira"}.get(i.kind, "papel"), i.pos, -14.0 if i.kind == "chao" else 0.0)
 	if i.kind == "aco":

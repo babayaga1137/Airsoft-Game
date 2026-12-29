@@ -54,7 +54,7 @@ Cada BB é uma esfera rígida com posição, velocidade e rotação, integrada p
 | Ar | Densidade por altitude, temperatura e umidade; viscosidade | ISA, Tetens, Sutherland |
 | Vento | Perfil com a altura e rajadas | Lei de potência 0,2. Na partida: um vento sorteado, trocado a cada 5 min, com rajada de até 10% |
 | Impacto | Restituição, atrito de Coulomb e troca com a rotação | Esfera rígida |
-| Folhagem | Chance de tocar folhas proporcional ao caminho dentro do arbusto | Valores arbitrados |
+| Folhagem | Todo arbusto no caminho desvia a BB. O ângulo cai com a quantidade de movimento e com o peso, e cresce com o caminho dentro do mato | Valores arbitrados: em média 4,6° para 0,25 g em 1 m de mato |
 | Esteira | Força lateral aleatória | Valor arbitrado |
 
 ## Laboratório de balística
@@ -88,6 +88,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados com o modelo de voz Chatterbox (Resemble AI, licença MIT) por `tools/gritos.py` e `tools/abafa.py` (versão distante): para usar gravações próprias, troque os WAV mantendo os nomes.
 - Sons das réplicas: `tools/tiros.py`, a partir de `tools/fontes/`. Autores e licenças em `CREDITOS.md`
 - Som 3D: `sfx.gd` calcula distância, obstáculo e atraso; no navegador, `web/som.js` faz direção, eco e limitador. Teste: `godot --headless --path . tests/zt.tscn`
+- Passos e folhagem: `steps.gd` (quando tocam), `World.surface()` (em que piso), `tools/passos.py` (montagem). Teste: `godot --headless --path . --fixed-fps 60 tests/zp.tscn`; em sala: `tests/zn.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

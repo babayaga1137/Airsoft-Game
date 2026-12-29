@@ -17,7 +17,7 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 |---|---|---|---|---|
 | Energia | 1,5 J | 1,9 J | 1,5 J | 2,4 J |
 | BB | 0,25 g | 0,35 g | 0,25 g | 0,48 g |
-| Chega ao torso a 35 m, sem mato / 1 m / 2 m de mato | 89 / 15 / 3% | 100 / 66 / 46% | 70 / 14 / 2% | 100 / 94 / 87% |
+| Chega ao torso a 35 m, sem mato / arbusto de 0,5 m / de 1 m no meio do caminho | 91 / 0 / 0% | 100 / 2 / 0% | 70 / 0 / 0% | 100 / 58 / 19% |
 | Tiro | semi, até 8/s | semi, até 2/s | bursts de 8 a 22/s, pausa de 0,8 s | ferrolho, 2 s |
 | Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 60 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
@@ -49,9 +49,12 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
 - Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
-- Tag: o minimapa só mostra adversário marcado. F marca quem está na mira e à vista; aparece para o time todo por 5 s, acompanhando o movimento. Bots do time também marcam quem veem com clareza, no máximo uma vez a cada 12 s cada um.
+- UAV: depois de 20 s sem ninguém acertar nem atirar na direção de um adversário (até 85 m), o minimapa dos dois times pisca, se afasta e mostra todos por 1 s. Repete a cada 20 s enquanto ninguém se enfrentar. Os bots não usam essa informação.
+- Fora do UAV, o minimapa só mostra adversário marcado (tag). F marca quem está na mira e à vista; aparece para o time todo por 5 s, acompanhando o movimento. Bots do time também marcam quem veem com clareza, no máximo uma vez a cada 12 s cada um.
 - Réplicas: M4, SR-25 e M249 soam como AEG (motor e estalo do pistão, mais grave quanto maior a caixa); o M24, como mola e pistão, sem motor, seguido do ferrolho. Gravações reais editadas, ver `CREDITOS.md`.
 - Som 3D (`sfx.gd`, `web/som.js`): a direção usa HRTF, então dá para separar frente, trás e altura com fones. O som direto perde 6 dB a cada dobro da distância, mais 0,05 dB/m de mata; o eco da mata perde só 2 dB a cada dobro, e por isso de longe se ouve mais eco que tiro. Os agudos somem com a distância. Barricada ou morro no caminho abafa (5 dB se dá para contornar por cima, 11 dB se não). O zunido sai do ponto em que a BB passou. A voz da sala usa a mesma direção, eco e corte de agudos, e some a 45 m.
+- Passos: mudam com o piso (folhas secas, grama, terra, brita, madeira, metal, concreto) e com a velocidade; correr soa uns 5 dB mais alto e agachar, 7 dB mais baixo. Atravessar um arbusto farfalha. Valem para todos, até 45 m. Os bots não os ouvem.
+- Arbustos: toda BB que entra num arbusto desvia, e as leves desviam mais (medianas de 13° com 0,20 g a 2,4° com 0,48 g em 1,6 m de mato). O sorteio viaja com o tiro, então o desvio é o mesmo em toda a sala.
 - Volume: um limitador segura tiroteios, e o menu tem volume dos sons e das vozes. Base: Kolarik e outros, 2016 (nível, razão entre som direto e reverberante e espectro como pistas de distância). Os valores do eco, da mata e das barricadas são arbitrados.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
 

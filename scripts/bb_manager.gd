@@ -7,12 +7,15 @@ signal launched(shot: Shot, origin: String)   ## para a rede; origin = quem mand
 
 const SUBSTEPS := 2              ## BB do jogador: 60 Hz x 2 -> dt = 8,3 ms (erro < 0,1 mm)
 const MAX := 700                 ## BBs desenhadas ao mesmo tempo
-const LEAF_PATH := 0.9           ## m de folhagem percorridos, em média, até tocar numa folha
+## Todo arbusto no caminho desvia a BB [valores arbitrados]: ângulo médio de uma BB de 0,25 g a 109 m/s em 1 m de mato.
+const LEAF_TURN := 0.08          ## rad (4,6 graus)
+const LEAF_P := 0.0273           ## quantidade de movimento dessa BB, kg.m/s
 const LEAF_CELL := 4.0
 
 var air: Air
 var clock := 0.0
 var _rng := RandomNumberGenerator.new()
+var _leaf_rng := RandomNumberGenerator.new()
 var shots: Array = []
 var leaves := {}                 ## célula -> [Vector4(x,y,z,raio)]
 var show_trail := true
@@ -31,7 +34,8 @@ class Shot:
 	var from: Node3D
 	var is_player := false
 	var med := 0.0                 ## distância mínima para o hit valer
-	var pen := 1.0
+	var leaf_seed := 0             ## sorteio dos desvios: igual em todas as máquinas da sala
+	var leafed := {}               ## arbustos que já desviaram esta BB
 	var weapon := "assault"
 	var lag := 0.0                 ## atraso de rede a recuperar, s
 	var slow := false              ## BB de bot: um passo RK4 de 1/30 s, erro < 0,1 mm
@@ -95,11 +99,12 @@ func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool
 	var b := l.launch(air, muzzle, barrel, _rng)
 	b.ground_ref = ground
 	var s := _add(b, l, muzzle, from, player)
+	s.leaf_seed = randi() & 0xffff
 	launched.emit(s, "")
 	return s
 
 ## BB disparada em outra máquina: já vem com o estado na boca do cano.
-func spawn(l: Loadout, w: String, muzzle: Vector3, vel: Vector3, omega: Vector3, from: Node3D, ground: float, age: float, origin: String) -> Shot:
+func spawn(l: Loadout, w: String, muzzle: Vector3, vel: Vector3, omega: Vector3, from: Node3D, ground: float, age: float, leaf_seed: int, origin: String) -> Shot:
 	var b := BB.new()
 	b.setup(l.mass(), l.diameter_mm * 1e-3, air)
 	b.pos = muzzle
@@ -108,6 +113,7 @@ func spawn(l: Loadout, w: String, muzzle: Vector3, vel: Vector3, omega: Vector3,
 	b.ground_ref = ground
 	var s := _add(b, l, muzzle, from, false)
 	s.weapon = w
+	s.leaf_seed = leaf_seed
 	s.lag = clampf(age, 0.0, 0.3)
 	launched.emit(s, origin)
 	return s
@@ -118,7 +124,6 @@ func _add(b: BB, l: Loadout, muzzle: Vector3, from: Node3D, player: bool) -> Sho
 	s.from = from
 	s.is_player = player
 	s.med = l.med
-	s.pen = maxf(l.pen, 0.05)
 	s.weapon = Roster.of(l.name)
 	s.prev = muzzle
 	s.muzzle = muzzle
@@ -191,18 +196,31 @@ func _physics_process(dt: float) -> void:
 				b.step(dt / SUBSTEPS)
 		if not s.near_to.is_empty():
 			_near_miss(s, p0)
-		if not leaves.is_empty():
-			_foliage(s, p0)
-		var q := PhysicsRayQueryParameters3D.create(p0, b.pos, 3)
-		if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0:
-			q.exclude = [s.from.get_rid()]
-		var h := space.intersect_ray(q)
+		# o passo é dividido em trechos retos, um até cada arbusto
 		var dead := false
-		if not h.is_empty():
-			var f := p0.distance_to(h.position) / maxf(p0.distance_to(b.pos), 1e-6)
-			b.vel = v0.lerp(b.vel, f)
-			b.time -= h_t * (1.0 - f)
-			dead = _hit(s, h)
+		var a := p0
+		var left := h_t
+		while true:
+			var leaf := next_leaf(s, a, b.pos)
+			var to := a.lerp(b.pos, leaf[0]) if not leaf.is_empty() else b.pos
+			if a.distance_squared_to(to) > 1e-10:
+				var q := PhysicsRayQueryParameters3D.create(a, to, 3)
+				if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0:
+					q.exclude = [s.from.get_rid()]
+				var h := space.intersect_ray(q)
+				if not h.is_empty():
+					var f := a.distance_to(h.position) / maxf(a.distance_to(b.pos), 1e-6)
+					b.vel = v0.lerp(b.vel, f)
+					b.time -= left * (1.0 - f)
+					dead = _hit(s, h)
+					break
+			if leaf.is_empty():
+				break
+			left = through_leaf(s, leaf, to, v0, left)
+			a = to
+			v0 = b.vel
+			impact.emit({"kind": "folhagem", "shot": s, "pos": to, "energy": 0.0, "node": null})
+			b.step(left)
 		s.prev = p0
 		if s == newest and s.bounces < 2:
 			_trail_pts.append(b.pos)
@@ -211,29 +229,58 @@ func _physics_process(dt: float) -> void:
 			shots.remove_at(i)
 	_draw_trail()
 
-func _foliage(s: Shot, p0: Vector3) -> void:
+## Primeiro arbusto ainda não atravessado entre a e b: [fração do trecho, arbusto, caminho lá dentro em m]; vazio se não há.
+func next_leaf(s: Shot, a: Vector3, b: Vector3) -> Array:
+	var o := []
+	var len := a.distance_to(b)
+	if leaves.is_empty() or len < 1e-5:
+		return o
+	var d := (b - a) / len
+	var best := INF
+	for i in range(floori(minf(a.x, b.x) / LEAF_CELL), floori(maxf(a.x, b.x) / LEAF_CELL) + 1):
+		for j in range(floori(minf(a.z, b.z) / LEAF_CELL), floori(maxf(a.z, b.z) / LEAF_CELL) + 1):
+			for c: Vector4 in leaves.get(Vector2i(i, j), []):
+				var r := a - Vector3(c.x, c.y, c.z)
+				var m := -r.dot(d)                      # ponto mais próximo do centro
+				var k := m * m - r.length_squared() + c.w * c.w
+				if k <= 0.0:
+					continue
+				k = sqrt(k)
+				var enter := maxf(0.0, m - k)
+				if m + k > 0.0 and enter <= len and enter < best and not s.leafed.has(c):
+					best = enter
+					o = [enter / len, c, m + k - enter]
+	return o
+
+## A BB entra num arbusto no ponto `at`: sempre muda de direção e perde velocidade e rotação.
+## O ângulo cai com a quantidade de movimento e, de novo, com o peso: BB leve desvia mais. Devolve o tempo que resta do passo.
+func through_leaf(s: Shot, leaf: Array, at: Vector3, v0: Vector3, left: float) -> float:
 	var b := s.bb
-	var mid := (p0 + b.pos) * 0.5
-	var cell: Variant = leaves.get(Vector2i(floori(mid.x / LEAF_CELL), floori(mid.z / LEAF_CELL)))
-	if cell == null:
-		return
-	var seg := b.pos - p0
-	var len := seg.length()
-	if len < 1e-5:
-		return
-	var inside := 0.0
-	for c: Vector4 in cell:
-		inside += chord(p0, seg / len, len, c)
-	if inside > 0.0 and randf() < 1.0 - exp(-inside / (LEAF_PATH * s.pen)):
-		# Toque em folha/galho fino: perde velocidade, desvia e perde parte da rotação.
-		# BB mais pesada empurra a folha: toca menos, perde menos e desvia menos.
-		var hard := 1.0 / (1.0 + s.pen)             # 0,63 no Assault, 0,31 na DMR, 0,17 no Sniper
-		var keep := 1.0 - randf_range(0.2, 1.1) * hard
-		var j := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)) * 0.14 * (1.1 - keep) / 0.5 * minf(1.0, hard * 1.6)
-		b.vel = (b.vel.normalized() + j).normalized() * b.vel.length() * keep
-		b.omega *= 1.0 - randf_range(0.1, 1.1) * hard
-		if s.is_player:
-			impact.emit({"kind": "folhagem", "shot": s, "pos": b.pos, "energy": 0.0, "node": null})
+	var c: Vector4 = leaf[1]
+	s.leafed[c] = true
+	_leaf_rng.seed = hash([s.leaf_seed, roundi(c.x * 100.0), roundi(c.z * 100.0)])
+	b.pos = at
+	b.vel = v0.lerp(b.vel, leaf[0])
+	b.time -= left * (1.0 - leaf[0])
+	var v := b.vel.length()
+	var light := 0.25e-3 / b.m
+	var deep := clampf(sqrt(leaf[2]), 0.4, 1.4)
+	var ang := minf(0.5, LEAF_TURN * _leaf_rng.randf_range(0.6, 1.4) * deep * light * LEAF_P / maxf(b.m * v, 1e-6))
+	var side := b.vel.cross(Vector3.UP)
+	if side.length_squared() > 1e-8:
+		side = side.normalized().rotated(b.vel / v, _leaf_rng.randf() * TAU)
+		b.vel = b.vel.rotated(side, ang)
+	b.vel *= 1.0 - _leaf_rng.randf_range(0.10, 0.35) * minf(1.5, light) * deep
+	b.omega *= 1.0 - _leaf_rng.randf_range(0.10, 0.50) * minf(1.5, light) * deep
+	return left * (1.0 - leaf[0])
+
+## Quanto um corpo de altura h, com os pés em p, está dentro de um arbusto (0 a 1).
+func brush(p: Vector3, h: float) -> float:
+	var o := 0.0
+	for c: Vector4 in leaves.get(Vector2i(floori(p.x / LEAF_CELL), floori(p.z / LEAF_CELL)), []):
+		var y := clampf(c.y, p.y, p.y + h)
+		o = maxf(o, 1.0 - Vector3(p.x, y, p.z).distance_to(Vector3(c.x, c.y, c.z)) / c.w)
+	return o
 
 ## Fração da vista livre de folhas entre dois pontos (0 a 1).
 func view(a: Vector3, b: Vector3) -> float:

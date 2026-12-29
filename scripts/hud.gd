@@ -318,10 +318,20 @@ func _minimap(font: Font) -> void:
 	if touch:
 		r = 88.0
 		c = Vector2(size.x - r - 14, r + 14)
-	var k := r / 75.0
+	var me := player.p2()
+	var span := 75.0
+	# UAV: por 1 s o mapa pisca e se afasta até caberem todos os adversários
+	var uav := game.uav_until - game.clock
+	var seen: Array = game.enemies_of(game.my_team()).filter(func(u: Node3D) -> bool: return u.alive) if uav > 0.0 else []
+	for u in seen:
+		span = maxf(span, u.p2().distance_to(me) * 1.07)
+	var k := r / span
 	draw_circle(c, r, Color(0.08, 0.10, 0.09, 0.72))
 	draw_arc(c, r, 0, TAU, 60, Color(1, 1, 1, 0.25), 1.5, true)
-	var me := player.p2()
+	if uav > 0.0:
+		var on := 0.5 + 0.5 * cos((Match.UAV_SHOW - uav) * TAU * 3.0)
+		draw_circle(c, r, Color(0.13, 0.76, 0.90, 0.08 + 0.30 * on))
+		draw_arc(c, r, 0, TAU, 60, Color(0.13, 0.76, 0.90, 0.5 + 0.5 * on), 4.0, true)
 	var to := func(p: Vector2) -> Vector2:
 		var v := (p - me).rotated(player.yaw) * k
 		return c + v.limit_length(r - 6.0)
@@ -337,7 +347,11 @@ func _minimap(font: Font) -> void:
 			var p: Vector2 = to.call(u.p2())
 			draw_circle(p, 6.5, Match.COLORS[game.my_team()])
 			draw_string(font, p + Vector2(-4, 4), Roster.CLASSES[u.cls].letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
-	# adversário só aparece depois de um tag, por 5 s; no fim, a marca apaga
+	for u in seen:
+		var p: Vector2 = to.call(u.p2())
+		draw_circle(p, 7.0, Color(0, 0, 0, 0.6))
+		draw_circle(p, 5.5, Color(1.0, 0.25, 0.18))
+	# fora do UAV, adversário só aparece depois de um tag, por 5 s; no fim, a marca apaga
 	for w in game.squads[game.my_team()].tagged():
 		var left: float = game.squads[game.my_team()].tags[w] - game.clock
 		var p: Vector2 = to.call(w.p2())

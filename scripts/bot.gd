@@ -102,6 +102,7 @@ var _body: Dictionary
 var _cap := CapsuleShape3D.new()
 var _col := CollisionShape3D.new()
 var _step := 0.0
+var _steps := Steps.new()
 var _crouch := 0.0
 var _prone := 0.0
 var _out_t := 0.0
@@ -807,7 +808,8 @@ func _animate(dt: float) -> void:
 	(_body.gun as Node3D).rotation.x = pitch + _prone * 1.38
 	if _body.pistol:
 		(_body.pistol as Node3D).rotation.x = pitch + _prone * 1.38
-	_step += speed * dt * 3.6
+	_steps.tick(self, bbs, world, sfx, dt)
+	_step = (_steps.phase + 0.5) * PI          # a perna está toda à frente quando o pé toca o chão
 	for i in 2:
 		var sw := sin(_step + i * PI) * clampf(speed / 3.0, 0.0, 1.0) * 0.65
 		var hip: Node3D = _body.legs[i][0]

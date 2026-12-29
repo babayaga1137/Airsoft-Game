@@ -15,11 +15,13 @@ func _ready():
 				b.fire(l, Vector3(0, 1.5, 0), Basis(Vector3.RIGHT, e * 1e-3), null, false, 0.0)
 				var s = b.shots[0]; var q = s.bb
 				while q.pos.z > -35 and q.time < 1.5:
-					var p0 = q.pos; q.step(1.0 / 60); b._foliage(s, p0)
+					var p0 = q.pos; q.step(1.0 / 60)
+					var v0 = q.vel; var f = b.next_leaf(s, p0, q.pos)
+					if not f.is_empty(): q.step(b.through_leaf(s, f, p0.lerp(q.pos, f[0]), v0, 1.0 / 60))
 				if q.time < 1.5 and absf(q.pos.x) < .25 and absf(q.pos.y - 1.5) < .45: hit += 1
 				b.shots.clear()
 			row += "%5d%%" % (100 * hit / n); b.free()
-		print("%-8s %.2f g pen %.1f  no torso a 35 m com 0 / 0,5 / 1 / 2 m de mato: %s" % [c, l.mass_g, l.pen, row])
+		print("%-8s %.2f g no torso a 35 m com 0 / 0,5 / 1 / 2 m de mato: %s" % [c, l.mass_g, row])
 	for d in [4, 10, 20, 40, 60, 80, 100]: print("som a %d m: %.0f dB" % [d, Sfx.fall(d)])
 	var m = load("res://main.tscn").instantiate(); add_child(m); await w(5)
 	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 2, "cls": "sniper", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)

@@ -17,6 +17,14 @@ const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Cabana", "serraria": "Serraria", "clareira": "Clareira", "trincheira": "Trincheira", "ruina": "Ruína"}
 const ZONE_R := 30.0            ## área do spawn onde o adversário não pode ficar, m
 
+## Pisos com som próprio (Sfx). Os quatro primeiros também são chão da mata; os outros, só construídos.
+const SURFACES := ["folhas", "grama", "terra", "brita", "madeira", "metal", "concreto"]
+const GROUND := {"folhas": Color(0.31, 0.24, 0.13), "grama": Color(0.20, 0.31, 0.12), "terra": Color(0.27, 0.22, 0.17), "brita": Color(0.36, 0.34, 0.30)}
+## Pisos de cada tipo de ponto: [dx, dz, meia largura, meio comprimento, piso].
+const FLOORS := {"cabana": [[0.0, 0.0, 5.8, 4.8, "madeira"]], "serraria": [[0.0, 0.0, 3.0, 2.0, "metal"], [0.0, 5.0, 1.2, 2.6, "madeira"]],
+	"clareira": [], "trincheira": [[0.0, 0.0, 6.6, 0.8, "madeira"], [8.0, 0.0, 0.9, 1.6, "metal"]], "ruina": [[0.0, 0.0, 5.2, 4.8, "concreto"]]}
+const SITE_GROUND := {"cabana": "terra", "serraria": "terra", "clareira": "grama", "trincheira": "terra", "ruina": "brita"}
+
 static var light := false       ## celular e tablet: menos geometria e sem sombras; o mapa é o mesmo
 var half := 85.0
 var map_seed := 0
@@ -33,6 +41,8 @@ var flag: Node3D
 var obstacles: Array = []       ## para a navegação e os abrigos dos bots
 var _forts: Array = []          ## só barricadas
 var _cloth: Array = []
+var _floors: Array = []           ## [{c, half, yaw, kind}]
+var _cover := FastNoiseLite.new() ## onde o chão é grama, folha seca ou terra
 var _hills := FastNoiseLite.new()
 var _mats := {}
 
@@ -54,6 +64,58 @@ func height(x: float, z: float) -> float:
 		return 0.0
 	return (_n(x, z) * relief + _n(x * 4.0, z * 4.0) * 0.4) * k
 
+## Em que se pisa no ponto p.
+func surface(p: Vector2) -> String:
+	for f in _floors:
+		var d: Vector2 = (p - f.c).rotated(f.yaw)
+		if absf(d.x) <= f.half.x and absf(d.y) <= f.half.y:
+			return f.kind
+	return ground_kind(p)
+
+func ground_kind(p: Vector2) -> String:
+	if mode == "estande":
+		return "grama"
+	for f in flags:
+		if p.distance_squared_to(f.pos) < 144.0:
+			return SITE_GROUND[f.kind]
+	var n := _cover.get_noise_2d(p.x, p.y) + _cover.get_noise_2d(-p.x, -p.y)
+	return "grama" if n > 0.16 else ("terra" if n < -0.24 else "folhas")
+
+## Piso construído, rente ao chão: só aparência e som, não muda a colisão nem os caminhos.
+func _floor(c: Vector2, half: Vector2, yaw: float, kind: String) -> void:
+	for s: float in ([1.0, -1.0] if mode == "mata" and c.length_squared() > 0.01 else [1.0]):
+		var f := {"c": c * s, "half": half, "yaw": yaw, "kind": kind}
+		_floors.append(f)
+		var k := Kit.new()
+		var rng := RandomNumberGenerator.new()      # não mexe no sorteio do mapa
+		rng.seed = hash([map_seed, roundi(c.x * 10.0), roundi(c.y * 10.0)])
+		match kind:
+			"madeira":
+				var n := ceili(half.x * 2.0 / 0.24)
+				var w := half.x * 2.0 / n
+				for i in n:
+					k.box(Vector3(w - 0.02, 0.05, half.y * 2.0 - rng.randf() * 0.12), Vector3(-half.x + (i + 0.5) * w, 0.015, 0), Color("8a6a45").darkened(rng.randf() * 0.25))
+			"metal":
+				k.box(Vector3(half.x * 2.0, 0.04, half.y * 2.0), Vector3(0, 0.01, 0), Color("7d868c"))
+				for i in int(half.x / 0.2):
+					k.box(Vector3(0.05, 0.05, half.y * 2.0 - 0.1), Vector3(-half.x + 0.2 + i * 0.4, 0.012, 0), Color("98a2a8"))
+			"concreto":
+				var n := Vector2i(ceili(half.x / 1.2), ceili(half.y / 1.2))
+				var w := half * 2.0 / Vector2(n)
+				for i in n.x:
+					for j in n.y:
+						k.box(Vector3(w.x - 0.03, 0.05, w.y - 0.03), Vector3(-half.x + (i + 0.5) * w.x, 0.01 + rng.randf() * 0.012, -half.y + (j + 0.5) * w.y), Color("8d8d86").darkened(rng.randf() * 0.2))
+			_:
+				k.box(Vector3(half.x * 2.0, 0.03, half.y * 2.0), Vector3(0, 0.0, 0), Color("6f6c66"))
+				for i in int(half.x * half.y * (6.0 if light else 16.0)):
+					var z := rng.randf_range(0.05, 0.13)
+					k.box(Vector3(z, 0.05, z * rng.randf_range(0.6, 1.0)), Vector3(rng.randf_range(-half.x, half.x), 0.01, rng.randf_range(-half.y, half.y)), Color("8b877e").lightened(rng.randf() * 0.25).darkened(rng.randf() * 0.35))
+		var mi := k.node(self, "", false)
+		mi.position = Vector3(f.c.x, height(f.c.x, f.c.y), f.c.y)
+		mi.rotation.y = yaw
+		if light:
+			mi.visibility_range_end = 90.0
+
 ## Ruído igual em p e -p.
 func _n(x: float, z: float) -> float:
 	return (_hills.get_noise_2d(x, z) + _hills.get_noise_2d(-x, -z)) * 0.7
@@ -72,13 +134,15 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 	seed(rng_seed)
 	_hills.seed = rng_seed
 	_hills.frequency = 0.012
+	_cover.seed = rng_seed + 1
+	_cover.frequency = 0.022
 	if mode == "mata":
 		_plan(opt)
 		Nav.LIM = int(half) - 1
 	_light()
 	_ground()
 	if mode == "estande":
-		_range()
+		_range(bbs)
 	else:
 		_forest(bbs)
 	randomize()
@@ -128,12 +192,14 @@ func _ground() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half := self.half
 	var step := half * 2.0 / (n - 1)
-	var base := Color(0.17, 0.23, 0.10) if mode == "estande" else Color(0.27, 0.25, 0.16)
+	var base := Color(0.17, 0.23, 0.10) if mode == "estande" else Color.BLACK
 	for j in n:
 		for i in n:
 			var x := -half + i * step
 			var z := -half + j * step
-			st.set_color(base.lightened(randf() * 0.10).lerp(Color(0.22, 0.31, 0.15), randf() * 0.5 if mode == "mata" else 0.0))
+			if mode == "mata":
+				base = GROUND[ground_kind(Vector2(x, z))]
+			st.set_color(base.lightened(randf() * 0.10).lerp(Color(0.22, 0.31, 0.15), randf() * 0.2 if mode == "mata" else 0.0))
 			st.add_vertex(Vector3(x, height(x, z), z))
 	for j in n - 1:
 		for i in n - 1:
@@ -190,7 +256,7 @@ func label(text: String, pos: Vector3, size := 0.012) -> void:
 	add_child(l)
 
 # ---------- ESTANDE ----------
-func _range() -> void:
+func _range(bbs: BBManager) -> void:
 	# O jogador fica em z = +75 e atira para -Z.
 	box(Vector3(6, 0.9, 0.1), Vector3(0, 0.45, 74.2), Color(0.45, 0.33, 0.2), "madeira")
 	for d in range(20, 121, 10):
@@ -206,6 +272,19 @@ func _range() -> void:
 		box(Vector3(0.2, 0.24, 0.04), Vector3(6, 1.6, 75.0 - d), Color(0.3, 0.33, 0.2), "madeira")
 		label("silhueta %d m" % d, Vector3(6, 2.1, 75.0 - d), 0.005)
 	_flag(Vector3(3.5, 0, 45))
+	# para experimentar: um trecho de cada piso à direita e uma moita com silhueta atrás
+	_floor(Vector2(0, 76), Vector2(2.0, 1.4), 0.0, "concreto")
+	for i in 3:
+		_floor(Vector2(4.2 + i * 3.2, 76), Vector2(1.5, 1.4), 0.0, ["brita", "madeira", "metal"][i])
+		label(["brita", "madeira", "metal"][i], Vector3(4.2 + i * 3.2, 0.35, 77.6), 0.003)
+	var bush: Array[Transform3D] = []
+	for q: Vector3 in [Vector3(14.6, 0.8, 75.5), Vector3(15.9, 0.6, 76.3), Vector3(9.0, 1.1, 63.0), Vector3(10.6, 0.8, 62.4)]:
+		var r := q.y / 0.75
+		bush.append(Transform3D(Basis(Vector3.UP, q.x).scaled(Vector3.ONE * r), q))
+		bbs.add_leaf(q, r)
+	_multi(_leaf_cluster(), Color(0.20, 0.32, 0.12), bush, 0.2, true)
+	box(Vector3(0.45, 1.0, 0.04), Vector3(13.5, 0.95, 57.0), Color(0.3, 0.33, 0.2), "madeira")
+	label("silhueta atrás da moita, %d m" % roundi(Vector2(13.5, 18.0).length()), Vector3(13.5, 2.6, 57.0), 0.005)
 	set_paper(paper_dist)
 
 func _plate(p: Vector3, radius: float, d: int) -> void:
@@ -504,6 +583,8 @@ const PIECES := {
 
 func _site(kind: String, at: Vector2) -> void:
 	var turn := randf_range(-PI, PI)
+	for q in FLOORS[kind]:
+		_floor(at + Vector2(q[0], q[1]).rotated(-turn), Vector2(q[2], q[3]), turn, q[4])
 	for q in PIECES[kind]:
 		# no centro, cada peça já ganha a sua cópia espelhada
 		if at == Vector2.ZERO and not (q[1] > 0.01 or absf(q[1]) <= 0.01 and q[0] > 0.0):
@@ -518,6 +599,9 @@ func _fort() -> void:
 	# proteção na saída do spawn
 	var side := axis.orthogonal()
 	var face := atan2(axis.x, axis.y)
+	_floor(bases[0], Vector2(5.5, 4.0), face, "brita")
+	_floor(bases[0] - axis * 8.5, Vector2(1.9, 1.4), face, "metal")
+	_floor(bases[0] - axis * 8.5 + side * 6.0, Vector2(1.2, 2.6), face, "madeira")
 	for u: float in [-21.0, -9.0, 3.0, 14.0, 25.0]:
 		var p: Vector2 = bases[0] - axis * (15.0 - absf(u) * 0.25) + side * u
 		if maxf(absf(p.x), absf(p.y)) < half - 6.0:

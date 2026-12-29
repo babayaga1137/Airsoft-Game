@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 10
+const VERSION := 11
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -260,6 +260,9 @@ func _from_host(d: Dictionary) -> void:
 				var u: Node3D = game.units[int(d.a)]
 				game.respawn.erase(u)
 				u.revive(Vector2(float(d.x), float(d.y)))
+		"uav":
+			if game:
+				game.uav()
 		"near":
 			if game:
 				game.too_close.emit(game.player, float(d.m))
@@ -311,6 +314,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "r": snappedf(g.back_time(who.team, who.p2()), 0.1)}))
 		g.out_called.connect(func(u: Node3D) -> void: _all({"t": "out", "a": u.id, "r": snappedf(g.back_time(u.team, u.p2()), 0.1)}))
 		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y}))
+		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
 		g.too_close.connect(func(by: Node3D, m: float) -> void:
 			for p in g.peers:
@@ -342,6 +346,7 @@ func _put_shot(b: StreamPeerBuffer, q: Array) -> void:
 	for x: float in [w.x, w.y, w.z]:
 		b.put_16(clampi(roundi(x * 4.0), -32767, 32767))
 	b.put_float(q[2])
+	b.put_u16(s.leaf_seed)
 
 func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
 	var id := b.get_u8()
@@ -350,6 +355,7 @@ func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
 	for k in [PX, PX, PX, 200.0, 200.0, 200.0, 4.0, 4.0, 4.0]:
 		f.append(b.get_16() / k)
 	var t := b.get_float()
+	var leaf := b.get_u16()
 	if id >= game.units.size() or wi >= Roster.WEAPONS.size():
 		return
 	var u: Node3D = game.peers.get(origin) if role == "host" else game.units[id]
@@ -359,7 +365,7 @@ func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
 	if role == "host" and w != u.cls and w != "pistol":
 		return
 	var m := Vector3(f[0], f[1], f[2])
-	game.bbs.spawn(game.guns[w], w, m, Vector3(f[3], f[4], f[5]), Vector3(f[6], f[7], f[8]), u, u.global_position.y, game.clock - t, origin)
+	game.bbs.spawn(game.guns[w], w, m, Vector3(f[3], f[4], f[5]), Vector3(f[6], f[7], f[8]), u, u.global_position.y, game.clock - t, leaf, origin)
 	if u._snd <= 0.0:
 		u._snd = 0.04
 		game.sfx.shot(w, m)
@@ -470,7 +476,7 @@ func _read_client(peer: String, b: StreamPeerBuffer) -> void:
 		3:
 			var n := b.get_u8()
 			for i in n:
-				if b.get_available_bytes() < 24:
+				if b.get_available_bytes() < 26:
 					return
 				_get_shot(b, peer)
 
@@ -563,6 +569,6 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		if has and pp.distance_to(q.ping if q.ping != Vector2.INF else Vector2(999, 999)) > 1.0:
 			_mark(q, pp)
 	for i in b.get_u8():
-		if b.get_available_bytes() < 24:
+		if b.get_available_bytes() < 26:
 			return
 		_get_shot(b, "host")
