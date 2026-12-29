@@ -105,12 +105,12 @@ func solo():
 	ok(p.care_target() == null, "a 4 m, não")
 	a.global_position = keep
 	await w(2)
-	# torniquete com T: 3 s, solta no meio e recomeça
+	# torniquete com T: 5 s, solta no meio e recomeça
 	p.active = true
 	key(KEY_T, true)
 	await w(90)
 	var left = g.downed[a].left
-	ok(p.act == 1 and g.downed[a].prog > 0.4 and g.downed[a].prog < 0.55, "segurando T: %.0f%% em 1,5 s" % (g.downed[a].prog * 100))
+	ok(p.act == 1 and g.downed[a].prog > 0.25 and g.downed[a].prog < 0.35, "segurando T: %.0f%% em 1,5 s" % (g.downed[a].prog * 100))
 	var pos = p.p2()
 	key(KEY_W, true)
 	await w(20)
@@ -120,11 +120,11 @@ func solo():
 	await w(5)
 	ok(g.downed[a].prog == 0.0 and p.tqs == 3, "soltar cancela e não gasta")
 	key(KEY_T, true)
-	await w(175)
-	ok(a.down, "ainda não aos 2,9 s")
+	await w(293)
+	ok(a.down, "ainda não aos 4,9 s")
 	await w(10)
 	key(KEY_T, false)
-	ok(a.alive and not a.down and p.tqs == 2 and a.ammo == ammo and a.collision_layer == 2 and not a._body.up.visible and a._body.arm.visible, "aos 3 s volta a jogar no lugar, com a mesma munição; restam %d" % p.tqs)
+	ok(a.alive and not a.down and p.tqs == 2 and a.ammo == ammo and a.collision_layer == 2 and not a._body.up.visible and a._body.arm.visible, "aos 5 s volta a jogar no lugar, com a mesma munição; restam %d" % p.tqs)
 	# puxar com X
 	g.body_hit(a, foe, 20.0, 1.0, 0.0, "assault")
 	front(p, a, 1.6)
@@ -232,7 +232,7 @@ func solo():
 				print("  sobrepostos ", i, " ", j)
 	ok(not hits, "toque: botões não se sobrepõem em %s" % m.pad.size)
 	m.pad._press(1, b.socorre[0])
-	await w(190)
+	await w(312)
 	ok(a.alive and p.tqs == 2, "toque: segurar TORNIQ. socorre")
 	m.pad._lift(1)
 	front(p, a, 8.0)
@@ -389,7 +389,7 @@ func room():
 	h.t_care = 1
 	await w(90)
 	ok(gb.downed.has(f) and gb.downed[f].prog > 0.2, "o abatido vê o socorro: %.0f%%" % (gb.downed.get(f, {"prog": 0.0}).prog * 100))
-	await w(100)
+	await w(225)
 	h.t_care = 0
 	ok(f.alive and hf.alive and h.tqs == 2 and fh.tqs == 2, "socorrido nos dois lados; torniquetes de quem hospeda: %d e %d" % [h.tqs, fh.tqs])
 	f.active = true
@@ -415,7 +415,7 @@ func room():
 	await w(30)
 	ok(h.p2().distance_to(f0) > 1.0 and h.global_position.distance_to(fh.global_position) < 0.15, "o amigo puxou quem hospeda %.1f m" % h.p2().distance_to(f0))
 	f.t_care = 1
-	await w(205)
+	await w(325)
 	f.t_care = 0
 	await w(5)
 	ok(h.alive and fh.alive and f.tqs == 2 and hf.tqs == 2, "e socorreu; torniquetes do amigo: %d e %d" % [f.tqs, hf.tqs])
