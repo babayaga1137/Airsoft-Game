@@ -32,6 +32,7 @@ var down := false               ## abatido: agachado, à espera de um torniquete
 var tqs := Match.TQ             ## torniquetes
 var act := 0                    ## 1 aplicando torniquete, 2 puxando
 var act_on: Node3D
+var fetch := false               ## o time mandou buscar a maleta (Squad._runner)
 var rescue: Node3D              ## abatido que o time mandou socorrer (Squad._medics)
 var _haul := Vector2.INF        ## abrigo para onde puxa o abatido antes de socorrer
 var _haul_for: Node3D
@@ -315,9 +316,15 @@ func _decide(dt: float) -> void:
 		_leave_cover()
 		_go(squad.legal(p2()), true)
 		return
+	if game.holds(self) and p2().distance_to(game.base(team)) < World.ZONE_R + 5.0:      # a maleta não entra no spawn
+		_leave_cover()
+		_go(squad.hold_at, false)
+		return
 	if _flee_nade():
 		return
 	if _help(t):
+		return
+	if _get_case(t):
 		return
 	if _rejoin(t):
 		return
@@ -433,6 +440,28 @@ func _follow_lead() -> void:
 	elif cell.still > 0.8:
 		dest = Vector2.INF
 		_set_stance("agachado")
+
+## Maleta no chão: corre até ela, a não ser com um adversário em cima.
+func _get_case(t: Vector2) -> bool:
+	if not fetch or game.maleta == null or game.maleta.holder != null:
+		fetch = false
+		return false
+	if reload_t > 0.0 or supp > 0.6 or seen and p2().distance_to(t) < 22.0:
+		return false
+	_leave_cover()
+	_climb(game.maleta)
+	return true
+
+## Corre até d; se está num andar de cima, sobe pela escada do posto mais próximo.
+func _climb(d: Node3D) -> void:
+	var to: Vector2 = d.p2()
+	var way := world_way(d)
+	if not way.is_empty():
+		cov_k = {"id": -1, "c": to}
+		cov = {"hide": to, "way": way}
+	_go(to, true)
+	cov_k = null
+	cov = {}
 
 ## Granada perto: larga tudo e corre para longe dela.
 func _flee_nade() -> bool:
@@ -969,7 +998,7 @@ func _move(dt: float) -> void:
 			if _pi >= path.size() and not _in_cover():
 				dest = Vector2.INF
 		else:
-			var sp: float = (4.4 if run else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed * (Match.DRAG_PACE if act == 2 else 1.0)
+			var sp: float = (4.4 if run and not game.holds(self) else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed * (Match.DRAG_PACE if act == 2 else 1.0)
 			v = to.normalized() * minf(sp, to.length() / dt)
 	var push := Vector2.ZERO
 	for u in squad.units:                      # não andar um por cima do outro

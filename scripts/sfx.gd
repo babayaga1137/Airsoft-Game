@@ -33,6 +33,7 @@ func _ready() -> void:
 	for i in 3:
 		_s["folha%d" % i] = load("res://audio/folha_%d.wav" % (i + 1))
 	_s["uav"] = _make(0.22, func(t: float) -> float: return sin(t * TAU * (1250.0 if t < 0.09 else 1670.0)) * minf(1.0, t * 200.0) * exp(-fmod(t, 0.09) * 14.0) * minf(1.0, (0.22 - t) * 30.0) * 0.5)
+	_s["bip"] = _make(0.26, func(t: float) -> float: return sin(t * TAU * 2350.0) * (1.0 if fmod(t, 0.15) < 0.09 else 0.0) * minf(1.0, fmod(t, 0.15) * 400.0) * minf(1.0, maxf(0.0, 0.09 - fmod(t, 0.15)) * 400.0) * 0.5)
 	_s["ferrolho"] = load("res://audio/ferrolho.wav")
 	_s["vazio_aeg"] = load("res://audio/vazio_aeg.wav")
 	_s["pistola"] = _make(0.13, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 45) * 0.6 + sin(t * 1500) * exp(-t * 30) * 0.4)
@@ -138,7 +139,7 @@ const FAR := 130.0
 const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
 	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "socorro": -11.0, "torniquete": -18.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
 	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
-	"moita": -20.0, "folha": -24.0, "uav": -20.0,
+	"moita": -20.0, "folha": -24.0, "uav": -20.0, "bip": -15.0,
 	"granada": -4.0, "quica": -20.0, "pino": -22.0}
 const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
 const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m

@@ -20,6 +20,8 @@ var saves := 0
 var bleeds := 0
 var pulls := {}
 var near := [0, 0.0, 0, 0, 0.0]        ## amostras, m até o companheiro mais próximo, a até 15 m; e do esquadrão: amostras em grupo, setor vigiado em graus
+var turns := {}                        ## maleta: vezes que cada coisa aconteceu
+var own_t := [0.0, 0.0, 0.0]           ## s com cada time e no chão
 var mates := [0, 0, 0.0]               ## do esquadrão: amostras, a até 20 m do centro dele, distância
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
@@ -30,7 +32,7 @@ func _ready() -> void:
 	var sfx := Sfx.new(); add_child(sfx)
 	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]), {"map": a[5] if a.size() > 5 else "", "wood": a[6] if a.size() > 6 else "", "place": a[7] if a.size() > 7 else ""})
 	g = Match.new(); add_child(g)
-	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": 30})
+	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": float(a[3]) / 60.0 if a[0] == "posse" else 30.0})
 	if g.mode == "dominio": w.add_flags()
 	bbs.units = g.units
 	bbs.impact.connect(func(i):
@@ -41,10 +43,12 @@ func _ready() -> void:
 	g.saved.connect(func(x, y): saves += 1; own += int(x.cell == y.cell))
 	g.bled.connect(func(_a): bleeds += 1)
 	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
+	g.case_moved.connect(func(k, x, _p): turns[k] = turns.get(k, 0) + 1; ev.append("%5.0fs maleta %s %s placar %.0f %.0f" % [g.clock, k, x.nick if x else "", g.points[0], g.points[1]]))
 	for u in g.units: trace[u] = []
 	set_meta("bbs", bbs)
 func _physics_process(_d: float) -> void:
 	frames += 1
+	if g.maleta: own_t[g.case_team()] += _d
 	var bbs: BBManager = get_meta("bbs")
 	peak = maxi(peak, bbs.shots.size())
 	if frames > 5:
@@ -85,6 +89,7 @@ func _physics_process(_d: float) -> void:
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
+		if g.maleta: print("maleta: %s, com Azul %.0f s, com Amarelo %.0f s, no chão %.0f s, pisos %s" % [turns, own_t[0], own_t[1], own_t[2], g.floors])
 		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)

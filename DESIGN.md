@@ -7,7 +7,7 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 ## Estado
 | Parte | Situação |
 |---|---|
-| Classes, armas, dois modos, times com 0 a 11 e 1 a 12 bots | pronto |
+| Classes, armas, três modos, times com 0 a 11 e 1 a 12 bots | pronto |
 | IA de time | pronto |
 | Sala com código, até 12 pessoas, mais bots (PvPvE) | pronto na versão de navegador |
 | Distância mínima e pistola | pronto |
@@ -84,6 +84,15 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Passos: mudam com o piso (folhas secas, grama, terra, brita, madeira, metal, concreto) e com a velocidade; correr soa uns 5 dB mais alto e agachar, 7 dB mais baixo. Atravessar um arbusto farfalha. Valem para todos, até 45 m. Os bots não os ouvem.
 - Arbustos: toda BB que entra num arbusto desvia, e as leves desviam mais (medianas de 13° com 0,20 g a 2,4° com 0,48 g em 1,6 m de mato). O sorteio viaja com o tiro, então o desvio é o mesmo em toda a sala.
 - Volume: um limitador segura tiroteios, e o menu tem volume dos sons e das vozes. Base: Kolarik e outros, 2016 (nível, razão entre som direto e reverberante e espectro como pistas de distância). Os valores do eco, da mata e das barricadas são arbitrados.
+- **Posse da maleta** (`maleta.gd`, `Match._possess`): uma maleta no centro do mapa. Ao fim do tempo, vence o time com mais pontos; pontos inteiros iguais são empate.
+  - Pontos: o time que está com a maleta ganha 0,5 por segundo. Quem está sem ela perde 0,25 por segundo, também quando ela está no chão. Cada adversário eliminado (sem socorro em 30 s) vale 2 pontos; o hit sozinho não vale.
+  - Piso: a cada dezena alcançada (10, 20, 30...), esse valor vira o novo limite inferior do time.
+  - Pegar: passar a até 1,5 m. Soltar: B, ou SOLTAR no toque; quem soltou só pega de novo depois de se afastar 2,5 m. Quem é atingido a larga onde caiu.
+  - Quem a carrega não corre, mas atira, arremessa e socorre.
+  - Bip: a cada 3 s, com alguém ou no chão, ela pisca no mapa dos dois times e emite um bip em som 3D. Entre os bips, o mapa mostra o último lugar.
+  - A maleta não entra nas áreas de spawn, onde ninguém pode ser atacado: volta ao centro. Também volta depois de 45 s esquecida no chão.
+  - Bots: o mais próximo a busca; o esquadrão de quem a carrega a escolta para o seu lado do mapa e o outro fica na frente. O time sem ela só sabe onde foi o último bip.
+  - Teste: `tests/zj.tscn`. Os valores são arbitrados.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
 
 Ricochete não conta como hit. Fogo amigo é opcional.

@@ -123,7 +123,7 @@ func _ready() -> void:
 	r.add_child(_box)
 	_build_room()
 	_head(r, "Regras", 20)
-	_opts(r, "Modo", "mode", [["dominio", "Domínio (3 pontos)"], ["eliminacao", "Eliminação"]])
+	_opts(r, "Modo", "mode", [["dominio", "Domínio (3 pontos)"], ["posse", "Posse da maleta"], ["eliminacao", "Eliminação"]])
 	_num(r, "Bots no time azul", "allies", 0, 11, 1)
 	_num(r, "Bots no time amarelo", "foes", 0, 12, 1)
 	_opts(r, "Cenário", "place", World.PLACES.keys().map(func(k: String) -> Array: return [k, World.PLACES[k]]))
