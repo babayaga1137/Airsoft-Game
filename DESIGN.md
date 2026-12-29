@@ -92,7 +92,7 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 **Indivíduo (`bot.gd`)**, 5 vezes por segundo:
 - Enxerga por cone de visão, distância, postura, movimento e folhagem no caminho. Ouve tiros com posição aproximada. Não sabe onde você está sem ver, ouvir ou ser avisado (exceção: na Eliminação, depois de 35 s sem contato, o rádio dá uma pista com erro de até uns 16 m).
 - Usa troncos, toras e barricadas; espia inclinando o corpo, recolhe, muda de abrigo.
-- BB que passa perto gera supressão: recolhe mais, espia menos e erra mais. Você também sofre: a mira treme e a borda da tela escurece.
+- BB que passa perto gera supressão: recolhe mais, espia menos e erra mais. Você também sofre: cada raspão borra a visão e dá um tranco na mira. Conta a distância da BB ao corpo: máximo colada, zero a 1,5 m. Sniper e DMR assustam o dobro por tiro. BB que para no abrigo vale metade. Rajada soma, e a visão limpa em até 4 s. Valores arbitrados em `Roster.supp_gain`, `Roster.flinch` e `BBManager.graze`; teste em `tests/zu.tscn`.
 - Compensa queda e movimento do alvo com a tabela balística da própria arma, mais um erro humano conforme o nível.
 - Não atira com companheiro na linha.
 
