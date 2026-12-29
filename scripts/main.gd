@@ -218,7 +218,7 @@ func start(m: String, cfg := {}) -> void:
 	group = ""
 	hud.range_m = -1
 	air.shelter = 1.0 if m == "estande" else 0.35
-	air.origin_z = 75.0 if m == "estande" else 70.0
+	air.origin_z = 75.0 if m == "estande" else World.BASE_Z
 	world = World.new()
 	add_child(world)
 	world.build(m, bbs, cfg.get("seed", randi()) if m == "mata" else 1)
@@ -241,7 +241,7 @@ func start(m: String, cfg := {}) -> void:
 		add_child(game)
 		game.setup(world, bbs, sfx, air, player, cfg)
 		if game.mode == "dominio":
-			world.add_flag()
+			world.add_flags()
 		bbs.units = game.units
 		hud.game = game
 		game.feed.connect(hud.add_feed)
@@ -250,7 +250,7 @@ func start(m: String, cfg := {}) -> void:
 		game.too_close.connect(func(by: Node3D, med: float) -> void:
 			if by == player:
 				hud.say("Não valeu: a menos de %d m use a pistola (2)" % med, 2.5))
-		hud.say("Tome e segure a bandeira no centro" if game.mode == "dominio" else "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower(), 5)
+		hud.say("Tome e segure o máximo de bandeiras" if game.mode == "dominio" else "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower(), 5)
 	_update_active()
 
 # ---------- sala com código ----------
@@ -434,6 +434,9 @@ func _spectate(dt: float) -> void:
 	chase.make_current()
 
 func _input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_MIDDLE and game and player.active:
+		_ping()
+		return
 	if (lab and lab.visible) or setup.visible or room.visible or not (ev is InputEventKey and ev.pressed and not ev.echo):
 		return
 	match ev.physical_keycode:
@@ -449,7 +452,7 @@ func _input(ev: InputEvent) -> void:
 				panel.apply_preset(Roster.info((Roster.ORDER + ["pistol"])[ev.physical_keycode - KEY_1]).preset)
 				player.refit()
 				_new_paper(world.paper_dist)
-		KEY_Q:
+		KEY_F:
 			if game and player.active:
 				_ping()
 		KEY_ESCAPE:

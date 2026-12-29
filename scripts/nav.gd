@@ -2,7 +2,7 @@ class_name Nav
 extends RefCounted
 ## Navegação em grade (A* nativo do Godot) e pontos de abrigo.
 
-const LIM := 81
+const LIM := 131              ## meia largura útil do mapa, m
 const HASH := 10.0
 
 var grid := AStarGrid2D.new()
@@ -95,6 +95,8 @@ func near(p: Vector2, radius: float) -> Array:
 					o.append(k)
 	return o
 
+## peeks[0] = lado direito de quem olha para a ameaça, peeks[1] = esquerdo; o resto do
+## caminho até a borda é feito com a inclinação do corpo.
 ## Onde ficar atrás do abrigo k contra uma ameaça em t: {hide, peeks, low} ou {}.
 static func spot(k: Dictionary, t: Vector2) -> Dictionary:
 	var d: Vector2 = (k.c - t).normalized()
@@ -105,8 +107,8 @@ static func spot(k: Dictionary, t: Vector2) -> Dictionary:
 		if n.dot(d) < 0.0:
 			n = -n
 		var hide: Vector2 = k.c + n * (k.half.y + 0.42)
-		var e: Vector2 = n.orthogonal() * (k.half.x + 0.14)
+		var e: Vector2 = n.orthogonal() * (k.half.x - 0.14)
 		return {"hide": hide, "peeks": [hide] if k.low else [hide + e, hide - e], "low": k.low}
 	var h: Vector2 = k.c + d * (k.r + 0.42)
-	var s: Vector2 = d.orthogonal() * (k.r + 0.2)
+	var s: Vector2 = d.orthogonal() * (k.r - 0.10)
 	return {"hide": h, "peeks": [h + s, h - s], "low": false}

@@ -69,7 +69,8 @@ Shift (na luneta) prender o ar
 Setas torre 0.1 mrad   0 zera torre
 R recarregar   B telêmetro
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
-Q marcar inimigo para o time
+Q e E inclinam o corpo
+F ou botão do meio: marcar inimigo
 Tab placar
 F1 ajuda   F3 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
 Tab ajustar réplica, BB e ar
@@ -124,8 +125,7 @@ func _match_text() -> void:
 	var a := game.squads[0].alive().size()
 	var b := game.squads[1].alive().size()
 	if game.mode == "dominio":
-		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\n%s" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1],
-			"Bandeira: %s" % (Match.TEAMS[game.flag_owner] if game.flag_owner >= 0 else ("neutra" if absf(game.flag_prog) < 0.02 else "em disputa"))]
+		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\n\n" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1]]
 	else:
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo" % [a, int(t) / 60, int(t) % 60, b]
 	if game.player and not game.player.alive and game.respawn.has(game.player):
@@ -211,6 +211,23 @@ func _match_draw() -> void:
 			var t := "Perto demais: mínimo de %d m. Pistola na tecla 2" % player.load_.med
 			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))
 			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
+	# bandeiras: estado no alto e direção no terreno
+	for i in game.flags.size():
+		var f: Dictionary = game.flags[i]
+		_flag_box(font, Vector2(size.x * 0.5 + (i - 2) * 44.0, 62.0), f, 15.0)
+		if player.alive and player.p2().distance_to(f.pos) < Match.FLAG_R:
+			var s := "%s, %s" % [f.id, f.name]
+			draw_string_outline(font, Vector2(0, 142), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, 6, Color(0, 0, 0, 0.8))
+			draw_string(font, Vector2(0, 142), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, Color.WHITE)
+		if cam and not player.scoped:
+			var p := Vector3(f.pos.x, game.world.height(f.pos.x, f.pos.y) + 7.3, f.pos.y)
+			if not cam.is_position_behind(p):
+				var s := cam.unproject_position(p)
+				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s) and s.y > 150.0:
+					_flag_box(font, s, f, 11.0)
+					var m := "%d m" % cam.global_position.distance_to(p)
+					draw_string_outline(font, s + Vector2(-40, 26), m, HORIZONTAL_ALIGNMENT_CENTER, 80, 12, 4, Color(0, 0, 0, 0.7))
+					draw_string(font, s + Vector2(-40, 26), m, HORIZONTAL_ALIGNMENT_CENTER, 80, 12, Color.WHITE)
 	# companheiros
 	if cam and not player.scope_on():
 		for u in game.squads[game.my_team()].units:
@@ -238,11 +255,22 @@ func _match_draw() -> void:
 		y -= 21.0
 	_minimap(font)
 
+## Letra da bandeira na cor do dono, com a captura em andamento na barra de baixo.
+func _flag_box(font: Font, at: Vector2, f: Dictionary, h: float) -> void:
+	var c: Color = Match.COLORS[f.owner] if f.owner >= 0 else Color("5b6168")
+	c.a = 0.88
+	var r := Rect2(at - Vector2(h, h), Vector2(h, h) * 2.0)
+	draw_rect(r, c)
+	if absf(f.prog) > 0.01 and absf(f.prog) < 0.995:
+		draw_rect(Rect2(r.position + Vector2(0, h * 2.0 - 4.0), Vector2(h * 2.0 * absf(f.prog), 4.0)), Match.COLORS[0 if f.prog > 0.0 else 1].lightened(0.35))
+	draw_rect(r, Color(0, 0, 0, 0.6), false, 1.5)
+	draw_string(font, at + Vector2(-h, h * 0.45), f.id, HORIZONTAL_ALIGNMENT_CENTER, h * 2.0, int(h * 1.25), Color("15181b") if f.owner == 1 else Color.WHITE)
+
 ## Mapa girado com o jogador: companheiros e o que o time viu ou ouviu.
 func _minimap(font: Font) -> void:
 	var r := 104.0
 	var c := size - Vector2(r + 18, r + 18)
-	var k := r / 62.0
+	var k := r / 75.0
 	draw_circle(c, r, Color(0.08, 0.10, 0.09, 0.72))
 	draw_arc(c, r, 0, TAU, 60, Color(1, 1, 1, 0.25), 1.5, true)
 	var me := player.p2()
@@ -250,14 +278,12 @@ func _minimap(font: Font) -> void:
 		var v := (p - me).rotated(player.yaw) * k
 		return c + v.limit_length(r - 6.0)
 	for o in game.nav.covers:
-		if o.has("half") and o.c.distance_to(me) < 58.0:
+		if o.has("half") and o.c.distance_to(me) < 70.0:
 			var e: Vector2 = o.n.orthogonal() * o.half.x
 			draw_line(to.call(o.c + e), to.call(o.c - e), Color(1, 1, 1, 0.28), 2.0)
 	if game.mode == "dominio":
-		var f: Vector2 = to.call(Vector2.ZERO)
-		var fc := Match.COLORS[game.flag_owner] if game.flag_owner >= 0 else Color.WHITE
-		draw_line(f + Vector2(0, 6), f - Vector2(0, 8), fc, 2.0)
-		draw_rect(Rect2(f - Vector2(0, 8), Vector2(9, 6)), fc)
+		for f in game.flags:
+			_flag_box(font, to.call(f.pos), f, 8.0)
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:
 			var p: Vector2 = to.call(u.p2())

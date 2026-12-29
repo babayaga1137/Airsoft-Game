@@ -8,7 +8,7 @@ const ORDER := ["assault", "dmr", "support", "sniper"]
 const CLASSES := {
 	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "holo", "zoom": [1.25, 1.25],
 		"reload": 2.4, "spare": 6, "speed": 1.0, "range": [12.0, 40.0], "limit": 99,
-		"group": "40 cm a 30 m", "text": "Rajadas rápidas e mobilidade. Forte até uns 40 m. Avança e flanqueia."},
+		"group": "40 cm a 30 m", "text": "Semiautomático rápido e mobilidade. Forte até uns 40 m. Avança e flanqueia."},
 	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 4.0],
 		"reload": 2.8, "spare": 5, "speed": 0.93, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
@@ -20,9 +20,9 @@ const CLASSES := {
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
 }
 const PRESETS := {
-	"Assault (M4)": {"type": "AEG", "fire_mode": "auto", "cycle": 1.0 / 15.0, "mag": 120, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
+	"Assault (M4)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.125, "mag": 120, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
 		"sd_speed": 2.0, "sd_hop": 0.09, "sd_axis_deg": 5.6, "sd_bore": 2.3},
-	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.28, "mag": 100, "energy": 1.9, "mass_g": 0.36, "zero_dist": 50.0,
+	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.5, "mag": 100, "energy": 1.9, "mass_g": 0.36, "zero_dist": 50.0,
 		"sd_speed": 1.0, "sd_hop": 0.027, "sd_axis_deg": 1.6, "sd_bore": 0.65},
 	"Support (M249)": {"type": "AEG", "fire_mode": "burst", "burst": 8, "burst_gap": 0.8, "cycle": 1.0 / 22.0, "mag": 1200, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
 		"sd_speed": 2.6, "sd_hop": 0.13, "sd_axis_deg": 7.5, "sd_bore": 4.0},

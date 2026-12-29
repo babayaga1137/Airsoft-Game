@@ -148,7 +148,7 @@ func _near_miss(s: Shot, p0: Vector3) -> void:
 		if not is_instance_valid(u) or not u.alive:
 			s.near_to.remove_at(i)
 			continue
-		var c: Vector3 = u.global_position + Vector3.UP * u.eye * 0.8
+		var c: Vector3 = u.global_position + Vector3.UP * u.eye * 0.8 + u.side(u.eye * 0.8)
 		if Geometry3D.get_closest_point_to_segment(c, p0, s.bb.pos).distance_squared_to(c) < 2.0:
 			s.near_to.remove_at(i)
 			var from: Node3D = s.from if is_instance_valid(s.from) else null

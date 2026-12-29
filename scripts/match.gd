@@ -13,7 +13,7 @@ signal player_out(by: Node3D, dist: float, energy: float)
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
 const TEAMS := ["Azul", "Amarelo"]
 
-var cfg := {"cls": "assault", "allies": 5, "foes": 6, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 8, "watch": false}
+var cfg := {"cls": "assault", "allies": 5, "foes": 6, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 12, "watch": false}
 var mode := "dominio"
 var world: World
 var bbs: BBManager
@@ -26,8 +26,7 @@ var player: Player
 var clock := 0.0
 var left := 0.0
 var points := [0.0, 0.0]
-var flag_owner := -1
-var flag_prog := 0.0             ## -1 (amarelo) .. +1 (azul)
+var flags: Array = []            ## {id, name, pos, owner, prog}; prog de -1 (amarelo) a +1 (azul)
 var over := false
 var respawn := {}
 var client := false              ## true: quem manda é a máquina que hospeda
@@ -39,8 +38,10 @@ var guns := {}
 var tables := {}
 
 const FLAG_R := 9.0
-const GOAL := 150.0
-const WAVE := 15.0
+const GOAL := 500.0
+const RATE := 0.5                ## pontos por segundo, por bandeira
+const BACK_MIN := 10.0           ## volta: s na própria base
+const BACK_MAX := 25.0           ## volta: s na base adversária ou além
 
 ## Lista de unidades da partida. humans: [{peer, nick, cls, team}]; o resto são bots.
 static func make_plan(cfg: Dictionary, humans: Array) -> Array:
@@ -64,6 +65,9 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	mode = cfg.mode
 	client = cfg.get("client", false)
 	left = cfg.minutes * 60.0
+	if mode == "dominio":
+		for f in world.flags:
+			flags.append({"id": f.id, "name": f.name, "pos": f.pos, "owner": -1, "prog": 0.0})
 	nav.build(world.obstacles)
 	for i in 2:
 		var q := Squad.new()
@@ -145,7 +149,7 @@ func _table(l: Loadout) -> Array:
 	return o
 
 func base(t: int) -> Vector2:
-	return Vector2(0, 68.0 if t == 0 else -68.0)
+	return Vector2(0, World.BASE_Z if t == 0 else -World.BASE_Z)
 
 func spawn(t: int, i: int) -> Vector2:
 	return nav.free_near(base(t) + Vector2(((i + 1) / 2) * (4.0 if i % 2 else -4.0), (i % 3) * 2.0 * (1 if t == 0 else -1)))
@@ -154,7 +158,7 @@ func spawn(t: int, i: int) -> Vector2:
 func safe_spawn(t: int) -> Vector2:
 	var best := -1.0
 	var o := base(t)
-	for x in [0.0, -24.0, 24.0, -48.0, 48.0]:
+	for x in [0.0, -22.0, 22.0, -42.0, 42.0]:
 		var p := Vector2(x + randf_range(-4, 4), base(t).y)
 		var d := 60.0 - absf(x) * 0.12
 		for u in squads[1 - t].units:
@@ -165,8 +169,9 @@ func safe_spawn(t: int) -> Vector2:
 			o = p
 	return nav.free_near(o)
 
-func objective(_t: int) -> Vector2:
-	return Vector2.ZERO if mode == "dominio" else Vector2.INF
+## Tempo de volta: cresce com a distância entre o ponto do hit e a própria base.
+func back_time(t: int, p: Vector2) -> float:
+	return lerpf(BACK_MIN, BACK_MAX, clampf(p.distance_to(base(t)) / base(0).distance_to(base(1)), 0.0, 1.0))
 
 func enemies_of(t: int) -> Array:
 	return squads[1 - t].units
@@ -215,9 +220,7 @@ func apply_hit(who: Node3D, by: Node3D, dist: float, energy: float) -> void:
 	if who == player:
 		player_out.emit(by, dist, energy)
 	if mode == "dominio" and not client:
-		# volta em ondas de 15 s: o time retorna junto, e não um por um
-		var w := WAVE - fmod(clock, WAVE)
-		respawn[who] = w if w > 4.0 else w + WAVE
+		respawn[who] = back_time(who.team, who.p2())
 
 func _physics_process(dt: float) -> void:
 	clock += dt
@@ -231,7 +234,11 @@ func _physics_process(dt: float) -> void:
 	for q in squads:
 		q.tick(dt)
 	if mode == "dominio":
-		_flag(dt)
+		for i in flags.size():
+			_flag(i, dt)
+		for t in 2:
+			if points[t] >= GOAL and not over:
+				_end(t, "%d pontos" % GOAL)
 		for u in respawn.keys():
 			respawn[u] -= dt
 			if respawn[u] <= 0.0:
@@ -241,8 +248,8 @@ func _physics_process(dt: float) -> void:
 				revived.emit(u, p)
 	else:
 		var n := [squads[0].alive().size(), squads[1].alive().size()]
-		# poucos vivos e ninguém se achando: o rádio dá uma pista vaga para os dois lados
-		if n[0] + n[1] <= 5 and clock - _hint > 18.0:
+		# ninguém se achando: o rádio dá uma pista vaga para os dois lados
+		if clock > 35.0 and clock - _hint > 18.0:
 			_hint = clock
 			for q in squads:
 				var e := squads[1 - q.id].alive()
@@ -256,32 +263,32 @@ func _physics_process(dt: float) -> void:
 		var b: float = points[1] if mode == "dominio" else float(squads[1].alive().size())
 		_end(-1 if is_equal_approx(a, b) else (0 if a > b else 1), "Tempo esgotado")
 
-func _flag(dt: float) -> void:
+func _flag(i: int, dt: float) -> void:
+	var f: Dictionary = flags[i]
 	var n := [0, 0]
 	for u in units:
-		if u.alive and u.p2().length() < FLAG_R:
+		if u.alive and u.p2().distance_to(f.pos) < FLAG_R:
 			n[u.team] += 1
 	if n[0] > 0 and n[1] == 0:
-		flag_prog = minf(1.0, flag_prog + dt * minf(n[0], 3) / 14.0)
+		f.prog = minf(1.0, f.prog + dt * minf(n[0], 3) / 14.0)
 	elif n[1] > 0 and n[0] == 0:
-		flag_prog = maxf(-1.0, flag_prog - dt * minf(n[1], 3) / 14.0)
-	var o := flag_owner
-	if flag_prog >= 1.0:
-		flag_owner = 0
-	elif flag_prog <= -1.0:
-		flag_owner = 1
-	elif flag_owner == 0 and flag_prog < 0.0 or flag_owner == 1 and flag_prog > 0.0:
-		flag_owner = -1
-	if o != flag_owner:
-		_flag_changed()
-	if flag_owner >= 0:
-		points[flag_owner] += dt
-		if points[flag_owner] >= GOAL:
-			_end(flag_owner, "%d pontos" % GOAL)
+		f.prog = maxf(-1.0, f.prog - dt * minf(n[1], 3) / 14.0)
+	var o: int = f.owner
+	if f.prog >= 1.0:
+		f.owner = 0
+	elif f.prog <= -1.0:
+		f.owner = 1
+	elif f.owner == 0 and f.prog < 0.0 or f.owner == 1 and f.prog > 0.0:
+		f.owner = -1
+	if o != f.owner:
+		flag_changed(i)
+	if f.owner >= 0:
+		points[f.owner] += dt * RATE
 
-func _flag_changed() -> void:
-	feed.emit("%s tomou a bandeira" % TEAMS[flag_owner] if flag_owner >= 0 else "Bandeira neutralizada", maxi(flag_owner, 0))
-	world.set_flag(COLORS[flag_owner] if flag_owner >= 0 else Color.WHITE)
+func flag_changed(i: int) -> void:
+	var f: Dictionary = flags[i]
+	feed.emit("%s tomou %s, %s" % [TEAMS[f.owner], f.id, f.name] if f.owner >= 0 else "%s neutralizada" % f.id, maxi(f.owner, 0))
+	world.set_flag(i, COLORS[f.owner] if f.owner >= 0 else Color.WHITE)
 
 func _end(w: int, why: String) -> void:
 	over = true

@@ -9,6 +9,7 @@ var n := 0
 var ms := 0.0
 var msmax := 0.0
 var frames := 0
+var w0: World
 var peak := 0
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -16,10 +17,10 @@ func _ready() -> void:
 	var air := Air.new(); air.shelter = 0.35; air.refresh()
 	var bbs := BBManager.new(); bbs.air = air; add_child(bbs)
 	var sfx := Sfx.new(); add_child(sfx)
-	var w := World.new(); add_child(w); w.build("mata", bbs, int(a[4]))
+	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]))
 	g = Match.new(); add_child(g)
 	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": 30})
-	if g.mode == "dominio": w.add_flag()
+	if g.mode == "dominio": w.add_flags()
 	bbs.units = g.units
 	bbs.impact.connect(func(i):
 		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy))
@@ -48,6 +49,9 @@ func _physics_process(_d: float) -> void:
 		var k := {}
 		for u in g.units: k[u.cls] = k.get(u.cls, 0) + u.kills
 		print("hits por classe ", k)
+		var h := [0, 0]
+		for u in g.units: h[u.team] += u.kills
+		print("placar %.0f %.0f hits %d %d espelho %s" % [g.points[0], g.points[1], h[0], h[1], w0.reflect])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)
 		f.store_string(JSON.stringify({"u": g.units.map(func(u): return {"t": u.team, "c": u.cls, "p": trace[u]}), "ob": g.world.obstacles.map(func(o): return [o.c.x, o.c.y, o.half.x if o.has("half") else o.r, o.n.x if o.has("half") else 0, o.n.y if o.has("half") else 0])}))

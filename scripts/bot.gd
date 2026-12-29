@@ -27,6 +27,7 @@ var alive := true
 var stance := "em pé"
 var eye := 1.6
 var speed := 0.0
+var lean := 0.0
 var supp := 0.0                 ## supressão 0..1
 var kills := 0
 var deaths := 0
@@ -46,6 +47,7 @@ var buf: Array = []             ## [t, p, yaw, pitch, stance, vel]
 const DELAY := 0.1
 
 # ordem do time
+var cell := Squad.Cell.new()     ## grupo de combate
 var task := ""
 var post := Vector2.ZERO
 var face := Vector2.ZERO
@@ -99,6 +101,7 @@ var _crouch := 0.0
 var _prone := 0.0
 var _out_t := 0.0
 var _snd := 0.0
+var _off := 0.0
 
 func _ready() -> void:
 	set_meta("kind", "corpo")
@@ -116,6 +119,13 @@ func _ready() -> void:
 	spare = Roster.CLASSES[cls].spare
 	_ammo2 = guns.pistol.mag
 	yaw = PI if team == 1 else 0.0
+
+## Inclinação: lean de -1 (esquerda) a +1 (direita). Deslocamento lateral da cabeça, em m.
+const LEAN := {"em pé": 0.38, "agachado": 0.30, "deitado": 0.16}
+
+## Deslocamento lateral do corpo na altura h.
+func side(h: float) -> Vector3:
+	return Basis(Vector3.UP, yaw).x * lean * LEAN[stance] * clampf(h / maxf(eye, 0.1), 0.0, 1.1)
 
 func p2() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
@@ -161,7 +171,7 @@ func order(kind: String, pos: Vector2, look: Vector2) -> void:
 		face = look
 		return
 	task = kind
-	post = pos.clamp(Vector2(-74, -76), Vector2(74, 76))
+	post = pos.clamp(Vector2.ONE * (7 - Nav.LIM), Vector2.ONE * (Nav.LIM - 7))
 	face = look
 	if kind != "flanquear":
 		legs_wp.clear()
@@ -199,11 +209,11 @@ func suppress(k: float, from: Node3D) -> void:
 
 ## Quanto se enxerga de `u` (0..1), considerando troncos e folhagem.
 func look_at_unit(u: Node3D) -> float:
-	var a := global_position + Vector3.UP * eye
+	var a := global_position + Vector3.UP * eye + side(eye)
 	var best := 0.0
 	var space := get_world_3d().direct_space_state
 	for h: float in [u.eye - 0.02, u.eye * 0.62]:
-		var b: Vector3 = u.global_position + Vector3.UP * h
+		var b: Vector3 = u.global_position + Vector3.UP * h + u.side(h)
 		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty():
 			continue
 		var d := b - a
@@ -344,7 +354,7 @@ func _decide(dt: float) -> void:
 			if cov_k != null:            # a caminho do próximo abrigo
 				return
 			var left := p2().distance_to(post)
-			var near := t if t != Vector2.INF else squad.focus
+			var near := t if t != Vector2.INF else cell.focus
 			if left > 5.0 and near != Vector2.INF and p2().distance_to(near) < 62.0:
 				# sob contato: avança por lances, de abrigo em abrigo
 				var to := (post - p2()).normalized()
@@ -354,7 +364,7 @@ func _decide(dt: float) -> void:
 				_leave_cover()
 				_go(p2() + to * minf(left, 11.0), true)
 			elif left > 3.0:
-				_go(post, post.distance_to(game.base(team)) < 60.0 or p2().distance_to(game.base(team)) < 45.0)
+				_go(post, left > 16.0)
 			else:
 				_set_stance("agachado")
 		_:
@@ -393,7 +403,7 @@ func _do_flank(dt: float) -> void:
 			face = flank_f
 			_wait += dt
 			# entra quando a base de fogo está atirando
-			if squad.now() - squad.last_supp > 2.5 and _wait < 5.0:
+			if squad.now() - cell.last_supp > 2.5 and _wait < 5.0:
 				return
 			squad.stats.flancos += 1
 		_wait = 0.0
@@ -498,7 +508,7 @@ func _cover_tick(dt: float) -> void:
 func _friend_line(t: Vector2) -> void:
 	_lane = false
 	_supp_ok = false
-	var g := t if seen else squad.focus
+	var g := t if seen else cell.focus
 	if g == Vector2.INF:
 		return
 	var a := p2()
@@ -534,21 +544,21 @@ func _solution(d: float) -> Vector2:
 func _aim(dt: float) -> void:
 	_cool = maxf(-0.05, _cool - dt)
 	_settle = maxf(0.0, _settle - dt)
-	var mz := global_position + Vector3.UP * (eye - 0.08)
+	var mz := global_position + Vector3.UP * (eye - 0.08) + side(eye)
 	var pt := Vector3.INF
 	var shoot := false
 	var supf := false
 	if seen and is_instance_valid(target):
-		pt = target.global_position + Vector3.UP * seen_h
+		pt = target.global_position + Vector3.UP * seen_h + target.side(seen_h)
 		_seen_t += dt
 		shoot = _lane and _settle <= 0.0
-	elif task in ["suprimir", "segurar"] and _supp_ok and not squad.recent(7.0).is_empty() and (cls == "support" or task == "suprimir"):
-		pt = _w3(squad.focus, 0.95)
+	elif task in ["suprimir", "segurar"] and _supp_ok and cell.focus != Vector2.INF and squad.now() - cell.focus_t < 7.0 and (cls == "support" or task == "suprimir"):
+		pt = _w3(cell.focus, 0.95)
 		supf = true
 		shoot = _lane
 	else:
 		var f := face
-		if dest != Vector2.INF and task in ["avançar", "flanquear"] and _pi < path.size() and squad.focus == Vector2.INF:
+		if dest != Vector2.INF and task in ["avançar", "flanquear"] and _pi < path.size() and cell.focus == Vector2.INF:
 			f = path[_pi] + (path[_pi] - p2()) * 4.0
 		var a := (f - p2()).rotated(sin(squad.now() * 0.7 + get_instance_id() % 9) * 0.22) if speed < 0.3 else f - p2()
 		if a.length() > 0.5:
@@ -602,7 +612,7 @@ func _aim(dt: float) -> void:
 	ammo -= 1
 	_cool += gun.cycle
 	if supf or cls == "support":
-		squad.last_supp = squad.now()
+		cell.last_supp = squad.now()
 	if supf:
 		squad.stats.supressao += 1
 	if _snd <= 0.0:
@@ -614,8 +624,9 @@ func _aim(dt: float) -> void:
 	match cls:
 		"assault":
 			if _burst <= 0:
-				_burst = randi_range(3, 7) if d < 32.0 else randi_range(2, 4)
+				_burst = randi_range(3, 6) if d < 32.0 else randi_range(2, 3)
 			_burst -= 1
+			_cool = randf_range(gun.cycle, 0.22)      # dedo de gente no semiautomático
 			if _burst <= 0:
 				_cool = randf_range(0.3, 0.8) * (1.5 if supf else 1.0)
 		"support":
@@ -624,7 +635,7 @@ func _aim(dt: float) -> void:
 			_burst -= 1
 			if _burst <= 0:
 				_cool = gun.burst_gap + randf_range(0.05, 0.6)
-		"dmr": _cool = randf_range(0.35, 0.8)
+		"dmr": _cool = gun.cycle + randf_range(0.0, 0.45)
 		"sniper":
 			_cool = gun.cycle + randf_range(0.0, 1.0)
 			_shots += 1
@@ -664,10 +675,10 @@ func _physics_process(dt: float) -> void:
 	_animate(dt)
 
 ## Marionete: interpola entre as poses recebidas, 0,1 s atrás do relógio da partida.
-func push(t: float, p: Vector2, y: float, pt: float, st: String, v: Vector2) -> void:
+func push(t: float, p: Vector2, y: float, pt: float, st: String, v: Vector2, ln: float) -> void:
 	if not buf.is_empty() and t <= buf[-1][0]:
 		return
-	buf.append([t, p, y, pt, st, v])
+	buf.append([t, p, y, pt, st, v, ln])
 	if buf.size() > 30:
 		buf.pop_front()
 
@@ -684,17 +695,23 @@ func _follow(_dt: float) -> void:
 	yaw = a[2]
 	pitch = a[3]
 	stance = a[4]
+	lean = a[6]
 	if b[0] > a[0]:
 		var f := clampf((t - a[0]) / (b[0] - a[0]), 0.0, 1.3)      # extrapola pouco se faltar pacote
 		p = a[1].lerp(b[1], f) if a[1].distance_to(b[1]) < 6.0 else b[1]
 		yaw = lerp_angle(a[2], b[2], minf(f, 1.0))
 		pitch = lerpf(a[3], b[3], minf(f, 1.0))
 		v = a[5].lerp(b[5], minf(f, 1.0))
+		lean = lerpf(a[6], b[6], minf(f, 1.0))
 	global_position = _w3(p, 0.0)
 	velocity = Vector3(v.x, 0, v.y)
 	speed = v.length()
 
 func _move(dt: float) -> void:
+	var ln := 0.0
+	if out and _in_cover() and not cov.low and cov.peeks.size() > 1 and p2().distance_to(cov.peeks[pside % 2]) < 0.5:
+		ln = 1.0 if pside % 2 == 0 else -1.0      # espia só com o corpo inclinado
+	lean = move_toward(lean, ln, dt * 4.0)
 	var v := Vector2.ZERO
 	if _pi < path.size() and (dest != Vector2.INF or _in_cover()):
 		var to := path[_pi] - p2()
@@ -718,6 +735,7 @@ func _move(dt: float) -> void:
 
 func hit(_by: Node3D) -> void:
 	alive = false
+	lean = 0.0
 	deaths += 1
 	_leave_cover()
 	target = null
@@ -766,13 +784,19 @@ func _animate(dt: float) -> void:
 	_crouch = move_toward(_crouch, 1.0 if stance == "agachado" else 0.0, dt * 4.0)
 	_prone = move_toward(_prone, 1.0 if stance == "deitado" else 0.0, dt * 2.5)
 	var h: float = {"em pé": 1.76, "agachado": 1.2, "deitado": 0.55}[stance]
-	if _cap.height != h:
+	var off: float = lean * LEAN[stance]
+	if _cap.height != h or not is_equal_approx(_off, off):
 		_cap.height = h
-		_col.position.y = h * 0.5
+		_off = off
+		var ax := Vector3(off, h, 0).normalized()
+		_col.transform = Transform3D(Basis(Quaternion(Vector3.UP, ax)), ax * h * 0.5)
 	rotation.y = yaw
 	var b: Node3D = _body.body
 	b.position.y = lerpf(lerpf(0.84, 0.48, _crouch), 0.2, _prone)
 	b.position.z = 0.0
+	# quadril desloca um pouco, tronco inclina, pés ficam no lugar
+	b.position.x = off * 0.35
+	b.rotation.z = -atan2(off * 0.65, 0.75)
 	b.rotation.x = -_prone * 1.38
 	(_body.gun as Node3D).rotation.x = pitch + _prone * 1.38
 	if _body.pistol:
@@ -782,5 +806,6 @@ func _animate(dt: float) -> void:
 		var sw := sin(_step + i * PI) * clampf(speed / 3.0, 0.0, 1.0) * 0.65
 		var hip: Node3D = _body.legs[i][0]
 		var knee: Node3D = _body.legs[i][1]
+		hip.rotation.z = -b.rotation.z - off * 0.35 / 0.8
 		hip.rotation.x = sw * (1.0 - _prone) + _crouch * (1.35 if i == 0 else 0.35)
 		knee.rotation.x = -maxf(0.0, -sw) * 1.1 - _crouch * (1.45 if i == 0 else 1.75)

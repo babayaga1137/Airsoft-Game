@@ -7,7 +7,7 @@ signal back
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 
-var cfg := {"cls": "assault", "allies": 5, "foes": 6, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 8}
+var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 12}
 var _cards := {}
 var _name := Label.new()
 var _text := Label.new()
@@ -118,11 +118,11 @@ func _ready() -> void:
 	r.add_child(_box)
 	_build_room()
 	_head(r, "Regras", 20)
-	_opts(r, "Modo", "mode", [["dominio", "Domínio (bandeira)"], ["eliminacao", "Eliminação"]])
+	_opts(r, "Modo", "mode", [["dominio", "Domínio (5 bandeiras)"], ["eliminacao", "Eliminação"]])
 	_num(r, "Bots no time azul", "allies", 0, 11, 1)
 	_num(r, "Bots no time amarelo", "foes", 0, 12, 1)
 	_opts(r, "Nível da IA", "skill", [["Recruta", "Recruta"], ["Veterano", "Veterano"], ["Elite", "Elite"]])
-	_num(r, "Tempo (min)", "minutes", 2, 30, 1)
+	_num(r, "Tempo (min)", "minutes", 3, 40, 1)
 	var ff := CheckButton.new()
 	ff.text = "Fogo amigo elimina"
 	ff.focus_mode = FOCUS_NONE
@@ -234,7 +234,7 @@ func pick(c: String) -> void:
 	_name.text = "%s com %s" % [i.title, i.gun]
 	_text.text = i.text
 	var v := sqrt(2.0 * p.energy / (p.mass_g * 1e-3))
-	var rate := "bursts de %d (%d/s), pausa de %.1f s" % [p.burst, roundi(1.0 / p.cycle), p.burst_gap] if p.fire_mode == "burst" else "%d BBs por segundo" % roundi(1.0 / p.cycle) if p.fire_mode == "auto" else ("semi, até %.1f tiros por segundo" % (1.0 / p.cycle) if p.fire_mode == "semi" else "ferrolho, %.1f s por tiro" % p.cycle)
+	var rate := "bursts de %d (%d/s), pausa de %.1f s" % [p.burst, roundi(1.0 / p.cycle), p.burst_gap] if p.fire_mode == "burst" else "%d BBs por segundo" % roundi(1.0 / p.cycle) if p.fire_mode == "auto" else ("semi, até %.0f por segundo" % (1.0 / p.cycle) if p.fire_mode == "semi" else "ferrolho, %.1f s por tiro" % p.cycle)
 	_stats.text = "[table=4]" + "".join([["Energia", "%.1f J" % p.energy], ["Cadência", rate], ["BB", "%.2f g a %d m/s" % [p.mass_g, v]],
 		["Carregador", "%d + %d extras" % [p.mag, i.spare]], ["Distância de uso", "%d a %d m" % [i.range[0], i.range[1]]], ["Distância mínima", "%d m; perto, pistola de 1.0 J" % i.med if i.has("med") else "não tem"], ["Grupo (10 tiros)", i.get("group", "")]].map(
 		func(r: Array) -> String: return "[cell padding=0,2,12,2][color=#9aa7b2]%s[/color][/cell][cell padding=0,2,26,2]%s[/cell]" % r)) + "[/table]"

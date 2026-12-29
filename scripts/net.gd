@@ -9,10 +9,10 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 5
+const VERSION := 6
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
-const PX := 300.0                        ## posição em 1/300 m
+const PX := 240.0                        ## posição em 1/240 m (cabe até 136 m)
 const LETTERS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 var role := ""                           ## "", "host", "client"
@@ -283,8 +283,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 		bbs.launched.connect(_launched)
 	if role == "host":
 		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float) -> void:
-			var w := Match.WAVE - fmod(g.clock, Match.WAVE)
-			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "r": w if w > 4.0 else w + Match.WAVE}))
+			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "r": snappedf(g.back_time(who.team, who.p2()), 0.1)}))
 		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
 		g.too_close.connect(func(by: Node3D, m: float) -> void:
@@ -390,7 +389,7 @@ func _send_pose() -> void:
 	b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
 	b.put_8(clampi(roundi(u.velocity.z * 15.0), -127, 127))
 	b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if u.slot == 1 else 0))
-	b.put_u8(0)
+	b.put_8(roundi(u.lean * 100.0))
 	_bytes("host", b)
 	if not _shots.is_empty():               # tiros vão pelo canal que não perde nada
 		var s := StreamPeerBuffer.new()
@@ -415,8 +414,9 @@ func _read_client(peer: String, b: StreamPeerBuffer) -> void:
 			var pt := b.get_16() / 10000.0
 			var v := Vector2(b.get_8(), b.get_8()) / 15.0
 			var f := b.get_u8()
-			if u.alive and f & 4 and p.length() < 125.0 and is_finite(t):
-				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v)
+			var ln := clampf(b.get_8() / 100.0, -1.0, 1.0)
+			if u.alive and f & 4 and maxf(absf(p.x), absf(p.y)) < Nav.LIM + 2 and is_finite(t):
+				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v, ln)
 				u.hold_pistol(f & 8 != 0)
 		3:
 			var n := b.get_u8()
@@ -432,8 +432,10 @@ func _snap(team: int) -> PackedByteArray:
 	b.put_u16(roundi(maxf(0.0, game.left)))
 	b.put_u16(roundi(game.points[0] * 10.0))
 	b.put_u16(roundi(game.points[1] * 10.0))
-	b.put_8(game.flag_owner)
-	b.put_8(roundi(game.flag_prog * 100.0))
+	b.put_u8(game.flags.size())
+	for f in game.flags:
+		b.put_8(f.owner)
+		b.put_8(roundi(f.prog * 100.0))
 	b.put_u8(game.units.size())
 	for u in game.units:
 		var pist: bool = u.pist if u is Bot else u.slot == 1
@@ -444,6 +446,7 @@ func _snap(team: int) -> PackedByteArray:
 		b.put_8(clampi(roundi(u.pitch * 80.0), -127, 127))
 		b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
 		b.put_8(clampi(roundi(u.velocity.z * 15.0), -127, 127))
+		b.put_8(roundi(u.lean * 100.0))
 		b.put_u8(mini(u.kills, 255))
 		b.put_u8(mini(u.deaths, 255))
 	var cs := []
@@ -473,15 +476,17 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	_last = maxf(_last, t)
 	var left := b.get_u16()
 	var pts := [b.get_u16() / 10.0, b.get_u16() / 10.0]
-	var owner := b.get_8()
-	var prog := b.get_8() / 100.0
+	var fl := []
+	for i in b.get_u8():
+		fl.append([b.get_8(), b.get_8() / 100.0])
 	if fresh and not game.over:
 		game.left = left
 		game.points = pts
-		game.flag_prog = prog
-		if owner != game.flag_owner:
-			game.flag_owner = owner
-			game._flag_changed()
+		for i in mini(fl.size(), game.flags.size()):
+			game.flags[i].prog = fl[i][1]
+			if fl[i][0] != game.flags[i].owner:
+				game.flags[i].owner = fl[i][0]
+				game.flag_changed(i)
 	var n := b.get_u8()
 	if n != game.units.size():
 		return
@@ -491,6 +496,7 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		var y := b.get_16() / 10000.0
 		var pt := b.get_8() / 80.0
 		var v := Vector2(b.get_8(), b.get_8()) / 15.0
+		var ln := b.get_8() / 100.0
 		var k := b.get_u8()
 		var d := b.get_u8()
 		if not fresh:
@@ -498,7 +504,7 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		u.kills = k
 		u.deaths = d
 		if u is Bot and u.alive and f & 4:
-			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v)
+			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln)
 			u.hold_pistol(f & 8 != 0)
 	var q := game.player.squad
 	var c := {}

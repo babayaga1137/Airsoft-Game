@@ -54,6 +54,8 @@ var yaw := 0.0
 var pitch := 0.0
 var eye := 1.6
 var move_speed := 0.0
+var lean := 0.0
+var _lean_prev := 0.0
 var _inside := 0.0          ## > 0: cursor na janela (ou saiu há menos de 1 s)
 var lens: MeshInstance3D
 var lens_vp := SubViewport.new()        ## imagem ampliada, só dentro da lente
@@ -193,6 +195,30 @@ func refit() -> void:
 	reload_t = 0.0
 	cooldown = 0.0
 
+## Inclinação: lean de -1 (esquerda) a +1 (direita). Deslocamento lateral da cabeça, em m.
+const LEAN := {"em pé": 0.38, "agachado": 0.30, "deitado": 0.16}
+
+## Deslocamento lateral do corpo na altura h.
+func side(h: float) -> Vector3:
+	return Basis(Vector3.UP, yaw).x * lean * LEAN[stance] * clampf(h / maxf(eye, 0.1), 0.0, 1.1)
+
+## Q e E: inclina o corpo para espiar. Uma parede ao lado limita o movimento.
+func _lean_tick(dt: float, run: bool) -> void:
+	_lean_prev = lean
+	var want := 0.0
+	if active and not run:
+		want = float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+	if want != 0.0:
+		var q := PhysicsShapeQueryParameters3D.new()
+		var ball := SphereShape3D.new()
+		ball.radius = 0.14
+		q.shape = ball
+		q.collision_mask = 1
+		q.transform.origin = global_position + Vector3.UP * eye
+		q.motion = Basis(Vector3.UP, yaw).x * want * LEAN[stance]
+		want *= get_world_3d().direct_space_state.cast_motion(q)[0]
+	lean = move_toward(lean, want, dt * 5.0)
+
 func p2() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
 
@@ -207,6 +233,7 @@ func suppress(k: float, _from: Node3D) -> void:
 
 func hit(_by: Node3D) -> void:
 	alive = false
+	lean = 0.0
 	deaths += 1
 	scoped = false
 	collision_layer = 0
@@ -318,10 +345,18 @@ func _physics_process(dt: float) -> void:
 		dir = (Basis(Vector3.UP, yaw) * Vector3(s, 0, -f)).normalized()
 		run = Input.is_physical_key_pressed(KEY_SHIFT) and not scoped and stance == "em pé"
 	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0) * Roster.CLASSES[cls].speed
+	_lean_tick(dt, run)
+	sp *= 1.0 - 0.4 * absf(lean)
 	velocity.x = move_toward(velocity.x, dir.x * sp, 18 * dt)
 	velocity.z = move_toward(velocity.z, dir.z * sp, 18 * dt)
 	velocity.y = velocity.y - 9.8 * dt if not is_on_floor() else -0.5
+	# anda com o corpo reto; a cápsula que recebe os hits acompanha a inclinação
+	col.transform = Transform3D(Basis(), Vector3.UP * shape.height * 0.5)
 	move_and_slide()
+	if absf(lean) > 0.01:
+		var off := side(eye)
+		var ax := Vector3(off.x, shape.height, off.z).normalized()
+		col.transform = Transform3D(Basis(Quaternion(Vector3.UP, ax)), ax * shape.height * 0.5)
 	move_speed = Vector2(velocity.x, velocity.z).length()
 	speed = move_speed
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
@@ -367,6 +402,8 @@ func _aim(dt: float) -> void:
 	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 7.0))
 	# a física roda a 60 Hz; a câmera interpola para telas mais rápidas
 	cam.position = (_prev - global_position) * (1.0 - Engine.get_physics_interpolation_fraction()) + Vector3.UP * eye
+	var ln := lerpf(_lean_prev, lean, Engine.get_physics_interpolation_fraction())
+	cam.position += Basis(Vector3.UP, yaw).x * ln * LEAN[stance]
 	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 2.5 * supp) * 1e-3
 	if wep == "support":
 		a *= {"em pé": 2.2, "agachado": 1.4}.get(stance, 1.0)      # pesada: firme só deitado, no bipé
@@ -375,7 +412,7 @@ func _aim(dt: float) -> void:
 	_recoil = move_toward(_recoil, 0.0, dt * 0.02)
 	var sx := _noise.get_noise_2d(_t * 0.55, 0.0) * 2.0 * a + sin(_t * 1.6) * a * 0.5
 	var sy := _noise.get_noise_2d(_t * 0.55, 77.0) * 2.0 * a
-	cam.rotation = Vector3(pitch + sx + _recoil, yaw + sy, 0)
+	cam.rotation = Vector3(pitch + sx + _recoil, yaw + sy, -ln * 0.11)
 	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
 	var z := (1.1 if optic == "scope" else zoom) if scoped else 1.0
 	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))
@@ -414,18 +451,21 @@ func _gun_pose(dt: float) -> void:
 		bolt.rotation.z = lift * 0.9
 
 func barrel() -> Basis:
-	var b := cam.global_basis.orthonormalized()
+	# a cabeça tomba, mas a arma fica nivelada: hop inclinado desviaria a BB para o lado
+	var b := _level()
 	b = b.rotated(b.x, (load_.zero_elev + click_e) * 1e-3)
-	return b.rotated(cam.global_basis.y.normalized(), -click_w * 1e-3)
+	return b.rotated(_level().y, -click_w * 1e-3)
+
+func _level() -> Basis:
+	return (cam.global_basis * Basis(Vector3.BACK, -cam.rotation.z)).orthonormalized()
 
 func muzzle() -> Vector3:
-	return cam.global_position - cam.global_basis.z * 0.45 - cam.global_basis.y * load_.sight_height
+	return cam.global_position - cam.global_basis.z * 0.45 - _level().y * load_.sight_height
 
 func shoot() -> void:
 	ammo -= 1
-	cooldown += load_.cycle
-	if cooldown < load_.cycle * 0.5:
-		cooldown = load_.cycle
+	# só a rajada compensa a fração de quadro; no semi e no ferrolho o intervalo é um mínimo
+	cooldown = load_.cycle + (minf(cooldown, 0.0) if load_.fire_mode in ["auto", "burst"] else 0.0)
 	var s := bbs.fire(load_, muzzle(), barrel(), self, true, global_position.y)
 	gun.position.z += 0.012 if load_.fire_mode in ["auto", "burst"] else (0.012 if scoped else 0.03)
 	_recoil += 0.0016 if wep == "support" and stance == "em pé" else 0.0006
