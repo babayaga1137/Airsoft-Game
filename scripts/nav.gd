@@ -8,9 +8,11 @@ const HASH := 10.0
 var grid := AStarGrid2D.new()
 var covers: Array = []            ## {id, c, r, half, n, low}
 var _hash := {}
+var walls: Array = []             ## paredes das construções: fecham o caminho, mas não servem de abrigo solto
 var claims := {}                  ## id do abrigo -> quem ocupa
 
-func build(obst: Array) -> void:
+## posts: postos nas construções (janelas, parapeitos, trincheira). shut: pontos fechados da malha.
+func build(obst: Array, posts: Array = [], shut: Array = [], boxes: Array = []) -> void:
 	grid.region = Rect2i(-LIM, -LIM, LIM * 2 + 1, LIM * 2 + 1)
 	grid.cell_size = Vector2.ONE
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -24,17 +26,73 @@ func build(obst: Array) -> void:
 			for j in range(floori(c.y - reach), ceili(c.y + reach) + 1):
 				if grid.is_in_bounds(i, j) and _inside(o, Vector2(i, j), 0.3):
 					grid.set_point_solid(Vector2i(i, j))
+		if o.has("wall"):
+			walls.append(o)
+			continue
 		var low: bool = o.get("low", false)
 		if (o.has("half") or o.r >= 0.17) and absf(c.x) < LIM - 3 and absf(c.y) < LIM - 3:
 			var k := {"id": covers.size(), "c": c, "r": o.get("r", 0.0), "low": low}
 			if o.has("half"):
 				k.half = o.half
 				k.n = o.n
-			covers.append(k)
-			var h := Vector2i(floori(c.x / HASH), floori(c.y / HASH))
-			if not _hash.has(h):
-				_hash[h] = []
-			_hash[h].append(k)
+				if o.has("bad"):
+					k.bad = o.bad
+			_keep(k)
+	for q in shut:
+		if grid.is_in_boundsv(q):
+			grid.set_point_solid(q)
+	for b: Rect2i in boxes:
+		_seal(b.intersection(grid.region))
+	for q in posts:
+		var k: Dictionary = q.duplicate()
+		k.merge({"id": covers.size(), "r": 0.0, "low": true, "post": true})
+		_keep(k)
+
+func _keep(k: Dictionary) -> void:
+	covers.append(k)
+	var h := Vector2i(floori(k.c.x / HASH), floori(k.c.y / HASH))
+	if not _hash.has(h):
+		_hash[h] = []
+	_hash[h].append(k)
+
+## Fecha os bolsões sem saída dentro da área (vão de escada, canto entre móveis).
+func _seal(b: Rect2i) -> void:
+	var seen := {}
+	var open: Array[Vector2i] = []
+	for i in range(b.position.x, b.end.x):
+		for j in range(b.position.y, b.end.y):
+			var p := Vector2i(i, j)
+			if (i == b.position.x or j == b.position.y or i == b.end.x - 1 or j == b.end.y - 1) and not grid.is_point_solid(p):
+				seen[p] = true
+				open.append(p)
+	while not open.is_empty():
+		var p: Vector2i = open.pop_back()
+		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var q := p + d
+			if b.has_point(q) and not seen.has(q) and not grid.is_point_solid(q):
+				seen[q] = true
+				open.append(q)
+	for i in range(b.position.x, b.end.x):
+		for j in range(b.position.y, b.end.y):
+			if not seen.has(Vector2i(i, j)):
+				grid.set_point_solid(Vector2i(i, j))
+
+## Fecha tudo o que não se alcança a pé a partir de p.
+func only_from(p: Vector2) -> void:
+	var a := Vector2i(free_near(p))
+	var seen := {a: true}
+	var open: Array[Vector2i] = [a]
+	while not open.is_empty():
+		var c: Vector2i = open.pop_back()
+		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var q := c + d
+			if not seen.has(q) and grid.is_in_boundsv(q) and not grid.is_point_solid(q):
+				seen[q] = true
+				open.append(q)
+	for i in range(-LIM, LIM + 1):
+		for j in range(-LIM, LIM + 1):
+			if not seen.has(Vector2i(i, j)):
+				grid.set_point_solid(Vector2i(i, j))
 
 static func _inside(o: Dictionary, p: Vector2, m: float) -> bool:
 	var d: Vector2 = p - o.c
@@ -45,7 +103,7 @@ static func _inside(o: Dictionary, p: Vector2, m: float) -> bool:
 
 func free_near(p: Vector2) -> Vector2:
 	var c := Vector2i(p.round()).clamp(Vector2i(-LIM + 3, -LIM + 3), Vector2i(LIM - 3, LIM - 3))
-	for r in 6:
+	for r in 14:                     # o miolo de uma casa fechada fica a até uns 7 m da rua
 		for i in range(-r, r + 1):
 			for j in range(-r, r + 1):
 				if maxi(absi(i), absi(j)) == r and grid.is_in_boundsv(c + Vector2i(i, j)) and not grid.is_point_solid(c + Vector2i(i, j)):
@@ -90,6 +148,10 @@ func clear(a: Vector2, b: Vector2) -> bool:
 			return false
 	return true
 
+func is_shut(p: Vector2) -> bool:
+	var q := Vector2i(p.round())
+	return not grid.is_in_boundsv(q) or grid.is_point_solid(q)
+
 func near(p: Vector2, radius: float) -> Array:
 	var o := []
 	for i in range(floori((p.x - radius) / HASH), floori((p.x + radius) / HASH) + 1):
@@ -104,12 +166,18 @@ func near(p: Vector2, radius: float) -> Array:
 ## Onde ficar atrás do abrigo k contra uma ameaça em t: {hide, peeks, low} ou {}.
 static func spot(k: Dictionary, t: Vector2) -> Dictionary:
 	var d: Vector2 = (k.c - t).normalized()
+	if k.has("post"):              # só serve para ameaça do lado de fora (na trincheira, dos dois lados)
+		var f: float = -k.n.dot(d)
+		return {"hide": k.c, "peeks": [k.c], "low": true, "post": true, "y": k.y, "way": k.way} if (absf(f) if k.both else f) > 0.5 else {}
 	if k.has("half"):
 		var n: Vector2 = k.n
 		if absf(n.dot(d)) < 0.45:
 			return {}
 		if n.dot(d) < 0.0:
 			n = -n
+		for b: Vector2 in k.get("bad", []):     # desse lado não cabe ninguém (parede, outro objeto)
+			if b.dot(n) > 0.9:
+				return {}
 		var hide: Vector2 = k.c + n * (k.half.y + 0.42)
 		var e: Vector2 = n.orthogonal() * (k.half.x - 0.14)
 		return {"hide": hide, "peeks": [hide] if k.low else [hide + e, hide - e], "low": k.low}

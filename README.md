@@ -7,8 +7,8 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 2. Importar > escolha `project.godot` desta pasta > F5.
 
 ## Partida
-Menu > Partida na mata: classe, tamanho dos times, roupa, tamanho do mapa, nível da IA e modo. O design completo está em `DESIGN.md`.
-No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
+Menu > Partida: cenário (mata ou cidade do Oriente Médio), classe, tamanho dos times, roupa, tamanho do mapa, nível da IA e modo. O design completo está em `DESIGN.md`.
+No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, G arremessa granada na partida (só Assault), T (segurar) põe o torniquete no companheiro abatido e X (segurar) o puxa, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
 
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
@@ -89,6 +89,10 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Sons das réplicas: `tools/tiros.py`, a partir de `tools/fontes/`. Autores e licenças em `CREDITOS.md`
 - Som 3D: `sfx.gd` calcula distância, obstáculo e atraso; no navegador, `web/som.js` faz direção, eco e limitador. Teste: `godot --headless --path . tests/zt.tscn`
 - Passos e folhagem: `steps.gd` (quando tocam), `World.surface()` (em que piso), `tools/passos.py` (montagem). Teste: `godot --headless --path . --fixed-fps 60 tests/zp.tscn`; em sala: `tests/zn.tscn`
+- Granada: `nade.gd`. Teste de granada, killcam, dispersão em movimento e velocidades: `godot --headless --path . --fixed-fps 60 tests/zk.tscn`
+- Esquadrões: `squad.gd` (divisão, ordens) e `bot.gd` (formação). Teste: `godot --headless --path . --fixed-fps 60 tests/ze.tscn`
+- Abatido, torniquete e puxar: `match.gd` (`_care`), `player.gd`, `bot.gd` (`_help`), `squad.gd` (`_medics`). Gritos de socorro: `tools/socorro.py`. Teste local, com bots e em sala: `godot --headless --path . --fixed-fps 60 tests/zq.tscn`
+- Construções: `build.gd` (casas, torres, trincheiras; pisos em vários níveis e postos dos bots). Teste: `godot --headless --path . --fixed-fps 60 tests/zc.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

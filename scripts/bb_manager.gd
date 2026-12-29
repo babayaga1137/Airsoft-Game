@@ -11,6 +11,9 @@ const MAX := 700                 ## BBs desenhadas ao mesmo tempo
 const LEAF_TURN := 0.08          ## rad (4,6 graus)
 const LEAF_P := 0.0273           ## quantidade de movimento dessa BB, kg.m/s
 const LEAF_CELL := 4.0
+## Supressão por raspão [valores arbitrados]: distância da BB ao eixo do corpo, em m.
+const GRAZE_R := 1.5
+const GRAZE_MIN := 0.3           ## raio do corpo: mais perto que isso é hit
 
 var air: Air
 var clock := 0.0
@@ -96,6 +99,10 @@ func add_leaf(c: Vector3, radius: float) -> void:
 
 ## Dispara uma BB. `barrel`: base cuja frente (-Z) é o eixo do cano.
 func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool, ground: float) -> Shot:
+	if from and "unrest" in from:        # atirar andando abre o grupo; vale igual para pessoas e bots
+		var sd := Roster.move_spread(Roster.of(l.name), from.unrest)
+		if sd > 0.0:
+			barrel = barrel * Basis(Vector3.UP, _rng.randfn(0.0, sd)) * Basis(Vector3.RIGHT, _rng.randfn(0.0, sd))
 	var b := l.launch(air, muzzle, barrel, _rng)
 	b.ground_ref = ground
 	var s := _add(b, l, muzzle, from, player)
@@ -151,18 +158,30 @@ func _mark_near(s: Shot) -> void:
 			if x > 2.0 and x < 85.0 and absf(r.dot(d.orthogonal())) < 1.6 + x * 0.03:
 				s.near_to.append(u)
 
-func _near_miss(s: Shot, p0: Vector3) -> void:
+## Raspão: cada BB conta uma vez por pessoa, no ponto do caminho real em que passou mais perto.
+## `stopped`: a BB parou neste trecho (bateu no abrigo); vale metade.
+func _near_miss(s: Shot, p0: Vector3, p1: Vector3, stopped: bool) -> void:
 	for i in range(s.near_to.size() - 1, -1, -1):
 		var u: Variant = s.near_to[i]
 		if not is_instance_valid(u) or not u.alive:
 			s.near_to.remove_at(i)
 			continue
-		var c: Vector3 = u.global_position + Vector3.UP * u.eye * 0.8 + u.side(u.eye * 0.8)
-		var at := Geometry3D.get_closest_point_to_segment(c, p0, s.bb.pos)
-		if at.distance_squared_to(c) < 2.0:
-			s.near_to.remove_at(i)
-			var from: Node3D = s.from if is_instance_valid(s.from) else null
-			u.suppress(0.2 if from and from.cls in ["sniper", "dmr"] else 0.085, from, at)
+		# do quadril ao alto da cabeça, com a inclinação do corpo
+		var lo: Vector3 = u.global_position + Vector3.UP * u.eye * 0.55 + u.side(u.eye * 0.55)
+		var hi: Vector3 = u.global_position + Vector3.UP * (u.eye + 0.08) + u.side(u.eye)
+		var q := Geometry3D.get_closest_points_between_segments(p0, p1, lo, hi)
+		if not stopped and q[0].distance_squared_to(p1) < 1e-6:
+			continue                       # ainda se aproximando: decide no próximo trecho
+		s.near_to.remove_at(i)
+		var k := graze(q[0].distance_to(q[1]))
+		if k <= 0.0:
+			continue
+		var from: Node3D = s.from if is_instance_valid(s.from) else null
+		u.suppress(k * (0.5 if stopped else 1.0), from, q[0], from != null and from.cls in ["sniper", "dmr"])
+
+## Força do raspão (0 a 1) pela distância da BB ao eixo do corpo: 1 colada no corpo, 0 a partir de GRAZE_R.
+static func graze(d: float) -> float:
+	return pow(clampf((GRAZE_R - d) / (GRAZE_R - GRAZE_MIN), 0.0, 1.0), 1.5)
 
 func last_player_shot() -> Shot:
 	for i in range(shots.size() - 1, -1, -1):
@@ -194,10 +213,9 @@ func _physics_process(dt: float) -> void:
 		else:
 			for k in SUBSTEPS:
 				b.step(dt / SUBSTEPS)
-		if not s.near_to.is_empty():
-			_near_miss(s, p0)
 		# o passo é dividido em trechos retos, um até cada arbusto
 		var dead := false
+		var bump := Vector3.INF          # onde bateu neste passo
 		var a := p0
 		var left := h_t
 		while true:
@@ -205,13 +223,15 @@ func _physics_process(dt: float) -> void:
 			var to := a.lerp(b.pos, leaf[0]) if not leaf.is_empty() else b.pos
 			if a.distance_squared_to(to) > 1e-10:
 				var q := PhysicsRayQueryParameters3D.create(a, to, 3)
-				if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0:
+				if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0 and s.weapon != "granada":
 					q.exclude = [s.from.get_rid()]
 				var h := space.intersect_ray(q)
 				if not h.is_empty():
 					var f := a.distance_to(h.position) / maxf(a.distance_to(b.pos), 1e-6)
 					b.vel = v0.lerp(b.vel, f)
 					b.time -= left * (1.0 - f)
+					bump = h.position
+					s.near_to.erase(h.collider)      # hit não é raspão
 					dead = _hit(s, h)
 					break
 			if leaf.is_empty():
@@ -221,6 +241,8 @@ func _physics_process(dt: float) -> void:
 			v0 = b.vel
 			impact.emit({"kind": "folhagem", "shot": s, "pos": to, "energy": 0.0, "node": null})
 			b.step(left)
+		if not s.near_to.is_empty():
+			_near_miss(s, p0, bump if bump != Vector3.INF else b.pos, bump != Vector3.INF)
 		s.prev = p0
 		if s == newest and s.bounces < 2:
 			_trail_pts.append(b.pos)
@@ -330,6 +352,8 @@ func _hit(s: Shot, h: Dictionary) -> bool:
 	match kind:
 		"aco": e = 0.55; fr = 0.15
 		"madeira": e = 0.45; fr = 0.35
+		"parede": e = 0.5; fr = 0.4
+		"metal": e = 0.5; fr = 0.2
 		"corpo": e = 0.12; fr = 0.6
 		"chao": e = 0.22; fr = 0.6
 	# velocidade maior = mais deformação plástica = menos quique

@@ -41,4 +41,10 @@ func _ready():
 	ga._quiet = 19.0; await w(90); ok(ta.size() == 1 and tb.size() == 1 and absi(ta[0] - tb[0]) <= 2 and gb.uav_until - gb.clock < 1.0, "UAV nos dois lados, %s quadros de diferença" % [tb[0] - ta[0] if tb.size() else "?"])
 	ga._quiet = 15.0; var f = ga.units.filter(func(u): return u.team != gb.player.team)[0]; ga.units[p.id].global_position = f.global_position + Vector3(0, 0, 25)
 	b.bbs.fire(p.load_, f.global_position + Vector3(0, 1.5, 25), Basis(), p, true, 0.0); await w(8); ok(ga._quiet < 0.3, "tiro do amigo num adversário zera a contagem de quem hospeda")
+	# andar de cima e fundo de trincheira: quem hospeda vê o amigo na altura certa
+	ok(a.world.builds.map(func(x): return [x.c, x.kind, x.yaw, x.y0]) == b.world.builds.map(func(x): return [x.c, x.kind, x.yaw, x.y0]), "mesmas construções nos dois lados")
+	for q in [["torre", Vector2(0, 0), 3.6], ["vala", Vector2(-3, -1), -1.3]]:
+		var t = b.world.builds.filter(func(x): return x.kind == q[0])[0]; var at = t.to_world(q[1])
+		p.global_position = Vector3(at.x, t.y0 + q[2] + 0.05, at.y); p.velocity = Vector3.ZERO; await w(40)
+		var u = ga.units[p.id]; ok(u.alive and u.global_position.distance_to(p.global_position) < 0.05 and absf(p.global_position.y - t.y0 - q[2]) < 0.05, "%s: %+.2f m de um lado, %+.2f m do outro" % [q[0], p.global_position.y - t.y0, u.global_position.y - t.y0])
 	print("FIM"); get_tree().quit()

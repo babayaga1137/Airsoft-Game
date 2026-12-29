@@ -23,7 +23,7 @@ func tick(u: Node3D, bbs: BBManager, world: World, sfx: Sfx, dt: float) -> void:
 		return
 	var vol := clampf(24.0 * log(v / 3.2) / log(10.0), -12.0, 5.0)      # agachado e devagar faz menos barulho
 	if int(phase) != n:
-		sfx.step(world.surface(Vector2(p.x, p.z)), p + Vector3.UP * 0.2, vol)
+		sfx.step(world.surface(Vector2(p.x, p.z), p.y), p + Vector3.UP * 0.2, vol)
 	_gap += d
 	if _gap < 0.2:
 		return

@@ -28,9 +28,20 @@ var fit := ""                   ## roupa
 
 # estado comum a Player e Bot
 var alive := true
+var down := false               ## abatido: agachado, à espera de um torniquete
+var tqs := Match.TQ             ## torniquetes
+var act := 0                    ## 1 aplicando torniquete, 2 puxando
+var act_on: Node3D
+var rescue: Node3D              ## abatido que o time mandou socorrer (Squad._medics)
+var _haul := Vector2.INF        ## abrigo para onde puxa o abatido antes de socorrer
+var _haul_for: Node3D
 var stance := "em pé"
 var eye := 1.6
 var speed := 0.0
+var unrest := 0.0               ## velocidade recente, m/s: abre a dispersão (Roster.move_spread)
+var nades := 0
+var thrown := 0
+var _nade_cd := 0.0
 var lean := 0.0
 var supp := 0.0                 ## supressão 0..1
 var kills := 0
@@ -51,7 +62,8 @@ var buf: Array = []             ## [t, p, yaw, pitch, stance, vel]
 const DELAY := 0.1
 
 # ordem do time
-var cell := Squad.Cell.new()     ## grupo de combate
+var cell := Squad.Cell.new()     ## esquadrão
+var room := 14.0                ## m em volta do posto onde procura abrigo
 var task := ""
 var post := Vector2.ZERO
 var face := Vector2.ZERO
@@ -76,6 +88,8 @@ var _goal := Vector2.INF        ## destino final; dest pode ser só o trecho atu
 var run := false
 var cov := {}
 var cov_k: Variant = null
+var _perch: Array = []           ## subida em uso (escada até o posto), do chão para cima
+var _way_out := PackedVector2Array()
 var out := false
 var peek_t := 0.0
 var pside := 0
@@ -122,6 +136,7 @@ func _ready() -> void:
 	_body = Kit.soldier(self, cls, Match.COLORS[team], Wear.valid(cls, fit))
 	_think = randf() * 0.2
 	ammo = gun.mag
+	nades = Nade.count(cls)
 	spare = Roster.CLASSES[cls].spare
 	_ammo2 = guns.pistol.mag
 	yaw = game.facing(team)
@@ -195,18 +210,21 @@ func flank(f: Vector2, d: Vector2, side: float, i: int) -> void:
 	_wait = 0.0
 	var p := d.orthogonal() * side
 	var me := p2()
-	var near := me.lerp(f, 0.35) + p * (24.0 + i * 5.0)
-	legs_wp = [near, f + p * (21.0 + i * 4.0) - d * 2.0, f + p * 10.0 + d * (2.0 + i * 3.0)]
+	var near := me.lerp(f, 0.3) + p * (16.0 + i * 3.0)      # curto: não se perde do esquadrão
+	legs_wp = [near, f + p * (17.0 + i * 3.0) - d * 5.0, f + p * 10.0]
 
 # ---------- sentidos ----------
-func suppress(k: float, from: Node3D, _at := Vector3.ZERO) -> void:
+## k: força do raspão (0 a 1); `heavy`: tiro de Sniper ou DMR.
+func suppress(k: float, from: Node3D, _at := Vector3.ZERO, heavy := false) -> void:
 	if not alive:
 		return
-	supp = minf(1.0, supp + k)
+	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
 	if is_instance_valid(from) and from.team != team:
 		squad.report(from, from.p2(), 5.0)
 	if puppet:
 		return
+	# o susto também tira a mira do bot do lugar, na mesma medida que a do jogador
+	_err += Vector2(randfn(0, 1), randfn(0, 0.8)) * Roster.flinch(k, heavy) * 0.7
 	if target == null and is_instance_valid(from) and randf() < 0.3:
 		face = from.p2()
 	if cov_k != null and out and supp > 0.5:
@@ -297,6 +315,13 @@ func _decide(dt: float) -> void:
 		_leave_cover()
 		_go(squad.legal(p2()), true)
 		return
+	if _flee_nade():
+		return
+	if _help(t):
+		return
+	if _rejoin(t):
+		return
+	_try_nade(dt, t)
 	if cov_k != null:
 		var ref := t if t != Vector2.INF else face
 		var s := Nav.spot(cov_k, ref)
@@ -348,6 +373,10 @@ func _decide(dt: float) -> void:
 			return
 	match task:
 		"flanquear": _do_flank(dt)
+		"seguir":
+			if cov_k != null:
+				_leave_cover()
+			_follow_lead()
 		"avançar":
 			if cov_k != null:            # a caminho do próximo abrigo
 				return
@@ -362,7 +391,11 @@ func _decide(dt: float) -> void:
 				_leave_cover()
 				_go(p2() + to * minf(left, 11.0), true)
 			elif left > 3.0:
-				_go(post, left > 16.0)
+				if cell.lead == self and cell.lag > 13.0:      # quem conduz espera os seus
+					dest = Vector2.INF
+					_set_stance("agachado")
+				else:
+					_go(post, left > 16.0 and (cell.lead != self or cell.lag < 8.0))
 			else:
 				_set_stance("agachado")
 		_:
@@ -373,22 +406,170 @@ func _decide(dt: float) -> void:
 					_go(post, true)
 				else:
 					_arrived = true
-					if not _seek(post, t if t != Vector2.INF else face, 14.0, false):
+					if not _seek(post, t if t != Vector2.INF else face, room, false):
 						_go(post, false)
 			elif p2().distance_to(post) < 2.0 or dest == Vector2.INF:
 				_set_stance("deitado" if cls == "sniper" and t != Vector2.INF and p2().distance_to(t) > 30.0 else "agachado")
+
+## O esquadrão se afastou: sai do abrigo e vai atrás dele, a não ser com um adversário em cima.
+func _rejoin(t: Vector2) -> bool:
+	if task == "flanquear" or not is_instance_valid(cell.lead) or cell.lead == self:
+		return false
+	var far := p2().distance_to(cell.lead.p2())
+	if far < (22.0 if cov_k != null or task != "seguir" else 9.0) or supp > 0.6 or seen and (far < 22.0 or p2().distance_to(t) < 30.0):
+		return false
+	_leave_cover()
+	_go(cell.place(self, nav), true)
+	return true
+
+## Anda no lugar que lhe cabe na formação.
+func _follow_lead() -> void:
+	if not is_instance_valid(cell.lead) or cell.lead == self:
+		return
+	var p: Vector2 = cell.place(self, nav)
+	var l := p2().distance_to(p)
+	if l > 1.6:
+		_go(p, l > 4.5 or cell.lead.speed > 2.8)
+	elif cell.still > 0.8:
+		dest = Vector2.INF
+		_set_stance("agachado")
+
+## Granada perto: larga tudo e corre para longe dela.
+func _flee_nade() -> bool:
+	for n: Nade in game.nades.values():
+		var away := p2() - Vector2(n.at().x, n.at().z)
+		if n.time > 0.3 + _s(1) and away.length() < 6.0 and absf(n.at().y - global_position.y) < 3.0:
+			_leave_cover()
+			_go(p2() + (away.normalized() if away.length() > 0.1 else Vector2.RIGHT.rotated(yaw)) * 8.0, true)
+			return true
+	return false
+
+## Adversário atrás de abrigo a distância de arremesso: às vezes, uma granada.
+func _try_nade(dt: float, t: Vector2) -> void:
+	_nade_cd -= dt
+	if nades <= 0 or _nade_cd > 0.0 or reload_t > 0.0 or seen or t == Vector2.INF:
+		return
+	var d := p2().distance_to(t)
+	if d < 7.0 or d > Nade.REACH:
+		return
+	_nade_cd = randf_range(3.0, 6.0)
+	if randf() > 0.45:
+		return
+	var o := global_position + Vector3.UP * (eye + 0.15)
+	var f := (t - p2()) / d
+	var v := sqrt(9.81 * d * 0.85) * 0.7071      # arco de 45 graus; o resto do caminho é quique
+	var vel := Vector3(f.x * v, v, f.y * v).limit_length(Nade.THROW)
+	var e := Nade.landing(get_world_3d().direct_space_state, o, vel)
+	var at := Vector2(e.x, e.z)
+	var ty := world.height(t.x, t.y)
+	for c in squad.recent(9.0):
+		if c.pos == t:
+			ty = c.y
+	if at.distance_to(t) > 4.0 or absf(e.y - ty) > 1.5:      # tronco ou parede no caminho, ou outro andar
+		return
+	for u in squad.units:
+		if is_instance_valid(u) and u.alive and u.p2().distance_to(at) < 7.0:
+			return
+	game.throw_nade(self, o, vel)
+	_cool = maxf(_cool, 0.8)
+
+## Socorro: vai até o abatido, puxa para um abrigo próximo se ele está à vista do adversário e aplica o torniquete.
+func _help(t: Vector2) -> bool:
+	act = 0
+	act_on = null
+	var d := rescue
+	if d == null or not is_instance_valid(d) or not d.down or tqs <= 0:
+		rescue = null
+		return false
+	var k: Dictionary = game.downed.get(d, {})
+	if k.is_empty() or (supp > 0.6 or seen and p2().distance_to(t) < (18.0 if d in cell.men else 30.0)) and k.prog <= 0.0 and k.left > 8.0:
+		return false                         # primeiro se defende
+	if reload_t > 0.0:
+		return false
+	var to: Vector2 = d.p2()
+	if not game.can_care(self, d, 1.7 if _haul_for != d else Match.CARE_R):
+		_leave_cover()
+		var way := world_way(d)
+		if way.is_empty():
+			_go(to, true)
+		else:                                # está num andar de cima: sobe pela escada do posto mais próximo
+			cov_k = {"id": -1, "c": to}
+			cov = {"hide": to, "way": way}
+			_go(to, true)
+			cov_k = null
+			cov = {}
+		return true
+	if _haul_for != d:
+		_haul_for = d
+		_haul = _shelter(d, t) if k.left > 12.0 and way_flat(d) else Vector2.INF
+	face = to
+	if _haul != Vector2.INF:
+		if p2().distance_to(_haul) > 0.6 and k.left > 5.0:
+			_leave_cover()
+			_go(_haul, false)
+			_set_stance("em pé")
+			act = 2
+			act_on = d
+			return true
+		_haul = Vector2.INF
+	_leave_cover()
+	dest = Vector2.INF
+	path = PackedVector2Array()
+	_set_stance("agachado")
+	act = 1
+	act_on = d
+	return true
+
+func way_flat(d: Node3D) -> bool:
+	return absf(d.global_position.y - world.height(d.global_position.x, d.global_position.z)) < 0.3
+
+## Subida do posto mais próximo no mesmo andar; vazia se `d` está no chão.
+func world_way(d: Node3D) -> Array:
+	var p := d.global_position
+	if p.y < world.height(p.x, p.z) + 0.6:
+		return []
+	var best := 5.0
+	var o := []
+	for q in world.posts:
+		if not q.way.is_empty() and absf(q.y - p.y) < 0.6 and q.c.distance_to(d.p2()) < best:
+			best = q.c.distance_to(d.p2())
+			o = q.way
+	return o.slice(0, -1) + [p] if not o.is_empty() else []
+
+## Abrigo a até 8 m do abatido, se de onde está a ameaça dá para vê-lo; INF se não precisa ou não há.
+func _shelter(d: Node3D, t: Vector2) -> Vector2:
+	if t == Vector2.INF or t.distance_to(d.p2()) > 60.0:
+		return Vector2.INF
+	var eyes := Vector3(t.x, world.height(t.x, t.y) + 1.4, t.y)
+	var space := get_world_3d().direct_space_state
+	if not space.intersect_ray(PhysicsRayQueryParameters3D.create(eyes, d.global_position + Vector3.UP * 0.8, 1)).is_empty():
+		return Vector2.INF
+	var best := 8.0
+	var o := Vector2.INF
+	for q in nav.near(d.p2(), 8.0):
+		if q.has("post") or is_instance_valid(nav.claims.get(q.id)):
+			continue
+		var s := Nav.spot(q, t)
+		if s.is_empty() or not q.has("half") and q.r < 0.25:
+			continue
+		var h: Vector2 = s.hide + (s.hide - t).normalized() * 0.8
+		var l := h.distance_to(d.p2())
+		if l < best and nav.clear(d.p2(), h):
+			best = l
+			o = h
+	return o
 
 func _adjust_post(t: Vector2) -> void:
 	# abrigo ficou longe do posto, ou não dá para ver nada dele: procurar outro
 	if supp > 0.35 or _cov_cd > 0.0:
 		return
-	if p2().distance_to(post) > 24.0 and task != "flanquear" and not seen:
+	if p2().distance_to(post) > 15.0 and task != "flanquear" and not seen:
 		_leave_cover()
 		_arrived = false
 	elif _blind > 22 and t != Vector2.INF and task != "cobrir":
 		_blind = 0
 		_leave_cover()
-		_seek(post.lerp(t, 0.15), t, 16.0, false)
+		_seek(post.lerp(t, 0.15), t, 11.0, false)
 
 func _do_flank(dt: float) -> void:
 	if legs_wp.is_empty() or stage >= legs_wp.size():
@@ -423,10 +604,48 @@ func _go(p: Vector2, r: bool, avoid := Vector2.INF) -> void:
 	if dest != Vector2.INF and _goal.distance_to(p) < 2.0 and _pi < path.size():
 		return
 	_goal = p
+	var way: Array = cov.get("way", []) if cov_k != null and p.distance_to(cov.hide) < 0.1 else []
+	if not way.is_empty() and not _perch.is_empty() and _perch[0].distance_to(way[0]) < 0.5 and global_position.y > way[0].y + 1.5:
+		_perch = way                       # outra janela do mesmo andar
+		dest = p
+		path = PackedVector2Array([p2()])
+		for q: Vector3 in way.slice(1):
+			path.append(Vector2(q.x, q.z))
+		_pi = 1
+		return
+	var head := _descend()
+	var from := head[-1] if not head.is_empty() else p2()
+	if not way.is_empty():
+		p = Vector2(way[0].x, way[0].z)
 	# longe: calcula o caminho por trechos, para não travar o quadro num mapa grande
-	dest = p if p2().distance_to(p) < 85.0 else nav.free_near(p2() + (p - p2()).normalized() * 60.0)
-	path = nav.path(p2(), dest, avoid, 15.0 if avoid != Vector2.INF else 0.0, game.base(1 - team))
+	dest = p if from.distance_to(p) < 85.0 else nav.free_near(from + (p - from).normalized() * 60.0)
+	path = nav.path(from, dest, avoid, 15.0 if avoid != Vector2.INF else 0.0, game.base(1 - team))
 	_pi = 1 if path.size() > 1 else 0
+	if not head.is_empty():
+		path = PackedVector2Array([p2()]) + head + path.slice(1)
+		_pi = 1
+	if not way.is_empty():
+		for q: Vector3 in way.slice(1):
+			path.append(Vector2(q.x, q.z))
+		_perch = way
+		dest = _goal
+
+## Caminho de quem está num andar ou escada até o chão; vazio para quem já está nele.
+func _descend() -> PackedVector2Array:
+	var o := PackedVector2Array()
+	if _perch.is_empty() or global_position.y < world.height(global_position.x, global_position.z) + 0.1:
+		_perch = []
+		return o
+	var best := INF
+	var at := 0
+	for i in _perch.size() - 1:
+		var d := Geometry3D.get_closest_point_to_segment(global_position, _perch[i], _perch[i + 1]).distance_to(global_position)
+		if d < best:
+			best = d
+			at = i
+	for i in range(at, -1, -1):
+		o.append(Vector2(_perch[i].x, _perch[i].z))
+	return o
 
 func _set_stance(s: String) -> void:
 	stance = s
@@ -445,10 +664,16 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 		if s.is_empty():
 			continue
 		var h: Vector2 = s.hide
-		if h.distance_to(game.base(1 - team)) < World.ZONE_R + 2.0:
+		if h.distance_to(game.base(1 - team)) < World.ZONE_R + 4.1:      # o mesmo limite de Squad.legal
 			continue
 		var d := h.distance_to(t)
 		var c := p2().distance_to(h) * (1.4 if urgent else 0.6) + around.distance_to(h) * 0.5
+		if s.has("post"):                    # janela, parapeito ou trincheira: proteção melhor
+			c -= 4.0
+			if not s.way.is_empty() and s.y > global_position.y + 1.0:
+				if urgent or d < 14.0:
+					continue
+				c += {"sniper": -10.0, "dmr": -10.0, "support": -4.0}.get(cls, 3.0) as float
 		c += maxf(0.0, rg[0] - d) * 0.5 + maxf(0.0, d - rg[1]) * 0.35
 		c -= minf(k.r, 0.4) * 6.0 + (2.0 if k.low else 0.0)
 		if not urgent and d < 8.0:
@@ -456,6 +681,8 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 		for u in squad.units:
 			if u != self and is_instance_valid(u) and u.alive and u.p2().distance_to(h) < 3.5:
 				c += 6.0
+		if is_instance_valid(cell.lead) and task != "flanquear":      # abrigo longe do esquadrão vale menos
+			c += maxf(0.0, h.distance_to(cell.anchor) - 12.0) * 1.2
 		if c < best:
 			best = c
 			pick = k
@@ -466,6 +693,7 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 	cov_k = pick
 	cov = pick_s
 	nav.claims[pick.id] = self
+	dest = Vector2.INF
 	_go(cov.hide, true)
 	out = false
 	peek_t = randf_range(0.2, 0.8)
@@ -481,7 +709,11 @@ func _leave_cover() -> void:
 	out = false
 
 func _in_cover() -> bool:
-	return cov_k != null and p2().distance_to(cov.hide) < 2.2
+	if cov_k == null:
+		return false
+	if cov.has("post"):                  # há parede em volta: só vale chegando ao lugar certo, no andar certo
+		return p2().distance_to(cov.hide) < 0.5 and absf(global_position.y - cov.y) < 0.6
+	return p2().distance_to(cov.hide) < 2.2
 
 func _cover_tick(dt: float) -> void:
 	peek_t -= dt
@@ -527,7 +759,7 @@ func _friend_line(t: Vector2) -> void:
 	_lane = true
 	if not seen:
 		var o := global_position + Vector3.UP * eye
-		var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, _w3(g, 0.9), 1))
+		var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, Vector3(g.x, cell.focus_y + 0.9, g.y), 1))
 		_supp_ok = h.is_empty() or o.distance_to(h.position) > len - 5.0
 		if cov_k != null and out:
 			_blind = 0 if _supp_ok else _blind + 1
@@ -556,13 +788,15 @@ func _aim(dt: float) -> void:
 		_seen_t += dt
 		shoot = _lane and _settle <= 0.0
 	elif task in ["suprimir", "segurar"] and _supp_ok and cell.focus != Vector2.INF and squad.now() - cell.focus_t < 7.0 and (cls == "support" or task == "suprimir"):
-		pt = _w3(cell.focus, 0.95)
+		pt = Vector3(cell.focus.x, cell.focus_y + 0.95, cell.focus.y)
 		supf = true
 		shoot = _lane
 	else:
 		var f := face
 		if dest != Vector2.INF and task in ["avançar", "flanquear"] and _pi < path.size() and cell.focus == Vector2.INF:
 			f = path[_pi] + (path[_pi] - p2()) * 4.0
+		elif task == "seguir" and cell.focus == Vector2.INF:      # em marcha, cada um olha para um lado
+			f = p2() + cell.dir.rotated(Squad.Cell.arc(cell.slot(self))) * 30.0
 		var a := (f - p2()).rotated(sin(squad.now() * 0.7 + get_instance_id() % 9) * 0.22) if speed < 0.3 else f - p2()
 		if a.length() > 0.5:
 			pt = _w3(p2() + a.normalized() * 30.0, 1.2)
@@ -596,7 +830,7 @@ func _aim(dt: float) -> void:
 	var turn := dt * (7.5 if skill == "Elite" else 5.5)
 	yaw = rotate_toward(yaw, ty, turn * clampf(absf(angle_difference(yaw, ty)) * 2.0 + 0.25, 0.25, 1.0))
 	pitch = move_toward(pitch, tp, turn * 0.5)
-	if not shoot or reload_t > 0.0 or ammo <= 0 or _cool > 0.0:
+	if not shoot or act != 0 or reload_t > 0.0 or ammo <= 0 or _cool > 0.0:
 		return
 	if cov_k != null and _in_cover() and not out:
 		return
@@ -655,7 +889,13 @@ func _aim(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	_snd -= dt
 	if not alive:
-		_walk_out(dt)
+		if down:
+			velocity = Vector3.ZERO
+			speed = 0.0
+			if game.client:
+				_follow(dt)
+		else:
+			_walk_out(dt)
 		_animate(dt)
 		return
 	if puppet:
@@ -677,14 +917,15 @@ func _physics_process(dt: float) -> void:
 	if _in_cover() and reload_t <= 0.0 or _in_cover():
 		_cover_tick(dt)
 	_move(dt)
+	unrest = maxf(speed, unrest - Roster.SETTLE * dt)
 	_aim(dt)
 	_animate(dt)
 
 ## Marionete: interpola entre as poses recebidas, 0,1 s atrás do relógio da partida.
-func push(t: float, p: Vector2, y: float, pt: float, st: String, v: Vector2, ln: float) -> void:
+func push(t: float, p: Vector2, y: float, pt: float, st: String, v: Vector2, ln: float, h: float) -> void:
 	if not buf.is_empty() and t <= buf[-1][0]:
 		return
-	buf.append([t, p, y, pt, st, v, ln])
+	buf.append([t, p, y, pt, st, v, ln, h])
 	if buf.size() > 30:
 		buf.pop_front()
 
@@ -698,6 +939,7 @@ func _follow(_dt: float) -> void:
 	var b: Array = buf[mini(1, buf.size() - 1)]
 	var p: Vector2 = a[1]
 	var v: Vector2 = a[5]
+	var h: float = a[7]
 	yaw = a[2]
 	pitch = a[3]
 	stance = a[4]
@@ -709,7 +951,8 @@ func _follow(_dt: float) -> void:
 		pitch = lerpf(a[3], b[3], minf(f, 1.0))
 		v = a[5].lerp(b[5], minf(f, 1.0))
 		lean = lerpf(a[6], b[6], minf(f, 1.0))
-	global_position = _w3(p, 0.0)
+		h = lerpf(a[7], b[7], minf(f, 1.0))
+	global_position = Vector3(p.x, h, p.y)
 	velocity = Vector3(v.x, 0, v.y)
 	speed = v.length()
 
@@ -721,40 +964,100 @@ func _move(dt: float) -> void:
 	var v := Vector2.ZERO
 	if _pi < path.size() and (dest != Vector2.INF or _in_cover()):
 		var to := path[_pi] - p2()
-		if to.length() < (0.12 if _pi == path.size() - 1 else 0.6):
+		if to.length() < (0.12 if _pi == path.size() - 1 else (0.6 if _perch.is_empty() and world.city == null else (0.25 if world.city == null else 0.12))):
 			_pi += 1
 			if _pi >= path.size() and not _in_cover():
 				dest = Vector2.INF
 		else:
-			var sp: float = (4.4 if run else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed
+			var sp: float = (4.4 if run else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed * (Match.DRAG_PACE if act == 2 else 1.0)
 			v = to.normalized() * minf(sp, to.length() / dt)
+	var push := Vector2.ZERO
 	for u in squad.units:                      # não andar um por cima do outro
-		if u != self and is_instance_valid(u) and u.alive:
+		if _perch.is_empty() and u != self and is_instance_valid(u) and u.alive:
 			var r: Vector2 = p2() - u.p2()
 			if r.length_squared() < 0.6 and r.length_squared() > 1e-4 and v != Vector2.ZERO:
-				v += r.normalized() * 0.9
+				push += r.normalized() * 0.9
+	if push != Vector2.ZERO and not nav.is_shut(p2() + (v + push) * 0.2):
+		v += push
 	var n := p2() + v * dt
 	if v != Vector2.ZERO and nav.grid.is_in_boundsv(Vector2i(n.round())):
-		global_position = Vector3(n.x, world.height(n.x, n.y), n.y)
+		global_position = Vector3(n.x, world.floor_y(n, global_position.y), n.y)
 	velocity = Vector3(v.x, 0, v.y)
 	speed = v.length()
 
-func hit(_by: Node3D) -> void:
-	alive = false
-	lean = 0.0
+## Levou o disparo: agacha, levanta a mão e espera.
+func fall(_by: Node3D) -> void:
 	deaths += 1
+	_drop_all()
+	down = true
+	buf.clear()
+	stance = "agachado"
+	_show_arm(true, false)
+	sfx.play("hit", global_position + Vector3.UP * 1.6)
+
+func _drop_all() -> void:
+	alive = false
+	act = 0
+	act_on = null
+	rescue = null
+	_haul_for = null
+	lean = 0.0
+	reload_t = 0.0
 	_leave_cover()
 	target = null
 	seen = false
+	dest = Vector2.INF
+	path = PackedVector2Array()
 	collision_layer = 0
+
+## Torniquete posto: segue de onde está, com o que tinha.
+func stand() -> void:
+	alive = true
+	down = false
+	supp = 0.0
+	unrest = 0.0
+	_cool = 0.6
+	_think = 0.3
+	buf.clear()
+	aware.clear()
+	task = ""
+	legs_wp.clear()
+	collision_layer = 2
+	_show_arm(false, false)
+	_perch = world_way(self)                 # num andar de cima, sabe por onde descer
+
+## Mão esquerda levantada; com o pano vermelho, já eliminado.
+func _show_arm(up: bool, rag: bool) -> void:
+	(_body.arm as Node3D).visible = not up
+	(_body.up as Node3D).visible = up
+	(_body.rag as Node3D).visible = rag
+
+func hit(_by: Node3D) -> void:
+	if alive:
+		deaths += 1
+	var fresh := alive
+	if down:
+		_perch = world_way(self)
+	down = false
+	_drop_all()
 	stance = "em pé"
 	_out_t = 0.0
-	(_body.rag as Node3D).visible = true
-	sfx.play("hit", global_position + Vector3.UP * 1.6)
+	var home := game.base(team) - p2()
+	var down := _descend()                 # sai andando, pela escada e pela porta
+	var from := down[-1] if not down.is_empty() else p2()
+	_way_out = down + nav.path(from, nav.free_near(from + home.limit_length(24.0))).slice(1)
+	_perch = []
+	_show_arm(true, true)
+	if fresh:
+		sfx.play("hit", global_position + Vector3.UP * 1.6)
 	sfx.shout(global_position + Vector3.UP * 1.6)
 
 func revive(p: Vector2) -> void:
 	alive = true
+	down = false
+	unrest = 0.0
+	nades = Nade.count(cls)
+	tqs = Match.TQ
 	collision_layer = 2
 	supp = 0.0
 	aware.clear()
@@ -768,7 +1071,8 @@ func revive(p: Vector2) -> void:
 	legs_wp.clear()
 	dest = Vector2.INF
 	path = PackedVector2Array()
-	(_body.rag as Node3D).visible = false
+	_perch = []
+	_show_arm(false, false)
 	visible = true
 	global_position = _w3(p, 0.0)
 
@@ -779,12 +1083,14 @@ func _walk_out(dt: float) -> void:
 	if _out_t > 9.0:
 		visible = false
 		return
-	var to := game.base(team) - p2()
+	while _way_out.size() > 1 and p2().distance_to(_way_out[0]) < 0.3:
+		_way_out.remove_at(0)
+	var to := (_way_out[0] if not _way_out.is_empty() else game.base(team)) - p2()
 	yaw = lerp_angle(yaw, atan2(-to.x, -to.y), minf(1.0, dt * 4.0))
 	pitch = 0.0
 	speed = 1.5 if _out_t > 1.0 else 0.0
-	var n := p2() + to.normalized() * speed * dt
-	global_position = Vector3(n.x, world.height(n.x, n.y), n.y)
+	var n := p2() + to.limit_length(speed * dt)
+	global_position = Vector3(n.x, world.floor_y(n, global_position.y), n.y)
 
 func _animate(dt: float) -> void:
 	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 8.0))
@@ -805,9 +1111,9 @@ func _animate(dt: float) -> void:
 	b.position.x = off * 0.35
 	b.rotation.z = -atan2(off * 0.65, 0.75)
 	b.rotation.x = -_prone * 1.38
-	(_body.gun as Node3D).rotation.x = pitch + _prone * 1.38
+	(_body.gun as Node3D).rotation.x = -0.7 if down else pitch + _prone * 1.38
 	if _body.pistol:
-		(_body.pistol as Node3D).rotation.x = pitch + _prone * 1.38
+		(_body.pistol as Node3D).rotation.x = -0.7 if down else pitch + _prone * 1.38
 	_steps.tick(self, bbs, world, sfx, dt)
 	_step = (_steps.phase + 0.5) * PI          # a perna está toda à frente quando o pé toca o chão
 	for i in 2:

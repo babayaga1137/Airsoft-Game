@@ -6,6 +6,7 @@ extends Node3D
 const TAKES := 3
 const STEPS := 4                 ## variações de cada piso e do arbusto
 const HEAR := 45.0               ## m: além disso o passo some
+const CRIES := 5                 ## vozes de quem pede socorro, cada uma com "médico!" e "ajuda!" em duas tomadas
 const SHOUTS := 16               ## gritos de "morto!", cada um com voz e entonação próprias
 var _s := {}
 var _last := -1
@@ -39,12 +40,21 @@ func _ready() -> void:
 	_s["papel"] = _make(0.05, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 110) * 0.6)
 	_s["madeira"] = _make(0.08, func(t: float) -> float: return sin(t * 3900) * exp(-t * 70) * 0.8)
 	_s["corpo"] = _make(0.09, func(t: float) -> float: return sin(t * 900) * exp(-t * 50) * 0.9)
+	_s["granada"] = _make(0.55, func(t: float) -> float: return clampf((randf() * 2 - 1) * (exp(-t * 60) * 1.4 + exp(-t * 11) * 0.35) + sin(TAU * (95.0 * t - 60.0 * t * t)) * exp(-t * 13) * 0.9, -1, 1))
+	_s["quica"] = _make(0.09, func(t: float) -> float: return (sin(t * 7200) * 0.5 + sin(t * 2300) * 0.6) * exp(-t * 60))
+	_s["pino"] = _make(0.12, func(t: float) -> float: return (sin(t * 31000) * 0.5 + (randf() * 2 - 1) * 0.4) * (exp(-t * 90) + 0.7 * exp(-absf(t - 0.06) * 200)) * 0.6)
 	_s["zunido"] = _make(0.14, func(t: float) -> float: return (randf() * 2 - 1) * exp(-pow((t - 0.05) * 30, 2)) * 0.5)
 	# gatilho sem BB na mola e na pistola: só o estalo
 	_s["vazio"] = _make(0.07, func(t: float) -> float: return ((randf() * 2 - 1) * 0.5 + sin(t * 21000) * 0.5) * (exp(-t * 260) + 0.6 * exp(-absf(t - 0.028) * 320)) * 0.55)
 	for i in SHOUTS:
 		_s["morto%d" % i] = load("res://audio/morto_%02d.wav" % (i + 1))
 		_s["morto%d_l" % i] = load("res://audio/morto_%02d_l.wav" % (i + 1))   # abafado, para ouvir de longe
+	for v in CRIES:
+		for f in 2:
+			for k in 2:
+				_s["socorro%d" % (v * 4 + f * 2 + k)] = load("res://audio/socorro_%d_%d_%d.wav" % [v, f, k])
+	# velcro e catraca do torniquete
+	_s["torniquete"] = _make(0.55, func(t: float) -> float: return (randf() * 2 - 1) * (0.5 * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.16, 0.24, t)) * (0.6 + 0.4 * signf(sin(t * 700.0))) + 0.9 * exp(-fmod(maxf(0.0, t - 0.28), 0.085) * 220.0) * float(t > 0.28)))
 	_s["hit"] = _make(0.5, func(t: float) -> float: return signf(sin(t * TAU * (210 - 60 * t))) * exp(-pow((t - 0.2) * 5, 2)) * 0.25)
 	if OS.has_feature("web"):
 		var j: Variant = JavaScriptBridge.get_interface("airsoftSom")
@@ -108,6 +118,10 @@ func shout(pos: Vector3) -> void:
 	_last = i
 	play("morto%d" % i, pos)
 
+## Pedido de socorro: cada pessoa tem a sua voz; r sorteia a frase e a tomada.
+func cry(who: int, r: int, pos: Vector3) -> void:
+	play("socorro%d" % (who % CRIES * 4 + absi(r) % 4), pos)
+
 ## Passo num piso (World.surface) ou corpo num arbusto ("moita"); a variação nunca se repete em seguida.
 func step(kind: String, pos: Vector3, vol := 0.0) -> void:
 	_foot = (_foot + 1 + randi() % (STEPS - 1)) % STEPS
@@ -122,9 +136,10 @@ const NEAR := 2.0                ## m: distância em que valem os níveis abaixo
 const FAR := 130.0
 ## Nível a 2 m, em dB. Entre as armas, segue a distância em que cada uma denuncia a posição (Match.shot_fired).
 const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
-	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
+	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "socorro": -11.0, "torniquete": -18.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
 	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
-	"moita": -20.0, "folha": -24.0, "uav": -20.0}
+	"moita": -20.0, "folha": -24.0, "uav": -20.0,
+	"granada": -4.0, "quica": -20.0, "pino": -22.0}
 const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
 const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 
@@ -147,7 +162,9 @@ static func cut(d: float) -> float:
 func blocked(a: Vector3, b: Vector3) -> int:
 	if not _wall(a, b):
 		return 0
-	return 2 if _wall(a + Vector3.UP * 1.5, b + Vector3.UP * 1.5) else 1
+	var up := Vector3.UP * 1.5
+	# laje ou telhado sobre um dos dois: não há como contornar por cima
+	return 2 if _wall(a, a + up) or _wall(b, b + up) or _wall(a + up, b + up) else 1
 
 func _wall(a: Vector3, b: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(a, b, 1)

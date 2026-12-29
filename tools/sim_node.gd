@@ -6,25 +6,40 @@ var ev := []
 var tasks := {}
 var cov := 0
 var n := 0
+var post := 0                    ## amostras em janela, parapeito ou trincheira
+var high := 0                    ## amostras num andar ou plataforma
+var stuck := {}
 var ms := 0.0
 var msmax := 0.0
 var frames := 0
 var w0: World
 var peak := 0
+var booms := 0
+var falls := 0                   ## abatidos, socorridos e sem socorro
+var saves := 0
+var bleeds := 0
+var pulls := {}
+var near := [0, 0.0, 0, 0, 0.0]        ## amostras, m até o companheiro mais próximo, a até 15 m; e do esquadrão: amostras em grupo, setor vigiado em graus
+var mates := [0, 0, 0.0]               ## do esquadrão: amostras, a até 20 m do centro dele, distância
+var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
 	seed(int(a[4]))
 	var air := Air.new(); air.shelter = 0.35; air.refresh()
 	var bbs := BBManager.new(); bbs.air = air; add_child(bbs)
 	var sfx := Sfx.new(); add_child(sfx)
-	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]), {"map": a[5] if a.size() > 5 else "", "wood": a[6] if a.size() > 6 else ""})
+	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]), {"map": a[5] if a.size() > 5 else "", "wood": a[6] if a.size() > 6 else "", "place": a[7] if a.size() > 7 else ""})
 	g = Match.new(); add_child(g)
 	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": 30})
 	if g.mode == "dominio": w.add_flags()
 	bbs.units = g.units
 	bbs.impact.connect(func(i):
-		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy))
+		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy, i.shot.med, i.shot.weapon))
 	g.feed.connect(func(t, k): ev.append("%5.0fs %s: %s" % [g.clock, Match.TEAMS[k], t]))
+	g.nade_burst.connect(func(_n, _p, _s): booms += 1)
+	g.hit_called.connect(func(_a, _b, _d, _e, _w): falls += 1)
+	g.saved.connect(func(x, y): saves += 1; own += int(x.cell == y.cell))
+	g.bled.connect(func(_a): bleeds += 1)
 	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
 	for u in g.units: trace[u] = []
 	set_meta("bbs", bbs)
@@ -35,20 +50,38 @@ func _physics_process(_d: float) -> void:
 	if frames > 5:
 		var m := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		ms += m; msmax = maxf(msmax, m)
+	for d in g.downed:
+		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
 	if frames % 30 == 0:
+		_groups()
 		for u in g.units:
 			if u.alive:
 				trace[u].append([u.p2().x, u.p2().y, u.task, u.seen, u.supp > 0.3])
 				n += 1
 				tasks[u.task] = tasks.get(u.task, 0) + 1
-				if u._in_cover(): cov += 1
+				if u._in_cover():
+					cov += 1
+					if u.cov.has("post"): post += 1
+				var up: bool = u.global_position.y > g.world.height(u.p2().x, u.p2().y) + 1.5
+				if up: high += 1
+				# parado há 12 s com destino marcado e fora do abrigo: preso
+				var q: Array = stuck.get(u, [u.p2(), 0, 0])
+				if u.p2().distance_to(q[0]) > 0.5 or u._in_cover() or u.dest == Vector2.INF: q = [u.p2(), 0, q[2]]
+				else: q[1] += 1
+				if q[1] == 24: q[2] += 1; ev.append("PRESO %s em %s destino %s tarefa %s caminho %s/%d perch %s socorrendo %s agindo %d" % [u.nick, u.global_position, u.dest, u.task, u._pi, u.path.size(), u._perch, u.rescue, u.act])
+				stuck[u] = q
 	if g.over or g.clock > float(a[3]):
 		for e in ev: print(e)
+		print("em posto de construção %.1f%%, no alto %.1f%%, presos %d" % [100.0 * post / maxi(n, 1), 100.0 * high / maxi(n, 1), stuck.values().reduce(func(x, q): return x + q[2], 0)])
 		print("tarefas ", tasks, "  em abrigo %d%%" % (100 * cov / maxi(n, 1)))
 		for q in g.squads: print(Match.TEAMS[q.id], " ", q.stats, " pontos ", g.points[q.id])
 		var k := {}
 		for u in g.units: k[u.cls] = k.get(u.cls, 0) + u.kills
 		print("hits por classe ", k)
+		print("granadas %d, hits de granada %d" % [booms, ev.filter(func(x): return "granada" in x).size()])
+		print("abatidos %d, socorridos %d, sem socorro %d, puxados %d" % [falls, saves, bleeds, pulls.size()])
+		print("perto: companheiro mais próximo a %.1f m, com alguém a até 15 m %d%%, setor vigiado pelo grupo %d graus" % [near[1] / maxi(near[0], 1), 100 * near[2] / maxi(near[0], 1), near[4] / maxi(near[3], 1)])
+		print("esquadrão: a até 20 m do centro %d%%, distância média %.1f m, socorros do próprio esquadrão %d de %d" % [100 * mates[1] / maxi(mates[0], 1), mates[2] / maxi(mates[0], 1), own, saves])
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
@@ -59,3 +92,23 @@ func _physics_process(_d: float) -> void:
 		f.close()
 		set_physics_process(false)
 		get_tree().quit()
+
+func _groups() -> void:
+	for q in g.squads:
+		var up: Array = q.alive()
+		for u in up:
+			var d := INF
+			for o in up: if o != u: d = minf(d, u.p2().distance_to(o.p2()))
+			if d < INF:
+				near[0] += 1; near[1] += d; near[2] += int(d < 15.0)
+		for k in q.cells:
+			var m: Array = k.bots.filter(func(u): return is_instance_valid(u) and u.alive)
+			if m.size() < 2: continue
+			var c := Vector2.ZERO
+			for u in m: c += u.p2() / m.size()
+			for u in m:
+				mates[0] += 1; mates[1] += int(u.p2().distance_to(c) < 20.0); mates[2] += u.p2().distance_to(c)
+			if m.size() < 3 or m.any(func(u): return u.p2().distance_to(c) > 20.0): continue
+			near[3] += 1                     # graus do horizonte dentro dos 45 graus de cada lado de alguém
+			for a in range(0, 360, 10):
+				if m.any(func(u): return absf(angle_difference(u.yaw, deg_to_rad(a))) < PI / 4): near[4] += 10.0

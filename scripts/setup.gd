@@ -7,7 +7,7 @@ signal back
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 
-var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 15, "map": "", "wood": ""}
+var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": ""}
 var _cards := {}
 var _name := Label.new()
 var _text := Label.new()
@@ -26,6 +26,7 @@ var _title := Label.new()
 var _ctl := {}
 var _rules: Array[Control] = []
 var _go: Button
+var _wood: Control               ## densidade da mata: só vale nesse cenário
 var _box := VBoxContainer.new()
 var _code := Label.new()
 var _people := RichTextLabel.new()
@@ -42,7 +43,7 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	add_child(v)
-	_title.text = "Partida na mata"
+	_title.text = "Partida"
 	_title.add_theme_font_size_override("font_size", 28)
 	_title.add_theme_color_override("font_color", Color("ff8a2a"))
 	v.add_child(_title)
@@ -107,18 +108,27 @@ func _ready() -> void:
 	_stats.scroll_active = false
 	l.add_child(_stats)
 	# opções
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 10)
+	h.add_child(side)
+	var roll := ScrollContainer.new()          # com sala cheia a lista não cabe: rola, e os botões ficam sempre à vista
+	roll.custom_minimum_size.x = 442
+	roll.size_flags_vertical = SIZE_EXPAND_FILL
+	roll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side.add_child(roll)
 	var r := VBoxContainer.new()
-	r.custom_minimum_size.x = 430
+	r.size_flags_horizontal = SIZE_EXPAND_FILL
 	r.add_theme_constant_override("separation", 10)
-	h.add_child(r)
+	roll.add_child(r)
 	r.add_child(_box)
 	_build_room()
 	_head(r, "Regras", 20)
 	_opts(r, "Modo", "mode", [["dominio", "Domínio (3 pontos)"], ["eliminacao", "Eliminação"]])
 	_num(r, "Bots no time azul", "allies", 0, 11, 1)
 	_num(r, "Bots no time amarelo", "foes", 0, 12, 1)
+	_opts(r, "Cenário", "place", World.PLACES.keys().map(func(k: String) -> Array: return [k, World.PLACES[k]]))
 	_opts(r, "Tamanho do mapa", "map", [["", "Sorteado"], ["pequeno", "Pequeno"], ["medio", "Médio"], ["grande", "Grande"], ["enorme", "Enorme"]])
-	_opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
+	_wood = _opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
 	_opts(r, "Nível da IA", "skill", [["Recruta", "Recruta"], ["Veterano", "Veterano"], ["Elite", "Elite"]])
 	_num(r, "Tempo (min)", "minutes", 3, 40, 1)
 	var ff := CheckButton.new()
@@ -133,12 +143,9 @@ func _ready() -> void:
 	_comp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp.add_theme_color_override("font_color", Color("9aa7b2"))
 	r.add_child(_comp)
-	var sp := Control.new()
-	sp.size_flags_vertical = SIZE_EXPAND_FILL
-	r.add_child(sp)
 	var bt := HBoxContainer.new()
 	bt.add_theme_constant_override("separation", 10)
-	r.add_child(bt)
+	side.add_child(bt)
 	for q in [["Voltar", func() -> void: back.emit()], ["Jogar", func() -> void: play.emit(cfg.duplicate())]]:
 		var b := Button.new()
 		b.text = q[0]
@@ -234,7 +241,7 @@ func _num(p: Node, t: String, k: String, a: int, b: int, st: int) -> void:
 	_rules.append(s)
 	_ctl[k] = func(x: Variant) -> void: s.value = float(x)
 
-func _opts(p: Node, t: String, k: String, list: Array) -> void:
+func _opts(p: Node, t: String, k: String, list: Array) -> Control:
 	var h := _row(p, t)
 	var o := OptionButton.new()
 	o.focus_mode = FOCUS_NONE
@@ -246,13 +253,16 @@ func _opts(p: Node, t: String, k: String, list: Array) -> void:
 			o.select(o.item_count - 1)
 	o.item_selected.connect(func(i: int) -> void:
 		cfg[k] = o.get_item_metadata(i)
+		_wood.visible = cfg.place == "mata"
 		_cfg())
 	_rules.append(o)
 	_ctl[k] = func(x: Variant) -> void:
 		for i in o.item_count:
 			if o.get_item_metadata(i) == x:
 				o.select(i)
+		_wood.visible = cfg.place == "mata"
 	h.add_child(o)
+	return h
 
 func pick(c: String) -> void:
 	cfg.cls = c
@@ -279,7 +289,7 @@ func pick(c: String) -> void:
 	var v := sqrt(2.0 * p.energy / (p.mass_g * 1e-3))
 	var rate := "bursts de %d (%d/s), pausa de %.1f s" % [p.burst, roundi(1.0 / p.cycle), p.burst_gap] if p.fire_mode == "burst" else "%d BBs por segundo" % roundi(1.0 / p.cycle) if p.fire_mode == "auto" else ("semi, até %.0f por segundo" % (1.0 / p.cycle) if p.fire_mode == "semi" else "ferrolho, %.1f s por tiro" % p.cycle)
 	_stats.text = "[table=4]" + "".join([["Energia", "%.1f J" % p.energy], ["Cadência", rate], ["BB", "%.2f g a %d m/s" % [p.mass_g, v]],
-		["Carregador", "%d BBs + %d extras" % [p.mag, i.spare]], ["Distância de uso", "%d a %d m" % [i.range[0], i.range[1]]], ["Distância mínima", "%d m; perto, pistola de 1.0 J" % i.med if i.has("med") else "não tem"], ["Grupo (10 tiros)", i.get("group", "")]].map(
+		["Carregador", "%d BBs + %d extras" % [p.mag, i.spare]], ["Velocidade", "%.1f m/s andando, %.1f correndo" % [Player.SPEED["em pé"] * i.speed, Player.SPEED["em pé"] * 1.7 * i.speed]], ["Distância de uso", "%d a %d m" % [i.range[0], i.range[1]]], ["Distância mínima", "%d m; perto, pistola de 1.0 J" % i.med if i.has("med") else "não tem"], ["Grupo (10 tiros)", i.get("group", "")]].map(
 		func(r: Array) -> String: return "[cell padding=0,2,12,2][color=#9aa7b2]%s[/color][/cell][cell padding=0,2,26,2]%s[/cell]" % r)) + "[/table]"
 	_teams()
 
@@ -313,7 +323,7 @@ func set_room(on: bool, is_host := true, code := "") -> void:
 	host = is_host
 	_box.visible = on
 	_code.text = code
-	_title.text = "Sala com amigos" if on else "Partida na mata"
+	_title.text = "Sala com amigos" if on else "Partida"
 	for c in _rules:
 		if c is HSlider:
 			c.editable = not on or is_host

@@ -26,8 +26,8 @@ static func mat() -> StandardMaterial3D:
 
 func tri(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
 	var n := (c - a).cross(b - a).normalized()
+	st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a))
 	for v in [a, b, c]:
-		st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a))
 		st.set_normal(n)
 		st.add_vertex(v)
 
@@ -375,21 +375,26 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 			k.box(Vector3(0.014, 0.024, 0.14), Vector3(s * 0.127, 0.79, 0.01), hard)
 			k.box(Vector3(0.035, 0.085, 0.065), Vector3(s * 0.108, 0.70, 0.015), dark)
 			k.box(Vector3(0.012, 0.09, 0.016), Vector3(s * 0.082, 0.655, -0.03), hard)           # jugular
-	# braços já na posição de tiro
+	# braços já na posição de tiro; o esquerdo é uma peça à parte, trocada pela mão levantada de quem foi atingido
+	var left := Kit.new()
 	for s in [-1.0, 1.0]:
-		k.cyl(0.066, 0.056, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), CLOTH, 9)
-		k.cyl(0.07, 0.068, Vector3(s * 0.235, 0.45, -0.02), Vector3(s * 0.242, 0.39, -0.045), team, 9)   # braçadeira
-		k.box(Vector3(0.08, 0.09, 0.08), Vector3(s * 0.255, 0.275, -0.085), dark, Basis(Vector3.RIGHT, 0.4))   # cotoveleira
+		var a := left if s < 0.0 else k
+		a.cyl(0.066, 0.056, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), CLOTH, 9)
+		a.cyl(0.07, 0.068, Vector3(s * 0.235, 0.45, -0.02), Vector3(s * 0.242, 0.39, -0.045), team, 9)   # braçadeira
+		a.box(Vector3(0.08, 0.09, 0.08), Vector3(s * 0.255, 0.275, -0.085), dark, Basis(Vector3.RIGHT, 0.4))   # cotoveleira
 	var hands := [[Vector3(0.25, 0.27, -0.10), Vector3(0.12, 0.40, -0.24)], [Vector3(-0.25, 0.27, -0.10), Vector3(0.05, 0.42, -0.48)]]
 	for q in hands:
-		k.cyl(0.052, 0.042, q[0], q[1], CLOTH, 9)
-		k.box(Vector3(0.07, 0.07, 0.08), q[1], hard)
+		var a := left if q[0].x < 0.0 else k
+		a.cyl(0.052, 0.042, q[0], q[1], CLOTH, 9)
+		a.box(Vector3(0.07, 0.07, 0.08), q[1], hard)
 		if ghillie:
-			Wear.leaves(k, fit, q[0], q[0].lerp(q[1], 0.75), 0.055, 0.045, 34, g)
+			Wear.leaves(a, fit, q[0], q[0].lerp(q[1], 0.75), 0.055, 0.045, 34, g)
 	if ghillie:
 		for s in [-1.0, 1.0]:
-			Wear.leaves(k, fit, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), 0.068, 0.058, 46, g)
+			Wear.leaves(left if s < 0.0 else k, fit, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), 0.068, 0.058, 46, g)
 	k.node(body, "torso").material_override = Wear.mat(fit)
+	var arm_l := left.node(body, "braco_e")
+	arm_l.material_override = Wear.mat(fit)
 	var w := gun(cls)
 	w.position = Vector3(0.10, 0.49, -0.24)
 	body.add_child(w)
@@ -425,14 +430,20 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 			Wear.leaves(b, fit, Vector3(0, -0.06, 0), Vector3(0, -0.36, 0), 0.075, 0.06, 80, g, 0.9)
 		b.node(knee).material_override = Wear.mat(fit)
 		legs.append([hip, knee])
-	# pano vermelho de eliminado
+	# mão levantada de quem foi atingido e pano vermelho de eliminado
 	var arm := Node3D.new()
 	arm.position = Vector3(-0.23, 0.50, 0)
 	body.add_child(arm)
 	var r := Kit.new()
 	r.cyl(0.055, 0.05, Vector3.ZERO, Vector3(0, 0.55, 0), CLOTH, 8)
 	r.box(Vector3(0.07, 0.09, 0.05), Vector3(0, 0.58, 0), hard)
-	r.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.64, 0), Color("e0201b"))
+	r.cyl(0.062, 0.06, Vector3(0, 0.10, 0), Vector3(0, 0.17, 0), team, 9)
 	r.node(arm).material_override = Wear.mat(fit)
 	arm.visible = false
-	return {"body": body, "gun": w, "pistol": pst, "legs": legs, "rag": arm}
+	var rag := Node3D.new()
+	arm.add_child(rag)
+	var c := Kit.new()
+	c.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.64, 0), Color("e0201b"))
+	c.node(rag).material_override = Wear.mat(fit)
+	rag.visible = false
+	return {"body": body, "gun": w, "pistol": pst, "legs": legs, "arm": arm_l, "up": arm, "rag": rag}

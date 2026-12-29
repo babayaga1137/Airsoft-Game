@@ -18,10 +18,24 @@ var cls := "sniper"
 var nick := "Você"
 var fit := "verde_oliva"
 var alive := true
+var down := false           ## abatido: agachado, à espera de um torniquete
+var tqs := Match.TQ         ## torniquetes
+var act := 0                ## 1 aplicando torniquete, 2 puxando
+var act_on: Node3D
+var t_care := 0             ## o mesmo, pelo botão de toque
+var drag_to := Vector3.INF  ## abatido, em sala: onde quem hospeda diz que ele está
 var supp := 0.0
+var shock := 0.0            ## clarão curto de borrão a cada raspão, 0..1
+var _calm := 0.0            ## s até a supressão começar a baixar
+var _jolt := Vector2.ZERO   ## desvio da mira na tela agora (x: subida, y: giro), rad
+var _jolt_to := Vector2.ZERO
 var kills := 0
 var deaths := 0
 var speed := 0.0
+var unrest := 0.0          ## velocidade recente, m/s: abre a dispersão (Roster.move_spread)
+var nades := 0
+var thrown := 0
+var _throw_t := 0.0         ## s até a mão voltar à arma depois do arremesso
 var spare := -1             ## carregadores extras; -1 = sem limite (estande)
 var optic := "scope"
 var wep := "sniper"         ## arma na mão: a classe ou "pistol"
@@ -81,6 +95,7 @@ func _ready() -> void:
 	set_meta("kind", "corpo")
 	collision_layer = 2
 	collision_mask = 1
+	floor_snap_length = 0.35             # desce escada e rampa sem sair do chão
 	shape.radius = 0.28
 	shape.height = 1.75
 	col.shape = shape
@@ -193,6 +208,8 @@ func zero(l: Loadout) -> void:
 ## Arma da partida: primária da classe e, se houver distância mínima, pistola.
 func equip(c: String, guns: Dictionary) -> void:
 	cls = c
+	nades = Nade.count(c)
+	tqs = Match.TQ
 	slots = [{"l": tuned(c, guns[c]), "ammo": guns[c].mag, "spare": Roster.CLASSES[c].spare}]
 	if Roster.has_pistol(c):
 		slots.append({"l": tuned("pistol", guns.pistol), "ammo": guns.pistol.mag, "spare": Roster.PISTOL.spare})
@@ -256,24 +273,129 @@ func place(p: Vector2) -> void:
 	_prev = global_position
 	velocity = Vector3.ZERO
 
-func suppress(k: float, _from: Node3D, at := Vector3.ZERO) -> void:
-	supp = minf(1.0, supp + k)
+## Raspão: borra a visão e dá um tranco na mira, para longe do lado em que a BB passou.
+## k: 0 a 1, maior quanto mais perto; `heavy`: tiro de Sniper ou DMR.
+const JOLT_MAX := 0.070          ## rad: rajada não vira a mira sem limite
+const JOLT_KEEP := 0.3           ## parte do desvio que não volta sozinha
+
+func suppress(k: float, _from: Node3D, at := Vector3.ZERO, heavy := false) -> void:
+	if not alive:
+		return
+	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
+	shock = minf(1.0, shock + k * (1.0 if heavy else 0.7))
+	_calm = 0.5
+	var away := signf(cam.to_local(at).x)      # +1: passou à direita, a mira vai para a esquerda
+	if away == 0.0:
+		away = 1.0
+	var d := Vector2(randf_range(-0.35, 0.75), away * randf_range(0.6, 1.0)).normalized() * Roster.flinch(k, heavy)
+	_jolt_to = (_jolt_to + d * (1.0 - JOLT_KEEP)).limit_length(JOLT_MAX)
+	pitch = clampf(pitch + d.x * JOLT_KEEP, -1.4, 1.4)
+	yaw += d.y * JOLT_KEEP
 	sfx.play("zunido", at)            # no ponto em que a BB passou: dá para ouvir de que lado
 
+func calm_down() -> void:
+	supp = 0.0
+	shock = 0.0
+	_jolt = Vector2.ZERO
+	_jolt_to = Vector2.ZERO
+
+## Quanto a visão está borrada, 0..1.
+func blur() -> float:
+	return clampf(supp * 0.75 + shock * 0.55, 0.0, 1.0) if alive else 0.0
+
+## Fora da partida até a volta.
 func hit(_by: Node3D) -> void:
+	if alive:
+		deaths += 1
+	down = false
+	_drop_all()
+	sfx.shout(cam.global_position)
+
+## Levou o disparo: agacha, levanta a mão e espera.
+func fall(_by: Node3D) -> void:
+	deaths += 1
+	_drop_all()
+	down = true
+	drag_to = Vector3.INF
+	stance = "em pé"
+	set_stance("agachado")
+	sfx.play("hit", cam.global_position)
+
+func _drop_all() -> void:
 	alive = false
+	calm_down()
+	act = 0
+	act_on = null
+	t_care = 0
 	lean = 0.0
 	t_lean = 0.0
-	deaths += 1
 	scoped = false
+	reload_t = 0.0
+	_burst = 0
+	velocity = Vector3.ZERO
+	speed = 0.0
+	move_speed = 0.0
 	collision_layer = 0
 	gun.visible = false
-	sfx.play("hit", cam.global_position)
-	sfx.shout(cam.global_position)
+
+## Torniquete posto: segue de onde está, com a munição que tinha.
+func stand() -> void:
+	alive = true
+	down = false
+	calm_down()
+	unrest = 0.0
+	_throw_t = 0.0
+	cooldown = 0.6
+	_clicked = false
+	collision_layer = 2
+	_prev = global_position
+
+## Abatido do time na mira e ao alcance da mão.
+func care_target() -> Node3D:
+	if squad == null or not alive:
+		return null
+	var a := cam.global_position
+	var f := -cam.global_basis.z
+	var best: Node3D = null
+	var by := 0.5
+	for u in squad.units:
+		if not is_instance_valid(u) or not squad.game.can_care(self, u, Match.CARE_R):
+			continue
+		var p: Vector3 = u.global_position
+		var q := Geometry3D.get_closest_points_between_segments(a, a + f * 3.5, p + Vector3.UP * 0.1, p + Vector3.UP * 1.3)
+		var d := q[0].distance_to(q[1])
+		if d < by and get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, p + Vector3.UP * 0.7, 1)).is_empty():
+			by = d
+			best = u
+	return best
+
+## T aplica o torniquete, X puxa: só enquanto a tecla estiver apertada.
+func _care_tick() -> void:
+	var want := 0
+	if active and squad:
+		if Input.is_physical_key_pressed(KEY_T) or t_care == 1:
+			want = 1
+		elif Input.is_physical_key_pressed(KEY_X) or t_care == 2:
+			want = 2
+	if want == 1 and tqs <= 0 or _throw_t > 0.0:
+		want = 0
+	var on: Node3D = act_on if want != 0 and want == act and is_instance_valid(act_on) and squad.game.can_care(self, act_on, Match.CARE_R + 0.6) else null
+	if want != 0 and on == null:
+		on = care_target()
+	act = want if on else 0
+	act_on = on
+	if act != 0:
+		scoped = false
+		reload_t = 0.0
 
 func revive(p: Vector2) -> void:
 	alive = true
-	supp = 0.0
+	down = false
+	calm_down()
+	unrest = 0.0
+	nades = Nade.count(cls)
+	tqs = Match.TQ
+	_throw_t = 0.0
 	collision_layer = 2
 	stance = "agachado"
 	set_stance("em pé")
@@ -307,6 +429,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		var k := 0.0022 / (zoom if scoped else 1.0)
 		yaw -= ev.relative.x * k
 		pitch = clampf(pitch - ev.relative.y * k, -1.4, 1.4)
+	elif not alive:                      # abatido só olha em volta
+		return
 	elif ev is InputEventMouseButton and ev.pressed:
 		if ev.button_index == _fire_btn():
 			_clicked = free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -329,6 +453,19 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_C: if not ev.echo: set_stance("agachado")
 			KEY_Z: if not ev.echo: set_stance("deitado")
 			KEY_R: if not ev.echo: _reload()
+			KEY_G: if not ev.echo: throw_nade()
+
+## Granada: sai na direção da mira, um pouco para cima.
+func throw_nade() -> void:
+	if squad == null or not alive or nades <= 0 or _throw_t > 0.0 or reload_t > 0.0 or act != 0:
+		return
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, minf(pitch + Nade.LOFT, 1.4))
+	var a := cam.global_position
+	var p := a - b.z * 0.45 + b.x * 0.18
+	if not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, p - b.z * 0.1, 1)).is_empty():
+		p = a                            # encostado numa parede
+	_throw_t = 0.8
+	squad.game.throw_nade(self, p, (-b.z * Nade.THROW + Vector3(velocity.x, 0, velocity.z) * 0.5).limit_length(Nade.THROW))
 
 func look(d: Vector2) -> void:
 	var k := 0.0022 / (zoom if scoped else 1.0)
@@ -347,7 +484,7 @@ func _zoom(k: float) -> void:
 		zoom = clampf(zoom * k, z[0], z[1])
 
 func _reload() -> void:
-	if reload_t <= 0.0 and ammo < load_.mag and spare != 0:
+	if act == 0 and reload_t <= 0.0 and ammo < load_.mag and spare != 0:
 		reload_t = Roster.info(wep).reload
 
 func _notification(what: int) -> void:
@@ -370,21 +507,28 @@ func _edge_turn(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	_t += dt
 	_prev = global_position
-	supp = maxf(0.0, supp - dt * 0.3)
-	if not alive:
-		return
+	_calm -= dt
+	if _calm <= 0.0:
+		supp = maxf(0.0, supp - dt * 0.3)
+	shock *= exp(-dt * 3.5)
 	if active and free_look and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		_edge_turn(dt)
+	if down and drag_to != Vector3.INF:
+		global_position = drag_to if global_position.distance_to(drag_to) > 3.0 else global_position.lerp(drag_to, minf(1.0, dt * 12.0))
+	if not alive:
+		return
+	_care_tick()
 	var dir := Vector3.ZERO
 	var run := false
 	if active:
 		var f := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
 		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		dir = (Basis(Vector3.UP, yaw) * Vector3(s + t_move.x, 0, -f + t_move.y)).limit_length(1.0)
-		run = (Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -0.5) and not scoped and stance == "em pé"
+		run = (Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -0.5) and not scoped and stance == "em pé" and act == 0
 	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0) * Roster.CLASSES[cls].speed
 	_lean_tick(dt, run)
 	sp *= 1.0 - 0.4 * absf(lean)
+	sp *= [1.0, 0.0, Match.DRAG_PACE][act]
 	velocity.x = move_toward(velocity.x, dir.x * sp, 18 * dt)
 	velocity.z = move_toward(velocity.z, dir.z * sp, 18 * dt)
 	velocity.y = velocity.y - 9.8 * dt if not is_on_floor() else -0.5
@@ -397,6 +541,8 @@ func _physics_process(dt: float) -> void:
 		col.transform = Transform3D(Basis(Quaternion(Vector3.UP, ax)), ax * shape.height * 0.5)
 	move_speed = Vector2(velocity.x, velocity.z).length()
 	speed = move_speed
+	unrest = maxf(speed, unrest - Roster.SETTLE * dt)
+	_throw_t = maxf(0.0, _throw_t - dt)
 	_steps.tick(self, bbs, world, sfx, dt)
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
 	# respiração
@@ -420,6 +566,9 @@ func _physics_process(dt: float) -> void:
 	if _clicked:
 		_clicked = false
 		_trigger_used = false
+	if _throw_t > 0.0 or act != 0:
+		trig = false
+		_burst = 0
 	if load_.fire_mode == "burst":
 		# cada acionamento solta o burst inteiro; segurar repete depois da pausa
 		if reload_t > 0.0 or ammo <= 0 or not active:
@@ -438,7 +587,7 @@ func _physics_process(dt: float) -> void:
 		_trigger_used = false
 
 func _process(dt: float) -> void:
-	if alive:
+	if alive or down:
 		_aim(dt)
 
 func _aim(dt: float) -> void:
@@ -447,7 +596,7 @@ func _aim(dt: float) -> void:
 	cam.position = (_prev - global_position) * (1.0 - Engine.get_physics_interpolation_fraction()) + Vector3.UP * eye
 	var ln := lerpf(_lean_prev, lean, Engine.get_physics_interpolation_fraction())
 	cam.position += Basis(Vector3.UP, yaw).x * ln * LEAN[stance]
-	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 2.5 * supp) * 1e-3
+	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 4.0 * supp) * 1e-3
 	if wep == "support":
 		a *= {"em pé": 2.2, "agachado": 1.4}.get(stance, 1.0)      # pesada: firme só deitado, no bipé
 	if breath < 0.3 and not holding:
@@ -455,11 +604,15 @@ func _aim(dt: float) -> void:
 	_recoil = move_toward(_recoil, 0.0, dt * 0.02)
 	var sx := _noise.get_noise_2d(_t * 0.55, 0.0) * 2.0 * a + sin(_t * 1.6) * a * 0.5
 	var sy := _noise.get_noise_2d(_t * 0.55, 77.0) * 2.0 * a
-	cam.rotation = Vector3(pitch + sx + _recoil, yaw + sy, -ln * 0.11)
+	# sobe em uns 50 ms e volta em uns 0,4 s
+	_jolt_to *= exp(-dt * 2.8)
+	_jolt = _jolt.lerp(_jolt_to, 1.0 - exp(-dt * 28.0))
+	cam.rotation = Vector3(pitch + sx + _recoil + _jolt.x, yaw + sy + _jolt.y, -ln * 0.11)
 	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
 	var z := (1.1 if optic == "scope" else zoom) if scoped else 1.0
 	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))
-	_gun_pose(dt)
+	if alive:
+		_gun_pose(dt)
 	_scope_view()
 
 ## Posição da arma com a linha de mira no centro da tela.
@@ -473,9 +626,13 @@ func _gun_pose(dt: float) -> void:
 	var to := HIP
 	if scoped:
 		to = aim_pos()
+	elif act != 0:                       # as mãos estão no companheiro
+		to = HIP + Vector3(0.05, -0.30, 0.08)
 	elif move_speed > 4.0:
 		to = HIP + Vector3(0.02, -0.05, 0.03)
 	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if scoped else 0.004) * _agit, 0), minf(1.0, dt * 14.0))
+	if _throw_t > 0.0:                   # a arma baixa enquanto a outra mão arremessa
+		gun.position.y -= 0.9 * dt * smoothstep(0.2, 0.6, _throw_t)
 	var tilt := 0.0
 	var mag := model.get_node_or_null("mag") as Node3D
 	if reload_t > 0.0:
@@ -503,7 +660,11 @@ func _level() -> Basis:
 	return (cam.global_basis * Basis(Vector3.BACK, -cam.rotation.z)).orthonormalized()
 
 func muzzle() -> Vector3:
-	return cam.global_position - cam.global_basis.z * 0.45 - _level().y * load_.sight_height
+	var o := cam.global_position
+	var m := o - cam.global_basis.z * 0.45 - _level().y * load_.sight_height
+	# encostado numa parede fina, o cano não passa para o outro lado
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, m, 1))
+	return m if h.is_empty() else o.lerp(h.position, 0.8)
 
 func shoot() -> void:
 	ammo -= 1

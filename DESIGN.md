@@ -1,7 +1,7 @@
 # AirsoftSim: game design 0.9
 
 ## Visão
-Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
+Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit tira de combate: sem torniquete em 30 s, a pessoa é eliminada.
 Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pessoas e bots.
 
 ## Estado
@@ -23,7 +23,8 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
 | Mira | holográfica, anel de 65 MOA | luneta 2 a 4x | ferro, aro e massa | luneta 6 a 10x |
 | Carregador | 120 | 100 | 1200 | 28 |
-| Velocidade andando | 3,2 m/s | 3,0 m/s | 2,7 m/s | 2,7 m/s |
+| Velocidade andando / correndo | 3,8 / 6,5 m/s | 3,2 / 5,4 m/s | 2,2 / 3,8 m/s | 2,7 / 4,6 m/s |
+| BBs que saem na direção de um corpo a 30 m: parado / andando / correndo | 100 / 30 / 14% | 100 / 25 / 12% | 96 / 40 / 19% | 100 / 17 / 7% |
 | Limite por time | não | não | 1 | não |
 
 ### De onde vêm
@@ -43,9 +44,36 @@ Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência s
 Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (260 a 460 m de lado; "Enorme", até 590 m, só se escolhido), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
 Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas na versão 0.6: Azul 26, Amarelo 30. No mapa médio há de 94 a 115 m entre pontos vizinhos e uns 155 m do spawn ao centro.
 
+### Construções (`build.gd`)
+| Tipo | O que tem | Onde |
+|---|---|---|
+| Casarão | dois andares, duas portas para fora, duas escadas, dez janelas | ponto |
+| Serraria | galpão aberto, meias paredes de metal, pilhas de tábuas | ponto |
+| Ruína | paredes quebradas, dois trechos de laje com escada | ponto |
+| Torres | duas torres de vigia de 3,6 m, uma de cada lado do círculo | ponto; mais um ou dois pares soltos |
+| Trincheira | vala de 1,3 m com rampas nas pontas e abrigo coberto no meio | ponto; versão curta em um ou dois pares soltos |
+| Casebre | um cômodo, duas portas, quatro janelas | um ou dois pares soltos |
+
+- BBs e pessoas colidem com paredes, lajes, telhados e parapeitos; passam por portas e janelas. O cano não atravessa parede fina.
+- Passos soam conforme o piso em que se está (assoalho, concreto, estrado). Parede, laje e telhado abafam; pela janela o som passa livre.
+- Bots usam janelas, parapeitos e trincheiras como abrigo; Sniper, DMR e, menos, Support preferem os andares altos. Para sair, descem pela escada. Granada de bot só sai se cair no mesmo nível do alvo.
+- Conferência em 32 partidas simuladas de 8 x 8: Azul 15, Amarelo 17; nenhum bot preso; 7% do tempo em janela, parapeito ou trincheira.
+- Peso: cerca de 2% mais triângulos que o mapa anterior, com o mesmo número de desenhos.
+
+## Cenário "Cidade do Oriente Médio" (`city.gd`, `casa.gd`)
+- Escolhido em Partida ou na sala, na opção Cenário. Cada partida sorteia um bairro novo, igual a si mesmo girado 180 graus.
+- Ruas nos dois sentidos formam quadras de 20 a 26 m de frente, com cruzamentos livres de objetos; num mapa médio são 10 ruas num sentido e 6 no outro. Ruas de 4 m, com vielas de 3 m (cerca de uma em quatro), e becos de 3 a 4 m. Nas ruas estacionam carros; nas vielas, só banca, caixotes, tambores e meio muro. Sobra sempre passagem de pelo menos 1,3 m, e a boca dos becos fica livre. Muros atravessados, vans e caminhões, em lados alternados, cortam a rua: num mapa médio medido, a linha de visão ao longo dela tem mediana de 9 a 11 m, 90% até 21 m e máximo de 34 m.
+- Casas de um ou dois andares, nunca mais. Casa térrea e loja têm terraço com escada; sobrado tem janelas nos dois andares; pátio murado; prédio em ruína. Têm porta na frente e nos fundos. Cerca de 1 em 5 é trancada.
+- Abrigos: sedãs, picapes, carros queimados, vans, caminhões, barreiras de concreto, sacos de areia, tambores, caixotes, pneus, entulho e bancas. Passa BB por baixo dos carros.
+- Pontos: Mercado, Praça e Oficina, sorteados. Área do spawn de 26 m, com a linha pintada no chão.
+- Tamanhos (meia largura): pequeno cerca de 80 m, médio 95, grande 110, enorme 125.
+- Peso: até cerca de 370 mil triângulos por vista, contra 440 a 780 mil na mata.
+- Conferência em 24 partidas simuladas de 8 x 8, já com esquadrões: Azul 14, Amarelo 10. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 21% dos do vencedor; na mata, 66% em 8 partidas).
+- Cenário novo: seguir o contrato de `City` (plan() e raise()) e entrar em `World.PLACES`.
+
 ## Modos
 - **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.
-- Volta: de 10 a 25 s, proporcional à distância entre o local do hit e a própria base.
+- Volta: 5 s depois da eliminação por falta de socorro (os 30 s no chão já foram a espera). Para quem é eliminado por ficar no spawn adversário, de 10 a 25 s, proporcional à distância da própria base.
 - Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
 - Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
@@ -60,18 +88,31 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 Ricochete não conta como hit. Fogo amigo é opcional.
 
+- **Tiro em movimento**: cada BB ganha um desvio extra proporcional à velocidade (4,5 mrad por m/s em cada eixo; 1,3x no DMR e no Support, 1,8x no Sniper; `Roster.move_spread`). Mirar reduz a velocidade à metade e, com ela, o desvio. Depois de parar, a arma leva até 0,8 s para firmar. A cruz da mira abre junto. Vale para pessoas e bots. Valores arbitrados.
+- **Granada** (`nade.gd`, tecla G): só o Assault leva, duas por vida. Vai no máximo a 15 m de quem arremessa, contando quique e rolagem; de uma torre, perde o embalo nesse limite e cai. Quica no cenário e, 2,5 s depois do arremesso, solta 50 BBs de 0,25 g a 1,0 J em direções sorteadas. No chão, as que iriam para baixo saem para cima. Só acerta BB direta, e parede protege. Vale para quem arremessou; companheiros, só com fogo amigo. Alvo em pé, em 300 explosões por distância: 69% a 2 m, 43% a 3 m, 17% a 5 m, 7% a 8 m. Os bots arremessam contra quem está abrigado a 7 a 15 m e fogem das que caem perto.
+- **Torniquete** (`match.gd`, `_care`): quem leva um hit, de BB ou de granada, fica agachado, com a mão levantada, pedindo "médico!" ou "ajuda!" a cada 3 a 5 s, com 30 s de contagem. Não anda, não atira, não conta no ponto e não leva outros tiros; só olha em volta.
+  - Cada jogador tem 3 torniquetes por vida, só para companheiros. Segurar T por 5 s, a até 2,2 m e com a mira no abatido, o devolve ao jogo no mesmo lugar, com a munição que tinha. Soltar, ou ser atingido, cancela sem gastar. Durante a aplicação a contagem para e quem socorre não anda nem atira.
+  - Segurar X puxa o abatido, a 45% da velocidade de quem puxa, sem correr nem atirar. Ele segue o caminho de quem o puxa, inclusive por portas e escadas. A contagem continua.
+  - A contagem aparece para o abatido e, a até 20 m, para os companheiros. De mais longe, só uma cruz, também no minimapa. O adversário não vê nada disso, mas ouve os gritos.
+  - Eliminação: quem não é socorrido em 30 s sai da rodada; o time perde quando não sobra ninguém de pé.
+  - Bots: um por abatido, o mais próximo do mesmo esquadrão que chega a tempo (até 50 m), e os outros fecham em volta. Outro esquadrão só ajuda se o dele não pode, a até 25 m (40 m se o dele caiu inteiro). Defendem-se antes, puxam para um abrigo a até 8 m se o adversário vê o abatido, e sobem escadas para socorrer.
+  - Em 32 partidas simuladas de 8 x 8 no Domínio: 42% dos abatidos foram socorridos, 80% deles por gente do próprio esquadrão. Quem não é socorrido quase sempre caiu junto com o esquadrão inteiro.
+- **Killcam**: começa na eliminação, não no hit. A visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para um companheiro quando ela cai.
+
 ## IA
-**Time (`squad.gd`)**, 1 vez por segundo: junta o que todos viram e ouviram, divide os bots em grupos por ponto disputado; cada grupo tem um foco e papéis.
-- Suprimir: support sempre, mais quem já vê o foco.
-- Flanquear: assaults, por arco de 21 a 34 m, pelo lado com menos adversários. Esperam agachados até a base de fogo atirar, por no máximo 5 s.
-- Segurar: sniper e DMR, em leque, cobrindo também os lados por onde o inimigo pode contornar.
-- Domínio: parte do grupo vai para o ponto mesmo sob contato.
-- Sem contato: avança por lances, metade anda e metade cobre.
+**Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e as pessoas da sala ficam juntas no Alfa. A divisão sai da lista de jogadores, então é igual em todas as máquinas.
+- Quem conduz: a pessoa do esquadrão, se está de pé; senão, um bot. O esquadrão de uma pessoa vai aonde ela vai; o de bots escolhe um ponto, de preferência sem outro esquadrão do time.
+- Em marcha: dois aos lados, a uns 4 m, e um na retaguarda; em rua estreita, em fila por onde passou quem conduz. Cada um olha para um lado. Bot que conduz anda ou espera quando alguém fica para trás.
+- Parado: fecham um círculo de 4 a 5 m, cada um com um setor, e usam o abrigo mais próximo.
+- Em contato: o esquadrão se desloca em bloco e cada um luta a até 13 m do centro. Support e quem já vê o foco suprimem; quem segura cobre o foco, os lados e as costas. O flanco é curto, em dupla, só com o esquadrão completo e sem pessoa conduzindo.
+- Quem volta do spawn corre até o esquadrão; se a maioria está longe, os outros esperam.
+- Na tela: painel com nome, classe, direção e situação dos seus, que aparecem em verde no terreno e no minimapa. O Tab mostra o esquadrão de cada um.
+- Em 32 partidas simuladas de 8 x 8: 97% do tempo a até 20 m do centro do esquadrão (sem os esquadrões, 66% na mata e 78% na cidade) e cerca de 250 graus do horizonte vigiados pelo grupo (antes, 145). Azul 17, Amarelo 15. Teste: `tests/ze.tscn`.
 
 **Indivíduo (`bot.gd`)**, 5 vezes por segundo:
 - Enxerga por cone de visão, distância, postura, movimento e folhagem no caminho. Ouve tiros com posição aproximada. Não sabe onde você está sem ver, ouvir ou ser avisado (exceção: na Eliminação, depois de 35 s sem contato, o rádio dá uma pista com erro de até uns 16 m).
 - Usa troncos, toras e barricadas; espia inclinando o corpo, recolhe, muda de abrigo.
-- BB que passa perto gera supressão: recolhe mais, espia menos e erra mais. Você também sofre: a mira treme e a borda da tela escurece.
+- BB que passa perto gera supressão: recolhe mais, espia menos e erra mais. Você também sofre: cada raspão borra a visão e dá um tranco na mira. Conta a distância da BB ao corpo: máximo colada, zero a 1,5 m. Sniper e DMR assustam o dobro por tiro. BB que para no abrigo vale metade. Rajada soma, e a visão limpa em até 4 s. Valores arbitrados em `Roster.supp_gain`, `Roster.flinch` e `BBManager.graze`; teste em `tests/zu.tscn`.
 - Compensa queda e movimento do alvo com a tabela balística da própria arma, mais um erro humano conforme o nível.
 - Não atira com companheiro na linha.
 
@@ -86,6 +127,8 @@ DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo 
 ## Rede (`net.gd`, `web/net.js`)
 - Quem cria a sala roda a partida inteira: bots, placar e a decisão de cada hit. Os outros controlam o próprio movimento e enviam pose (25/s) e tiros; recebem o estado 20 vezes por segundo.
 - A BB leva a hora do disparo. Quem hospeda a adianta para compensar o atraso, até 0,3 s.
+- Granada: vão o ponto e a velocidade do arremesso, e cada máquina refaz o mesmo caminho. Quem hospeda decide onde e quando ela explode e manda uma semente, da qual saem as mesmas 50 BBs em todas as máquinas.
+- Abatidos: cada máquina diz a quem está socorrendo ou puxando; quem hospeda decide a posição, a contagem e o desfecho, e manda a todos.
 - As poses dos outros são mostradas 0,1 s atrás, para o movimento ficar liso.
 - Conexão direta entre navegadores (WebRTC). Quem apresenta um ao outro é o servidor próprio (`servidor/`) ou, no arquivo avulso, o serviço público do PeerJS, que não tem garantia. Com o servidor próprio, se a conexão direta falha, os dados do jogo passam por ele.
 - Sem proteção contra trapaça: é para jogar entre conhecidos.

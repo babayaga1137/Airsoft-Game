@@ -25,7 +25,9 @@ var fired := 0
 var t0 := 0.0
 var holes: Array[Vector2] = []
 var _spect := Vector3.ZERO
-var _killer: Node3D
+var _killer: Node3D             ## quem acertou, seguido pela câmera até a volta
+var _out_t := 0.0                ## s desde o hit
+var _aim_at := Vector3.ZERO
 var follow := false
 var chase := Camera3D.new()
 var chrono := ""
@@ -45,6 +47,7 @@ func _ready() -> void:
 	bbs.air = air
 	bbs.impact.connect(_on_impact)
 	add_child(ui)
+	ui.add_child(Haze.new(self))          # borra só o jogo: o que está no HUD continua legível
 	ui.add_child(hud)
 	hud.bbs = bbs
 	ui.add_child(panel)
@@ -137,7 +140,7 @@ func _build_menu() -> void:
 	v.add_child(menu_title)
 	for d in [["Continuar", func() -> void: _show_menu(false)],
 			["Estande de tiro", func() -> void: start("estande"); _show_menu(false)],
-			["Partida na mata", _open_setup],
+			["Partida", _open_setup],
 			["Jogar com amigos (sala com código)", _open_room],
 			["Laboratório de balística", _open_lab],
 			["Escolher arma, hop e ar do estande", func() -> void: _show_menu(false); _toggle_panel()],
@@ -267,7 +270,7 @@ func _toggle_panel() -> void:
 
 func _update_active() -> void:
 	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible and not hop.visible
-	player.active = free and not over and player.alive
+	player.active = free and not over and (player.alive or player.down)
 	hud.covered = hop.visible
 	if pad == null:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
@@ -298,6 +301,8 @@ func start(m: String, cfg := {}) -> void:
 		game.free()
 		game = null
 	hud.game = null
+	hud.killcam = {}
+	_killer = null
 	hud.board.visible = false
 	hud.feed.clear()
 	hud.set_help(m == "mata")
@@ -352,6 +357,7 @@ func start(m: String, cfg := {}) -> void:
 			pad.game = game
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
+		game.player_down.connect(_player_down)
 		game.ended.connect(_end)
 		game.uav_called.connect(func() -> void: sfx.play("uav", get_viewport().get_camera_3d().global_position))
 		game.wind_changed.connect(func() -> void: hud.say("O vento está mudando", 4))
@@ -470,17 +476,17 @@ func _on_impact(i: Dictionary) -> void:
 		if s.is_player:
 			last_hit = "BB tocou folhagem a %.1f m e desviou" % d
 		return
-	sfx.play({"aco": "aco", "papel": "papel", "corpo": "corpo", "madeira": "madeira"}.get(i.kind, "papel"), i.pos, -14.0 if i.kind == "chao" else 0.0)
+	sfx.play({"aco": "aco", "papel": "papel", "corpo": "corpo", "madeira": "madeira", "metal": "aco"}.get(i.kind, "papel"), i.pos, {"chao": -14.0, "metal": -8.0}.get(i.kind, 0.0))
 	if i.kind == "aco":
 		world.swing(i.node, i.energy)
 	if i.kind == "corpo":
 		if game and s.bounces == 0:           # ricochete não conta como hit
-			game.body_hit(i.node, s.from if is_instance_valid(s.from) else null, d, i.energy, s.med)
+			game.body_hit(i.node, s.from if is_instance_valid(s.from) else null, d, i.energy, s.med, s.weapon)
 	if not s.is_player:
 		return
 	if s.bounces > 0:
 		return
-	var what: String = {"aco": i.node.get_meta("nome", "aço"), "papel": "papel", "corpo": "HIT", "madeira": "madeira", "chao": "solo"}.get(i.kind, i.kind)
+	var what: String = {"aco": i.node.get_meta("nome", "aço"), "papel": "papel", "corpo": "HIT", "madeira": "madeira", "chao": "solo", "parede": "parede", "metal": "metal"}.get(i.kind, i.kind)
 	last_hit = "Impacto: %s   %.1f m   %.2f s   %.0f m/s   %.2f J" % [what, d, i.time, i.speed, i.energy]
 	if i.kind == "papel":
 		world.hole(i.pos)
@@ -502,11 +508,25 @@ func _stats() -> void:
 	group = "Grupo a %d m   %d tiros   dispersão extrema %.1f cm (%.1f MOA)   raio médio %.1f cm   centro %+.1f / %+.1f cm" % [
 		world.paper_dist, holes.size(), es * 100, es / world.paper_dist * 3437.75, mr * 100, c.x * 100, c.y * 100]
 
-func _player_out(by: Node3D, _dist: float, _energy: float) -> void:
-	_killer = by
+## Abatido: continua vendo pelos próprios olhos até ser socorrido ou eliminado.
+func _player_down(_by: Node3D, _dist: float, _weapon: String) -> void:
+	hop.visible = false
+	hud.killcam = {}
+	_update_active()
+
+func _player_out(by: Node3D, dist: float, weapon: String) -> void:
+	_killer = by if is_instance_valid(by) and by != player else null
+	_out_t = 0.0
 	hop.visible = false
 	_spect = player.cam.global_position
-	hud.say("Hit de %s (%s)" % [by.nick, Roster.CLASSES[by.cls].title] if by else "Eliminado: você ficou 3 s no spawn adversário", 5)
+	_aim_at = _spect - player.cam.global_basis.z * 10.0
+	chase.fov = player.cam.fov
+	hud.killcam = {}
+	if _killer:
+		var how := "granada" if weapon == "granada" else str(Roster.info(weapon if weapon in Roster.WEAPONS else by.cls).gun)
+		hud.killcam = {"who": by, "title": Roster.CLASSES[by.cls].title, "how": "%s, a %d m" % [how, roundi(dist)]}
+	else:
+		hud.say("Você caiu na própria granada" if by else "Eliminado: você ficou 3 s no spawn adversário", 5)
 	_update_active()
 
 func _end(w: int, why: String) -> void:
@@ -527,9 +547,32 @@ func _end(w: int, why: String) -> void:
 		hud.board.visible = false
 		_show_menu(true)
 
-## Eliminado: a câmera acompanha um companheiro (ou quem te acertou).
+const TURN := 1.3                ## s olhando para quem acertou, do ponto do hit
+const BACK := 3.4                ## m: câmera atrás de quem é seguido
+
+## Eliminado: primeiro a visão vira para quem acertou; depois a câmera acompanha essa pessoa até a volta.
+## Se ela cair, espera por ela no lugar. Sem ninguém para mostrar, segue um companheiro.
 func _spectate(dt: float) -> void:
-	var u: Node3D = null
+	_out_t += dt
+	var u: Node3D = _killer if is_instance_valid(_killer) and not _killer.gone else null
+	if u and not u.alive and game.mode != "dominio":
+		u = null                         # na Eliminação ninguém volta: passa para um companheiro
+	if u == null:
+		hud.killcam = {}
+	elif not u.visible:
+		return
+	elif _out_t < TURN:
+		var c: Vector3 = u.global_position + Vector3.UP * u.eye * 0.75
+		_aim_at = _aim_at.lerp(c, minf(1.0, dt * 6.0))
+		chase.fov = lerpf(chase.fov, clampf(rad_to_deg(2.0 * atan(3.5 / maxf(_spect.distance_to(c), 1.0))), 14.0, 60.0), minf(1.0, dt * 4.0))
+		chase.global_position = _spect
+		if _aim_at.distance_to(_spect) > 0.2 and absf((_aim_at - _spect).normalized().y) < 0.99:
+			chase.look_at(_aim_at)
+		chase.make_current()
+		return
+	else:
+		_follow_cam(u, dt)
+		return
 	for q in game.squads[game.my_team()].alive():
 		if q != player:
 			u = q
@@ -538,10 +581,21 @@ func _spectate(dt: float) -> void:
 		u = _killer if is_instance_valid(_killer) else null
 	if u == null:
 		return
+	_follow_cam(u, dt)
+
+## Câmera por cima do ombro. Parede, tronco ou laje no caminho a aproximam da pessoa.
+func _follow_cam(u: Node3D, dt: float) -> void:
 	var b := Basis(Vector3.UP, u.yaw)
-	_spect = _spect.lerp(u.global_position + Vector3.UP * 2.4 + b.z * 3.4 + b.x * 0.7, minf(1.0, dt * 2.5))
-	chase.global_position = _spect
-	chase.look_at(u.global_position + Vector3.UP * 1.3 - b.z * 6.0)
+	var head: Vector3 = u.global_position + Vector3.UP * (u.eye + 0.1)
+	var to: Vector3 = head + Vector3.UP * 0.7 + b.z * BACK + b.x * 0.7
+	_spect = _spect.lerp(to, minf(1.0, dt * 5.0)) if _spect.distance_to(to) < 12.0 else to
+	var p := _spect
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(head, p + (p - head).normalized() * 0.25, 1))
+	if not h.is_empty():
+		p = head + (p - head).normalized() * maxf(0.3, head.distance_to(h.position) - 0.25)
+	chase.fov = 60.0
+	chase.global_position = p
+	chase.look_at(head - b.z * 6.0 - Vector3.UP * 0.3)
 	chase.make_current()
 
 func _input(ev: InputEvent) -> void:
@@ -564,7 +618,7 @@ func _input(ev: InputEvent) -> void:
 				player.refit()
 				_new_paper(world.paper_dist)
 		KEY_F:
-			if game and player.active and not ev.is_echo():
+			if game and player.active and player.alive and not ev.is_echo():
 				_tag()
 		KEY_ESCAPE:
 			if panel.visible:
@@ -662,7 +716,7 @@ func _web_mouse(dt: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 func _process(_dt: float) -> void:
-	if game and player.alive and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
+	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
 		_update_active()
 	if OS.has_feature("web") and pad == null:
 		_web_mouse(_dt)
@@ -686,7 +740,7 @@ func _process(_dt: float) -> void:
 		s += "\nCÂMERA LENTA 0,15x"
 	hud.tele.text = s.strip_edges()
 	var shot := bbs.last_player_shot() if follow else null
-	if game and not player.alive:
+	if game and not player.alive and not player.down:
 		_spectate(_dt)
 	elif shot and shot.bounces == 0 and shot.bb.time > 0.02:
 		var p: Vector3 = shot.draw_pos
@@ -696,6 +750,7 @@ func _process(_dt: float) -> void:
 		chase.make_current()
 	elif not player.cam.current:
 		player.cam.make_current()
+		chase.fov = 60.0
 
 func _save() -> void:
 	var c := ConfigFile.new()

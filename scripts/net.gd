@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 11
+const VERSION := 19
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -211,6 +211,13 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				var i := int(d.get("i", -1))
 				if i >= 0 and i < game.units.size() and game.units[i].alive and game.units[i].team != game.peers[peer].team:
 					game.peers[peer].squad.tag(game.units[i])
+		"nade":
+			if game and game.peers.has(peer) and game.peers[peer].alive:
+				var u: Node3D = game.peers[peer]
+				var p := _v3(d.get("p"))
+				var v := _v3(d.get("v"))
+				if p.is_finite() and v.is_finite() and v.length() < 25.0 and p.distance_to(u.global_position) < 5.0:
+					game.throw_nade(u, p, v, game.clock - float(d.get("c", 0.0)), u.id * 1000 + posmod(int(d.get("k", 0)), 1000))
 		"mark":
 			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
 				_mark(game.peers[peer].squad, Vector2(d.x, d.y))
@@ -246,9 +253,20 @@ func _from_host(d: Dictionary) -> void:
 			if game:
 				var who: Node3D = game.units[int(d.a)]
 				var by: Node3D = game.units[int(d.b)]
+				game.apply_hit(who, by, float(d.d), float(d.e), str(d.get("w", "")))
+		"save":
+			if game:
+				var who: Node3D = game.units[int(d.a)]
+				var at := _v3(d.p)
+				if at.is_finite():
+					who.global_position = at
+				game.apply_save(who, game.units[int(d.b)])
+		"bled":
+			if game:
+				var who: Node3D = game.units[int(d.a)]
 				if game.mode == "dominio":
-					game.respawn[who] = float(d.r)
-				game.apply_hit(who, by, float(d.d), float(d.e))
+					game.respawn[who] = Match.BLED_BACK
+				game.apply_bleed(who)
 		"out":
 			if game:
 				var u: Node3D = game.units[int(d.a)]
@@ -263,6 +281,15 @@ func _from_host(d: Dictionary) -> void:
 		"uav":
 			if game:
 				game.uav()
+		"nade":
+			if game:
+				var u: Node3D = game.units[int(d.a)]
+				if u != game.player:             # a própria já está no ar
+					u.nades = maxi(u.nades, 1)
+					game.throw_nade(u, _v3(d.p), _v3(d.v), game.clock - float(d.c), int(d.k))
+		"boom":
+			if game:
+				game.burst(int(d.k), game.units[int(d.a)], _v3(d.p), int(d.s), maxf(0.0, game.clock - float(d.c)))
 		"near":
 			if game:
 				game.too_close.emit(game.player, float(d.m))
@@ -272,6 +299,22 @@ func _from_host(d: Dictionary) -> void:
 			var o: float = float(d.c) + rtt * 0.5 - now
 			_off = o if not _synced else lerpf(_off, o, 0.25)
 			_synced = true
+
+## Três números vindos da rede; INF se não forem.
+static func _v3(a: Variant) -> Vector3:
+	if not a is Array or a.size() != 3 or not a.all(func(x: Variant) -> bool: return x is float or x is int):
+		return Vector3.INF
+	return Vector3(a[0], a[1], a[2])
+
+static func _a3(v: Vector3) -> Array:
+	return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]
+
+func _nade(n: Nade) -> void:
+	var d := {"t": "nade", "a": n.from.id, "k": n.key, "p": _a3(n.p0), "v": _a3(n.v0), "c": snappedf(n.t0, 0.001)}
+	if role == "host":
+		_all(d)
+	elif n.from == game.player:
+		_json("host", d)
 
 func _mark(q: Squad, p: Vector2) -> void:
 	q.ping = p
@@ -309,9 +352,14 @@ func attach(g: Match, bbs: BBManager) -> void:
 	_shots.clear()
 	if not bbs.launched.is_connected(_launched):
 		bbs.launched.connect(_launched)
+	g.nade_thrown.connect(_nade)
 	if role == "host":
-		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float) -> void:
-			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "r": snappedf(g.back_time(who.team, who.p2()), 0.1)}))
+		g.nade_burst.connect(func(n: Nade, p: Vector3, s: int) -> void:
+			_all({"t": "boom", "k": n.key, "a": n.from.id, "p": _a3(p), "s": s, "c": snappedf(g.clock, 0.001)}))
+		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float, wp: String) -> void:
+			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "w": wp}))
+		g.saved.connect(func(who: Node3D, by: Node3D) -> void: _all({"t": "save", "a": who.id, "b": by.id, "p": _a3(who.global_position)}))
+		g.bled.connect(func(who: Node3D) -> void: _all({"t": "bled", "a": who.id}))
 		g.out_called.connect(func(u: Node3D) -> void: _all({"t": "out", "a": u.id, "r": snappedf(g.back_time(u.team, u.p2()), 0.1)}))
 		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y}))
 		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
@@ -329,6 +377,8 @@ func to_lobby() -> void:
 		_lobby()
 
 func _launched(s: BBManager.Shot, origin: String) -> void:
+	if s.weapon == "granada":              # cada máquina gera as suas a partir da semente
+		return
 	if game == null or role == "" or (role == "client" and not s.is_player):
 		return
 	_shots.append([s, origin, game.clock - s.lag, s.bb.vel, s.bb.omega])
@@ -439,12 +489,15 @@ func _send_pose() -> void:
 	b.put_float(game.clock)
 	b.put_16(roundi(u.global_position.x * PX))
 	b.put_16(roundi(u.global_position.z * PX))
+	b.put_16(clampi(roundi(u.global_position.y * PX), -32767, 32767))
 	b.put_16(roundi(wrapf(u.yaw, -PI, PI) * 10000.0))
 	b.put_16(roundi(u.pitch * 10000.0))
 	b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
 	b.put_8(clampi(roundi(u.velocity.z * 15.0), -127, 127))
 	b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if u.slot == 1 else 0))
 	b.put_8(roundi(u.lean * 100.0))
+	b.put_u8(u.act)
+	b.put_u8(u.act_on.id if u.act != 0 else 0)
 	_bytes("host", b)
 	if not _shots.is_empty():               # tiros vão pelo canal que não perde nada
 		var s := StreamPeerBuffer.new()
@@ -461,18 +514,23 @@ func _read_client(peer: String, b: StreamPeerBuffer) -> void:
 	var u: Node3D = game.peers[peer]
 	match b.get_u8():
 		2:
-			if b.get_size() < 17:
+			if b.get_size() < 21:
 				return
 			var t := b.get_float()
 			var p := Vector2(b.get_16(), b.get_16()) / PX
+			var h := b.get_16() / PX
 			var y := b.get_16() / 10000.0
 			var pt := b.get_16() / 10000.0
 			var v := Vector2(b.get_8(), b.get_8()) / 15.0
 			var f := b.get_u8()
 			var ln := clampf(b.get_8() / 100.0, -1.0, 1.0)
 			if u.alive and f & 4 and maxf(absf(p.x), absf(p.y)) < Nav.LIM + 2 and is_finite(t):
-				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v, ln)
+				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
 				u.hold_pistol(f & 8 != 0)
+				var act := b.get_u8()
+				var on := b.get_u8()
+				u.act = act if act <= 2 and on < game.units.size() else 0
+				u.act_on = game.units[on] if u.act != 0 else null
 		3:
 			var n := b.get_u8()
 			for i in n:
@@ -494,9 +552,10 @@ func _snap(team: int) -> PackedByteArray:
 	b.put_u8(game.units.size())
 	for u in game.units:
 		var pist: bool = u.pist if u is Bot else u.slot == 1
-		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0))
+		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0) | (16 if u.down else 0))
 		b.put_16(roundi(u.global_position.x * PX))
 		b.put_16(roundi(u.global_position.z * PX))
+		b.put_16(clampi(roundi(u.global_position.y * PX), -32767, 32767))
 		b.put_16(roundi(wrapf(u.yaw, -PI, PI) * 10000.0))
 		b.put_8(clampi(roundi(u.pitch * 80.0), -127, 127))
 		b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
@@ -504,6 +563,11 @@ func _snap(team: int) -> PackedByteArray:
 		b.put_8(roundi(u.lean * 100.0))
 		b.put_u8(mini(u.kills, 255))
 		b.put_u8(mini(u.deaths, 255))
+		b.put_u8(u.tqs)
+		if u.down:
+			var k: Dictionary = game.downed.get(u, {})
+			b.put_u8(clampi(ceili(k.get("left", 0.0) * 8.0), 0, 255))
+			b.put_u8(roundi(k.get("prog", 0.0) * 250.0))
 	var tg := game.squads[team].tagged()
 	b.put_u8(tg.size())
 	for w in tg:
@@ -541,18 +605,29 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	for u in game.units:
 		var f := b.get_u8()
 		var p := Vector2(b.get_16(), b.get_16()) / PX
+		var h := b.get_16() / PX
 		var y := b.get_16() / 10000.0
 		var pt := b.get_8() / 80.0
 		var v := Vector2(b.get_8(), b.get_8()) / 15.0
 		var ln := b.get_8() / 100.0
 		var k := b.get_u8()
 		var d := b.get_u8()
+		var tq := b.get_u8()
+		var wait := [b.get_u8() / 8.0, b.get_u8() / 250.0] if f & 16 else []
 		if not fresh:
 			continue
+		u.tqs = tq
+		if u.down and f & 16 and game.downed.has(u):
+			game.downed[u].left = wait[0]
+			game.downed[u].prog = wait[1]
+			if u is Bot:
+				u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
+			else:
+				u.drag_to = Vector3(p.x, h, p.y)
 		u.kills = k
 		u.deaths = d
 		if u is Bot and u.alive and f & 4:
-			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln)
+			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
 			u.hold_pistol(f & 8 != 0)
 	var q := game.player.squad
 	var c := {}

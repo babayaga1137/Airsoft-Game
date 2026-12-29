@@ -21,6 +21,8 @@ var _wind_v := Vector2.ZERO
 var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem sala ou sem microfone
 var talking := {}                ## unidade -> nível da voz
 var board := RichTextLabel.new()
+var killcam := {}                ## {who, title, how}: quem acertou, para a câmera de eliminado
+var _open := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -48,7 +50,7 @@ func _ready() -> void:
 	board.bbcode_enabled = true
 	board.fit_content = true
 	board.scroll_active = false
-	board.custom_minimum_size = Vector2(760, 0)
+	board.custom_minimum_size = Vector2(860, 0)
 	board.set_anchors_and_offsets_preset(PRESET_CENTER)
 	board.grow_horizontal = GROW_DIRECTION_BOTH
 	board.grow_vertical = GROW_DIRECTION_BOTH
@@ -75,6 +77,9 @@ Setas torre 0.1 mrad   0 zera torre
 R recarregar   F3 hop-up
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q e E inclinam o corpo
+G granada (só Assault)
+No companheiro abatido, segure:
+T torniquete   X puxar
 F tag no adversário   Botão do meio: indicar local
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
@@ -111,6 +116,9 @@ func _process(dt: float) -> void:
 	if game:
 		# na partida o jogador não sabe quantas BBs restam nem a que distância está
 		s = "%s   %s%s" % [Roster.info(player.wep).gun, player.stance, "   recarregando..." if player.reload_t > 0 else ""]
+		if player.cls == "assault":
+			s += "   Granadas %d%s" % [player.nades, " (G)" if not touch and player.nades > 0 else ""]
+		s += "   Torniquetes %d" % player.tqs
 		if player.click_e != 0.0 or player.click_w != 0.0:
 			s += "   Torre %+.1f / %+.1f mrad" % [player.click_e, player.click_w]
 	else:
@@ -144,13 +152,13 @@ func _match_text() -> void:
 	if game.player and not game.player.alive and game.respawn.has(game.player):
 		top.text += "\nVocê volta em %d s" % ceili(game.respawn[game.player])
 	if board.visible:
-		var s := "[table=5]"
-		for h in ["Jogador", "Classe", "Hits dados", "Hits levados", "Situação"]:
+		var s := "[table=6]"
+		for h in ["Jogador", "Esquadrão", "Classe", "Hits dados", "Hits levados", "Situação"]:
 			s += "[cell padding=6,3,26,3][color=#9aa7b2]%s[/color][/cell]" % h
 		for q in game.squads:
 			for u in q.units:
 				var c := "#" + Match.COLORS[q.id].to_html(false)
-				for x in ["[color=%s]%s[/color]" % [c, u.nick], Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else "eliminado")]:
+				for x in ["[color=%s]%s[/color]" % [c, u.nick], q.cell_of(u).name if q.cell_of(u) else "", Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else "eliminado"))]:
 					s += "[cell padding=6,2,26,2]%s[/cell]" % x
 		board.text = s + "[/table]"
 
@@ -163,8 +171,11 @@ func _draw() -> void:
 		return
 	var c := size * 0.5
 	if not player.scoped:
+		# a cruz abre com a dispersão de atirar em movimento
+		var open := tan(1.5 * Roster.move_spread(player.wep, player.unrest)) * size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5)
+		_open = lerpf(_open, open, 0.35)
 		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			draw_line(c + d * 6, c + d * 14, Color(1, 1, 1, 0.6), 1.5)
+			draw_line(c + d * (6 + _open), c + d * (14 + _open), Color(1, 1, 1, 0.6), 1.5)
 		return
 	if player.optic == "holo":
 		# retículo colimado: fica no eixo da mira. Anel de 65 MOA e ponto central, em tamanho real
@@ -210,12 +221,6 @@ func _draw() -> void:
 func _match_draw() -> void:
 	var font := get_theme_default_font()
 	var cam := get_viewport().get_camera_3d()
-	# borda escurece sob supressão
-	if player.alive and player.supp > 0.03:
-		var k := player.supp
-		for i in 7:
-			var w := 26.0 * (7 - i) * (0.5 + k)
-			draw_rect(Rect2(Vector2.ZERO, size).grow(-w * 0.5), Color(0.05, 0.03, 0.02, 0.10 * k), false, w)
 	# distância mínima: avisa quando a mira está num adversário perto demais
 	if player.active and player.alive and player.load_.med > 0.0:
 		var a := player.cam.global_position
@@ -224,6 +229,12 @@ func _match_draw() -> void:
 			var t := "Perto demais. Use a pistola (botão ARMA)" if touch else "Perto demais. Pistola na tecla 2"
 			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))
 			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
+	if player.alive:
+		_nade_marks(font, cam)
+	elif player.down:
+		_down(font)
+	elif not killcam.is_empty() and is_instance_valid(killcam.who):
+		_killcam(font, cam)
 	# bandeiras: estado no alto e direção no terreno
 	_wind(font)
 	if player.alive and game.zone.has(player):
@@ -243,6 +254,10 @@ func _match_draw() -> void:
 				var s := cam.unproject_position(p)
 				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s) and s.y > 150.0:
 					_flag_box(font, s, f, 11.0)
+	if cam:
+		_wounded(font, cam)
+	if player.alive:
+		_care(font)
 	# companheiros
 	if cam and not player.scope_on():
 		for u in game.squads[game.my_team()].units:
@@ -254,7 +269,7 @@ func _match_draw() -> void:
 			var s := cam.unproject_position(p)
 			if not Rect2(Vector2.ZERO, size).has_point(s):
 				continue
-			var col := Match.COLORS[game.my_team()]
+			var col := MATE if u in _mates() else Match.COLORS[game.my_team()]
 			draw_colored_polygon(PackedVector2Array([s, s + Vector2(-5, -8), s + Vector2(5, -8)]), col)
 			if talking.get(u, 0.0) > 0.03:
 				draw_arc(s + Vector2(0, -4), 11.0, 0, TAU, 20, Color("7ee081"), 2.0, true)
@@ -273,12 +288,167 @@ func _match_draw() -> void:
 		draw_string(font, Vector2(size.x - w - 20, y - 20), f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, c)
 		y -= 21.0
 	_minimap(font)
+	_squad(font)
 	if mic >= 0.0:
 		var c := Vector2(size.x - 24, 212) if touch else Vector2(size.x - 234, size.y - 30)
 		draw_circle(c, 6.0 + minf(mic, 0.5) * 16.0, Color(0.9, 0.2, 0.15, 0.35))
 		draw_circle(c, 6.0, Color("e8402f"))
 		draw_string_outline(font, c + Vector2(-140, 5), "Microfone aberto", HORIZONTAL_ALIGNMENT_RIGHT, 126, 14, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, c + Vector2(-140, 5), "Microfone aberto", HORIZONTAL_ALIGNMENT_RIGHT, 126, 14, Color.WHITE)
+
+func _text(font: Font, at: Vector2, s: String, fs: int, col: Color, w: float) -> void:
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 6, Color(0, 0, 0, 0.85))
+	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, col)
+
+const RED := Color("ff4a32")
+const MATE := Color("6fdc8c")            ## o seu esquadrão
+
+func _mates() -> Array:
+	var q := game.squads[game.my_team()].cell_of(player)
+	return q.men if q else []
+
+## O seu esquadrão: quem é, classe, situação e a que lado está.
+func _squad(font: Font) -> void:
+	var q := game.squads[game.my_team()].cell_of(player)
+	if q == null or q.men.size() < 2:
+		return
+	var o := Vector2(18, 262 if touch else size.y - 74.0 - 22.0 * q.men.size())
+	if not touch and perf.visible:
+		o.y = maxf(o.y, 180.0)
+	draw_rect(Rect2(o - Vector2(6, 18), Vector2(206, 24 + 22.0 * (q.men.size() - 1))), Color(0.05, 0.06, 0.07, 0.5))
+	_left(font, o, "Esquadrão %s" % q.name, 14, MATE)
+	for u in q.men:
+		if u == player:
+			continue
+		o.y += 22.0
+		var col := Color.WHITE
+		var t := ""
+		if u.gone:
+			col = Color("7d868d")
+			t = "saiu"
+		elif u.down:
+			col = RED
+			t = "abatido %d" % ceili(game.downed[u].left) if game.downed.has(u) and sees_bleed(u) else "abatido"
+		elif not u.alive:
+			col = Color("9aa7b2")
+			t = "fora"
+		_left(font, o, "%s  %s" % [Roster.CLASSES[u.cls].letter, u.nick], 14, col)
+		if t != "":
+			_left(font, o + Vector2(112, 0), t, 13, col)
+		elif player.alive:
+			var v: Vector2 = (u.p2() - player.p2()).rotated(player.yaw)
+			if v.length() > 0.3:
+				v = v.normalized()
+				var c := o + Vector2(172, -5)
+				draw_colored_polygon(PackedVector2Array([c + v * 7.0, c - v * 5.0 + v.orthogonal() * 4.5, c - v * 5.0 - v.orthogonal() * 4.5]), MATE)
+
+func _left(font: Font, at: Vector2, s: String, fs: int, col: Color) -> void:
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
+	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+const GREEN := Color("7ee081")
+
+## Cruz de socorro.
+func _cross(c: Vector2, r: float, col: Color) -> void:
+	draw_circle(c, r, Color(0, 0, 0, 0.62))
+	draw_rect(Rect2(c - Vector2(r * 0.62, r * 0.2), Vector2(r * 1.24, r * 0.4)), col)
+	draw_rect(Rect2(c - Vector2(r * 0.2, r * 0.62), Vector2(r * 0.4, r * 1.24)), col)
+
+## Visão do abatido: contagem até a eliminação e quem o acertou.
+func _down(font: Font) -> void:
+	var k: Dictionary = game.downed.get(player, {})
+	if k.is_empty():
+		return
+	for i in 6:
+		draw_rect(Rect2(Vector2.ZERO, size).grow(-11.0 * i), Color(0.55, 0.03, 0.02, 0.30 - 0.05 * i), false, 22.0)
+	var c := Vector2(size.x * 0.5, size.y * 0.66)
+	var helped: bool = k.prog > 0.0
+	draw_circle(c, 46.0, Color(0.05, 0.05, 0.06, 0.78))
+	draw_arc(c, 46.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / Match.BLEED), 60, GREEN if helped else RED, 7.0, true)
+	_text(font, c + Vector2(-60, 14), str(ceili(k.left)), 40, Color.WHITE, 120.0)
+	_text(font, Vector2(0, c.y - 62), "Colocando o torniquete" if helped else "Você foi atingido. Espere um companheiro", 22, GREEN if helped else Color.WHITE, size.x)
+	if is_instance_valid(k.by) and k.by != player:
+		_text(font, Vector2(0, c.y + 76), "%s, %s a %d m" % [k.by.nick, "granada" if k.weapon == "granada" else Roster.info(k.weapon if k.weapon in Roster.WEAPONS else k.by.cls).gun, roundi(k.dist)], 15, Color("d8dde1"), size.x)
+
+## Abatidos do time: cruz sobre cada um; a contagem só aparece a até 20 m.
+func _wounded(font: Font, cam: Camera3D) -> void:
+	for u in game.squads[game.my_team()].units:
+		if u == player or not u.down or not game.downed.has(u):
+			continue
+		var p: Vector3 = u.global_position + Vector3.UP * 1.95
+		if cam.is_position_behind(p):
+			continue
+		var s := cam.unproject_position(p)
+		if s.y < 190.0 and s.y > -size.y:    # de perto, a cruz ficaria sobre o placar
+			s.y = 190.0
+		if not Rect2(Vector2.ZERO, size).has_point(s):
+			continue
+		if not sees_bleed(u):
+			_cross(s, 9.0, RED)
+			continue
+		var k: Dictionary = game.downed[u]
+		var helped: bool = k.prog > 0.0
+		draw_circle(s, 21.0, Color(0.05, 0.05, 0.06, 0.78))
+		draw_arc(s, 21.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / Match.BLEED), 40, GREEN if helped else RED, 4.0, true)
+		_text(font, s + Vector2(-30, 7), str(ceili(k.left)), 20, Color.WHITE, 60.0)
+		_text(font, s + Vector2(-80, -27), u.nick, 13, Color.WHITE, 160.0)
+
+func sees_bleed(u: Node3D) -> bool:
+	return u.global_position.distance_to(player.global_position) <= Match.SEE_BLEED
+
+## Ao alcance de um abatido: o que dá para fazer.
+func _care(font: Font) -> void:
+	var u: Node3D = player.act_on if player.act != 0 else player.care_target()
+	if u == null or not game.downed.has(u):
+		return
+	var y := size.y * 0.5 + 74.0
+	if player.act == 1:
+		var r := Rect2(size.x * 0.5 - 110, y, 220, 12)
+		draw_rect(r, Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(r.position, Vector2(220.0 * game.downed[u].prog, 12)), GREEN)
+		_text(font, Vector2(0, y - 10), "Torniquete em %s" % u.nick, 18, Color.WHITE, size.x)
+	elif player.act == 2:
+		_text(font, Vector2(0, y), "Puxando %s" % u.nick, 18, Color.WHITE, size.x)
+	else:
+		var a := "Sem torniquetes" if player.tqs <= 0 else ("Segure TORNIQ." if touch else "Segure T: torniquete (%d)" % player.tqs)
+		_text(font, Vector2(0, y), "%s     %s" % [a, "Segure PUXAR" if touch else "Segure X: puxar"], 18, Color.WHITE, size.x)
+
+## Quem acertou: faixa com nome, classe e réplica, e um marcador sobre a pessoa.
+func _killcam(font: Font, cam: Camera3D) -> void:
+	var u: Node3D = killcam.who
+	var col: Color = Match.COLORS[u.team]
+	var r := Rect2(size.x * 0.5 - 240, size.y - 130.0, 480, 84)
+	draw_rect(r, Color(0.06, 0.07, 0.08, 0.80))
+	draw_rect(Rect2(r.position, Vector2(6, r.size.y)), col)
+	_text(font, r.position + Vector2(0, 22), "ELIMINADO POR", 13, Color("b9c3cb"), r.size.x)
+	_text(font, r.position + Vector2(0, 50), u.nick, 25, col.lightened(0.35), r.size.x)
+	_text(font, r.position + Vector2(0, 73), "%s   %s%s" % [killcam.title, killcam.how, "" if u.alive else "   (já eliminado)"], 14, Color.WHITE, r.size.x)
+	if cam == null or not u.visible:
+		return
+	var p: Vector3 = u.global_position + Vector3.UP * (u.eye + 0.4)
+	if cam.is_position_behind(p):
+		return
+	var s := cam.unproject_position(p)
+	draw_colored_polygon(PackedVector2Array([s, s + Vector2(-9, -14), s + Vector2(9, -14)]), Color(1.0, 0.25, 0.18))
+	_text(font, s + Vector2(-90, -20), u.nick, 15, Color.WHITE, 180.0)
+
+## Granada a menos de 8 m: aviso no lugar dela, ou na borda se estiver fora da vista.
+func _nade_marks(font: Font, cam: Camera3D) -> void:
+	if cam == null:
+		return
+	for n: Nade in game.nades.values():
+		var d := n.at().distance_to(player.global_position)
+		if d > 8.0 or n.from == player and n.time < 0.5:
+			continue
+		var v := cam.global_basis.inverse() * (n.at() - cam.global_position)
+		var s := cam.unproject_position(n.at()) if v.z < -0.1 else Vector2(-999, -999)
+		if not Rect2(Vector2.ZERO, size).grow(-60.0).has_point(s):
+			var o := Vector2(v.x, -v.y if v.z < 0.0 else absf(v.z) + absf(v.y)).normalized()
+			s = size * 0.5 + o * minf(size.x, size.y) * 0.34
+		draw_circle(s, 17.0, Color(0.75, 0.10, 0.05, 0.75))
+		draw_arc(s, 17.0, 0, TAU, 28, Color.WHITE, 2.0, true)
+		_text(font, s + Vector2(-17, 7), "!", 20, Color.WHITE, 34.0)
+		_text(font, s + Vector2(-60, 36), "Granada %d m" % roundi(d), 14, Color("ffb08a"), 120.0)
 
 ## Vento em relação a quem joga: a seta aponta para onde ele sopra (cima = em frente).
 func _wind(font: Font) -> void:
@@ -339,14 +509,31 @@ func _minimap(font: Font) -> void:
 		if o.has("half") and o.c.distance_to(me) < 70.0:
 			var e: Vector2 = o.n.orthogonal() * o.half.x
 			draw_line(to.call(o.c + e), to.call(o.c - e), Color(1, 1, 1, 0.28), 2.0)
+	for o in game.nav.walls:
+		if o.c.distance_to(me) < 70.0:
+			if minf(o.half.x, o.half.y) > 0.6:       # casa fechada
+				var x: Vector2 = o.n.orthogonal() * o.half.x
+				var y: Vector2 = o.n * o.half.y
+				if o.c.distance_to(me) < span * 0.85:
+					draw_colored_polygon(PackedVector2Array([to.call(o.c + x + y), to.call(o.c + x - y), to.call(o.c - x - y), to.call(o.c - x + y)]), Color(1, 1, 1, 0.3))
+				continue
+			var v: Vector2 = o.n.orthogonal() * o.half.x if o.half.x > o.half.y else o.n * o.half.y
+			draw_line(to.call(o.c + v), to.call(o.c - v), Color(1, 1, 1, 0.5), 2.0)
+	for b: Build in game.world.builds:
+		if b.c.distance_to(me) < 70.0:
+			for i in b.path.size() - 1:
+				draw_line(to.call(b.to_world(b.path[i])), to.call(b.to_world(b.path[i + 1])), Color(0.78, 0.6, 0.38, 0.6), 4.0)
 	if game.mode == "dominio":
 		for f in game.flags:
 			_flag_box(font, to.call(f.pos), f, 8.0)
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:
 			var p: Vector2 = to.call(u.p2())
-			draw_circle(p, 6.5, Match.COLORS[game.my_team()])
+			draw_circle(p, 6.5, MATE.darkened(0.35) if u in _mates() else Match.COLORS[game.my_team()])
 			draw_string(font, p + Vector2(-4, 4), Roster.CLASSES[u.cls].letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+	for u in game.squads[game.my_team()].units:
+		if u != player and u.down:
+			_cross(to.call(u.p2()), 7.5, RED)
 	for u in seen:
 		var p: Vector2 = to.call(u.p2())
 		draw_circle(p, 7.0, Color(0, 0, 0, 0.6))
