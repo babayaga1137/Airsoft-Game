@@ -56,7 +56,7 @@ func _ready():
 	m._toggle_hop(); await w(2); print("F3: aberto ", m.hop.visible, " pausado ", get_tree().paused, " ativo ", p.active, " | ", m.hop._fix.text)
 	var e0 = p.load_.energy; m.hop._s.value = 0.9; await w(2); print("hop ", p.load_.hop, " energia igual ", p.load_.energy == e0, " guns intacto ", g.guns.dmr.hop); m.hop._s.value = Solver.auto_hop(p.load_, m.air.calm()); m._toggle_hop()
 	print("info: ", m.hud.info.text.c_escape(), " | tele: [", m.hud.tele.text, "] rastro escondido ", m.bbs.hide_trail)
-	for t in [0, 60, 120, 240, 480]: g.clock = t; g._wind_t = 0.0; g._wind(0.0); print("vento em %d s: %.1f m/s de %d graus" % [t, m.air.wind_speed * m.air.shelter, m.air.wind_from])
+	for t in [0, 60, 120, 299, 305, 310, 480, 610]: g.clock = t; g._wind(); print("vento em %d s: %.1f m/s de %d graus" % [t, m.air.wind_speed * m.air.shelter, m.air.wind_from])
 	g.clock = 5.0
 	for sp in ["assault", "dmr", "support", "sniper"]:
 		p.equip(sp, g.guns); p.place(g.base(0) + g.base(0).normalized() * 5); p.yaw = g.facing(0); p.velocity = Vector3.ZERO; key(KEY_W, true); await w(60); print("andar ", sp, " %.2f m/s" % p.speed); key(KEY_W, false); await w(20)

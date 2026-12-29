@@ -242,6 +242,7 @@ func _toggle_panel() -> void:
 func _update_active() -> void:
 	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible and not hop.visible
 	player.active = free and not over and player.alive
+	hud.covered = hop.visible
 	if pad == null:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
 	else:
@@ -326,6 +327,7 @@ func start(m: String, cfg := {}) -> void:
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
 		game.ended.connect(_end)
+		game.wind_changed.connect(func() -> void: hud.say("O vento está mudando", 4))
 		game.too_close.connect(func(by: Node3D, _med: float) -> void:
 			if by == player:
 				hud.say("Não valeu: perto demais. Use a pistola (2)", 2.5))

@@ -8,7 +8,7 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 
 ## Partida
 Menu > Partida na mata: classe, tamanho dos times, roupa, tamanho do mapa, nível da IA e modo. O design completo está em `DESIGN.md`.
-No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, F3 abre o hop-up e F4 mostra o desempenho.
+No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
 
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
@@ -52,7 +52,7 @@ Cada BB é uma esfera rígida com posição, velocidade e rotação, integrada p
 | Hop-up (Magnus) | Cl e aumento do Cd conforme w·r/v e Reynolds | Sareen, Hourigan e Thompson, 2024, Fig. 5, doi 10.1016/j.ijheatfluidflow.2024.109501 |
 | Perda de rotação | Torque viscoso de camada limite laminar | Estimativa teórica |
 | Ar | Densidade por altitude, temperatura e umidade; viscosidade | ISA, Tetens, Sutherland |
-| Vento | Perfil com a altura e rajadas | Lei de potência 0,2 |
+| Vento | Perfil com a altura e rajadas | Lei de potência 0,2. Na partida: um vento sorteado, trocado a cada 5 min, com rajada de até 10% |
 | Impacto | Restituição, atrito de Coulomb e troca com a rotação | Esfera rígida |
 | Folhagem | Chance de tocar folhas proporcional ao caminho dentro do arbusto | Valores arbitrados |
 | Esteira | Força lateral aleatória | Valor arbitrado |
@@ -81,7 +81,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 
 ## Código
 - `air.gd` atmosfera; `loadout.gd` réplica e munição; `bb.gd` física da BB; `solver.gd` previsão, zero e hop automático
-- `bb_manager.gd` BBs em voo e colisões; `world.gd` cenários; `player.gd`, `bot.gd`, `hud.gd`, `panel.gd`, `main.gd`
+- `bb_manager.gd` BBs em voo e colisões; `world.gd` cenários; `player.gd`, `bot.gd`, `hud.gd`, `hop.gd` e `hop_sim.gd` (F3), `panel.gd`, `main.gd`
 - `lab.gd` interface do laboratório; `lab_view.gd` vista 3D; `chart.gd` gráficos; `params.gd` controles e explicações
 - `scenario.gd` cenário e JSON; `track.gd` telemetria; `monte_carlo.gd` séries; `fit.gd` calibração; `validation.gd` testes
 - Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação

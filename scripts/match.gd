@@ -5,6 +5,7 @@ extends Node3D
 
 signal feed(text: String, team: int)
 signal too_close(by: Node3D, med: float)
+signal wind_changed
 signal ended(winner: int, why: String)
 signal hit_called(who: Node3D, by: Node3D, dist: float, energy: float)
 signal revived(who: Node3D, p: Vector2)
@@ -33,10 +34,9 @@ var respawn := {}
 var zone := {}                   ## unidade -> s dentro do spawn adversário
 var client := false              ## true: quem manda é a máquina que hospeda
 var peers := {}                  ## id de rede -> unidade
-var _wind_dir := 0.0
-var _wind_v := 2.0
-var _wind_n := FastNoiseLite.new()
-var _wind_t := 0.0
+var _winds: Array[Vector2] = []  ## vento de cada período: (de onde vem em graus, m/s)
+var _wind_rng := RandomNumberGenerator.new()
+var _wind_i := 0
 var _heard := {}
 var _hint := 0.0
 var _warned := {}
@@ -47,6 +47,9 @@ const FLAG_R := 9.0
 const GOAL := 300.0
 const RATE := 0.5                ## pontos por segundo, por bandeira
 const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
+const WIND_TIME := 300.0         ## o vento muda a cada 5 min
+const WIND_TURN := 10.0          ## s para passar de um vento ao outro
+const WIND_GUST := 0.10          ## rajada máxima na partida: entre as mudanças o vento fica estável
 const BACK_MIN := 10.0           ## volta: s na própria base
 const BACK_MAX := 25.0           ## volta: s na base adversária ou além
 
@@ -72,14 +75,10 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	mode = cfg.mode
 	client = cfg.get("client", false)
 	left = cfg.minutes * 60.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = world.map_seed
-	_wind_dir = rng.randf() * 360.0
-	_wind_v = rng.randf_range(1.5, 6.0)
-	_wind_n.seed = world.map_seed
-	_wind_n.frequency = 1.0
+	_wind_rng.seed = world.map_seed
 	air.zones_on = false
-	_wind(0.0)
+	air.gust = minf(air.gust, WIND_GUST)
+	_wind()
 	if mode == "dominio":
 		for f in world.flags:
 			flags.append({"id": f.id, "name": f.name, "pos": f.pos, "owner": -1, "prog": 0.0})
@@ -267,16 +266,27 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0) -
 	hit_called.emit(who, by, dist, energy)
 	apply_hit(who, by, dist, energy)
 
-## Vento da partida: direção e força sorteadas, que mudam devagar. Depende só da semente e
-## do relógio, então é igual em todas as máquinas da sala.
-func _wind(dt: float) -> void:
-	_wind_t -= dt
-	if _wind_t > 0.0:
-		return
-	_wind_t = 0.25
-	air.wind_from = fposmod(_wind_dir + 330.0 * _wind_n.get_noise_2d(clock / 170.0, 0.0), 360.0)
-	air.wind_speed = maxf(0.3, _wind_v * (1.0 + 1.3 * _wind_n.get_noise_2d(clock / 90.0, 40.0)))
-	air.refresh()
+## Vento da partida: um sorteado no começo e outro a cada 5 min, sem mudar no intervalo.
+## Depende só da semente e do relógio, então é igual em todas as máquinas da sala.
+func _wind() -> void:
+	var i := maxi(0, int(clock / WIND_TIME))
+	while _winds.size() <= i:
+		var from := _wind_rng.randf() * 360.0
+		if not _winds.is_empty():          # sempre dá para notar a troca
+			from = fposmod(_winds[-1].x + _wind_rng.randf_range(45.0, 315.0), 360.0)
+		_winds.append(Vector2(from, _wind_rng.randf_range(1.5, 6.0)))
+	var w := _winds[i]
+	if i > 0:
+		var f := smoothstep(0.0, WIND_TURN, clock - i * WIND_TIME)
+		var a := _winds[i - 1]
+		w = Vector2(fposmod(rad_to_deg(lerp_angle(deg_to_rad(a.x), deg_to_rad(w.x), f)), 360.0), lerpf(a.y, w.y, f))
+	if not is_equal_approx(air.wind_from, w.x) or not is_equal_approx(air.wind_speed, w.y):
+		air.wind_from = w.x
+		air.wind_speed = w.y
+		air.refresh()
+	if i > _wind_i:
+		wind_changed.emit()
+	_wind_i = i
 
 ## Efeito do hit; roda igual em todas as máquinas.
 func apply_hit(who: Node3D, by: Node3D, dist: float, energy: float) -> void:
@@ -293,7 +303,7 @@ func _physics_process(dt: float) -> void:
 	if over:
 		return
 	left -= dt
-	_wind(dt)
+	_wind()
 	_zones(dt)
 	if client:
 		for u in respawn.keys():
