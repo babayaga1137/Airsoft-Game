@@ -22,7 +22,6 @@ var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem
 var talking := {}                ## unidade -> nível da voz
 var board := RichTextLabel.new()
 var killcam := {}                ## {who, title, how}: quem acertou, para a câmera de eliminado
-var _open := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -177,12 +176,7 @@ func _draw() -> void:
 	if not player.active or not player.alive:
 		return
 	var c := size * 0.5
-	if not player.scoped:
-		# a cruz abre com a dispersão de atirar em movimento
-		var open := tan(1.5 * Roster.move_spread(player.wep, player.unrest)) * size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5)
-		_open = lerpf(_open, open, 0.35)
-		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			draw_line(c + d * (6 + _open), c + d * (14 + _open), Color(1, 1, 1, 0.6), 1.5)
+	if not player.scoped:                # sem cruz na tela: quem quer precisão usa a mira da arma
 		return
 	if player.optic == "holo":
 		# retículo colimado: fica no eixo da mira. Anel de 65 MOA e ponto central, em tamanho real

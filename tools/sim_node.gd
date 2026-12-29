@@ -23,6 +23,10 @@ var near := [0, 0.0, 0, 0, 0.0]        ## amostras, m até o companheiro mais pr
 var turns := {}                        ## maleta: vezes que cada coisa aconteceu
 var own_t := [0.0, 0.0, 0.0]           ## s com cada time e no chão
 var mates := [0, 0, 0.0]               ## do esquadrão: amostras, a até 20 m do centro dele, distância
+var tries := {}                        ## idas de socorro: [quem, abatido, vez] -> caiu no caminho ou aplicando
+var went := {}                         ## quem -> [última vez indo socorrer, chave da ida]
+var late := {}                         ## idas em que o socorrista caiu durante ou até 5 s depois
+var close := 0                         ## caíram a até 8 m de um companheiro abatido
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -39,7 +43,11 @@ func _ready() -> void:
 		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy, i.shot.med, i.shot.weapon))
 	g.feed.connect(func(t, k): ev.append("%5.0fs %s: %s" % [g.clock, Match.TEAMS[k], t]))
 	g.nade_burst.connect(func(_n, _p, _s): booms += 1)
-	g.hit_called.connect(func(_a, _b, _d, _e, _w): falls += 1)
+	g.hit_called.connect(func(x, _b, _d, _e, _w):
+		falls += 1
+		if went.has(x) and g.clock - went[x][0] < 5.0: late[went[x][1]] = true
+		if going(x): tries[[x, x.rescue, x.rescue.deaths]] = true
+		if g.downed.keys().any(func(d): return d.team == x.team and d.p2().distance_to(x.p2()) < 8.0): close += 1)
 	g.saved.connect(func(x, y): saves += 1; own += int(x.cell == y.cell))
 	g.bled.connect(func(_a): bleeds += 1)
 	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
@@ -56,6 +64,10 @@ func _physics_process(_d: float) -> void:
 		ms += m; msmax = maxf(msmax, m)
 	for d in g.downed:
 		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
+	if frames % 6 == 0:
+		for u in g.units:
+			if u.alive and going(u): went[u] = [g.clock, [u, u.rescue, u.rescue.deaths]]
+			if u.alive and going(u) and not tries.has([u, u.rescue, u.rescue.deaths]): tries[[u, u.rescue, u.rescue.deaths]] = false
 	if frames % 30 == 0:
 		_groups()
 		for u in g.units:
@@ -84,6 +96,7 @@ func _physics_process(_d: float) -> void:
 		print("hits por classe ", k)
 		print("granadas %d, hits de granada %d" % [booms, ev.filter(func(x): return "granada" in x).size()])
 		print("abatidos %d, socorridos %d, sem socorro %d, puxados %d" % [falls, saves, bleeds, pulls.size()])
+		print("idas de socorro %d, socorristas atingidos %d, ou até 5 s depois %d, atingidos junto de um abatido %d" % [tries.size(), tries.values().count(true), late.size(), close])
 		print("perto: companheiro mais próximo a %.1f m, com alguém a até 15 m %d%%, setor vigiado pelo grupo %d graus" % [near[1] / maxi(near[0], 1), 100 * near[2] / maxi(near[0], 1), near[4] / maxi(near[3], 1)])
 		print("esquadrão: a até 20 m do centro %d%%, distância média %.1f m, socorros do próprio esquadrão %d de %d" % [100 * mates[1] / maxi(mates[0], 1), mates[2] / maxi(mates[0], 1), own, saves])
 		var h := [0, 0]
@@ -97,6 +110,10 @@ func _physics_process(_d: float) -> void:
 		f.close()
 		set_physics_process(false)
 		get_tree().quit()
+
+## Indo até o abatido, puxando ou aplicando.
+func going(u) -> bool:
+	return u.rescue != null and is_instance_valid(u.rescue) and u.rescue.down and (u.act != 0 or u.dest != Vector2.INF and u._goal.distance_to(u.rescue.p2()) < 2.5)
 
 func _groups() -> void:
 	for q in g.squads:

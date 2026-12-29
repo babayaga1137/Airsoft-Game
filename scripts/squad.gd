@@ -213,34 +213,37 @@ func _track(q: Cell, dt: float) -> void:
 func _human(u: Node3D) -> bool:
 	return u is Player or u.puppet
 
-## Socorro: um bot por abatido, primeiro do próprio esquadrão; de outro, só se o dele não pode e está a até 25 m (40 m se o dele caiu inteiro).
+## Socorro: um bot por abatido, e só se vale o risco (Bot.aid_cost). Primeiro do próprio esquadrão; de outro, só se
+## o dele não pode e está a até 25 m (40 m se o dele caiu inteiro). Sem ninguém em condições, o time segue lutando e
+## a conta é refeita a cada segundo: quando o adversário cai, se cala ou é suprimido, alguém vai.
 func _medics() -> void:
-	var free := alive().filter(func(u: Node) -> bool: return u is Bot and not u.puppet and u.tqs > 0 and (u.rescue == null or not is_instance_valid(u.rescue) or not u.rescue.down))
+	var free := alive().filter(func(u: Node) -> bool: return u is Bot and not u.puppet and not game.holds(u) and u.tqs > 0 and (u.rescue == null or not is_instance_valid(u.rescue) or not u.rescue.down))
 	for d in units:
 		if not is_instance_valid(d) or not d.down or free.is_empty():
 			continue
 		if units.any(func(u: Node3D) -> bool: return is_instance_valid(u) and u.alive and (u is Bot and u.rescue == d or u.act == 1 and u.act_on == d)):
 			continue
-		var best := INF
-		var pick: Bot = null
 		var home := cell_of(d)
-		var own := home != null and free.any(func(b: Bot) -> bool: return b.cell == home and _reach(b, d) < 50.0)
-		var far := 50.0 if own else (40.0 if home == null or home.standing().is_empty() else 25.0)
-		for b: Bot in free:
-			if own and b.cell != home:
-				continue
-			var l := _reach(b, d)
-			if l < far and l + b.supp * 12.0 < best:
-				best = l + b.supp * 12.0
-				pick = b
+		var far := 40.0 if home == null or home.standing().is_empty() else 25.0
+		var pick := _best_medic(d, free.filter(func(b: Bot) -> bool: return b.cell == home), 50.0)
+		if pick == null:
+			pick = _best_medic(d, free.filter(func(b: Bot) -> bool: return b.cell != home), far)
 		if pick:
 			pick.rescue = d
 			free.erase(pick)
 
-## Distância até o abatido, m; INF se não dá para chegar e aplicar o torniquete a tempo.
-func _reach(b: Bot, d: Node3D) -> float:
-	var l := b.p2().distance_to(d.p2())
-	return l if l / 3.2 + Match.TQ_TIME < game.downed[d].left else INF
+## Dos três mais próximos, o que chega com menos risco; null se nenhum deve ir.
+func _best_medic(d: Node3D, from: Array, far: float) -> Bot:
+	from = from.filter(func(b: Bot) -> bool: return b.p2().distance_to(d.p2()) < far)
+	from.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().distance_squared_to(d.p2()) < b.p2().distance_squared_to(d.p2()))
+	var best := INF
+	var pick: Bot = null
+	for b: Bot in from.slice(0, 3):
+		var c := b.aid_cost(d)
+		if c < best:
+			best = c
+			pick = b
+	return pick
 
 func _center(a: Array) -> Vector2:
 	var c := Vector2.ZERO

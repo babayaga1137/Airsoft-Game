@@ -34,6 +34,7 @@ var act := 0                    ## 1 aplicando torniquete, 2 puxando
 var act_on: Node3D
 var fetch := false               ## o time mandou buscar a maleta (Squad._runner)
 var rescue: Node3D              ## abatido que o time mandou socorrer (Squad._medics)
+var _aid_cd := 0.0              ## s até aceitar outro socorro depois de desistir de um
 var _haul := Vector2.INF        ## abrigo para onde puxa o abatido antes de socorrer
 var _haul_for: Node3D
 var stance := "em pé"
@@ -312,6 +313,7 @@ func threat() -> Vector2:
 func _decide(dt: float) -> void:
 	var t := threat()
 	_cov_cd -= dt
+	_aid_cd -= dt
 	if game.zone.has(self):              # entrou no spawn adversário: sai já
 		_leave_cover()
 		_go(squad.legal(p2()), true)
@@ -511,26 +513,26 @@ func _help(t: Vector2) -> bool:
 		rescue = null
 		return false
 	var k: Dictionary = game.downed.get(d, {})
-	if k.is_empty() or (supp > 0.6 or seen and p2().distance_to(t) < (18.0 if d in cell.men else 30.0)) and k.prog <= 0.0 and k.left > 8.0:
-		return false                         # primeiro se defende
+	if k.is_empty():
+		return false
+	if k.prog < 0.7 and _aid_danger(d):      # ficou perigoso no meio do caminho: larga e se protege
+		rescue = null
+		_haul_for = null
+		_aid_cd = randf_range(2.5, 4.0)
+		dest = Vector2.INF
+		if cov_k == null and t != Vector2.INF:
+			_seek(p2(), t, 12.0, true)
+		return false
 	if reload_t > 0.0:
 		return false
 	var to: Vector2 = d.p2()
 	if not game.can_care(self, d, 1.7 if _haul_for != d else Match.CARE_R):
 		_leave_cover()
-		var way := world_way(d)
-		if way.is_empty():
-			_go(to, true)
-		else:                                # está num andar de cima: sobe pela escada do posto mais próximo
-			cov_k = {"id": -1, "c": to}
-			cov = {"hide": to, "way": way}
-			_go(to, true)
-			cov_k = null
-			cov = {}
+		_climb(d)
 		return true
 	if _haul_for != d:
 		_haul_for = d
-		_haul = _shelter(d, t) if k.left > 12.0 and way_flat(d) else Vector2.INF
+		_haul = _shelter(d, t if t != Vector2.INF else _shooter(k)) if k.left > 12.0 and way_flat(d) else Vector2.INF
 	face = to
 	if _haul != Vector2.INF:
 		if p2().distance_to(_haul) > 0.6 and k.left > 5.0:
@@ -548,6 +550,88 @@ func _help(t: Vector2) -> bool:
 	act = 1
 	act_on = d
 	return true
+
+## De onde veio o disparo que derrubou o abatido: ele mesmo avisa. Vale por AID_WARY s, ou INF.
+func _shooter(k: Dictionary) -> Vector2:
+	return k.from if game.clock - k.at < AID_WARY and is_instance_valid(k.by) and k.by.alive and k.by.team != team else Vector2.INF
+
+const AID_WARY := 10.0          ## s de silêncio para um adversário deixar de contar como ameaça ao socorro
+
+## Olhos dos adversários conhecidos perto de `p`: os vistos ou ouvidos há pouco e quem derrubou o abatido.
+func aid_threats(p: Vector2, k: Dictionary) -> Array:
+	var o := []
+	for w in squad.contacts:
+		var c: Dictionary = squad.contacts[w]
+		if is_instance_valid(w) and w.alive and squad.now() - c.t < AID_WARY and c.pos.distance_to(p) < 70.0:
+			o.append(Vector3(c.pos.x, c.y + 1.4, c.pos.y))
+	var s := _shooter(k)
+	if s != Vector2.INF and not (squad.contacts.has(k.by) and squad.now() - squad.contacts[k.by].t < AID_WARY):
+		o.append(Vector3(s.x, k.from_y + 1.4, s.y))
+	return o
+
+## Quantos desses olhos alcançam o ponto `p`, sem parede, tronco ou mato fechado no caminho.
+func aid_seen(p: Vector3, eyes: Array) -> int:
+	var n := 0
+	var space := get_world_3d().direct_space_state
+	for e: Vector3 in eyes:
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(e, p, 1)).is_empty() and bbs.view(e, p) > 0.15:
+			n += 1
+	return n
+
+## Companheiros de pé perto do abatido que veem ou seguram o adversário: o fogo de cobertura.
+func aid_cover(d: Node3D) -> int:
+	var n := 0
+	for u in squad.units:
+		if u != self and is_instance_valid(u) and u.alive and u.p2().distance_to(d.p2()) < 35.0:
+			if u is Bot and not u.puppet:
+				n += int(u.supp < 0.5 and u.rescue == null and u.sees_focus())
+			elif squad.now() - game._heard.get(u, -99.0) < 3.0:      # uma pessoa atirando também cobre
+				n += 1
+	return n
+
+## Custo do socorro em m equivalentes; INF se não vale o risco. Conta o trecho à vista do adversário,
+## o lugar onde o abatido está e quem dá cobertura.
+func aid_cost(d: Node3D) -> float:
+	var k: Dictionary = game.downed.get(d, {})
+	if k.is_empty() or tqs <= 0 or _aid_cd > 0.0 or supp > 0.45 or reload_t > 0.0 or seen and is_instance_valid(target) and p2().distance_to(target.p2()) < 45.0:
+		return INF
+	if p2().distance_to(d.p2()) / 3.2 + Match.TQ_TIME > k.left - 1.0:
+		return INF
+	var eyes := aid_threats(d.p2(), k)
+	var limit: float = [3.0, 9.0, 16.0][mini(aid_cover(d), 2)]
+	var open := 0.0                          # m à vista, contados uma vez por adversário que vê
+	var spot := aid_seen(d.global_position + Vector3.UP * 0.8, eyes)
+	if spot > 0:                             # à vista de quem o derrubou: puxar para um abrigo reduz, não elimina
+		open = spot * 5.0
+		if open <= limit and _shelter(d, Vector2(eyes[0].x, eyes[0].z)) == Vector2.INF:
+			open = spot * 14.0
+	if open > limit:
+		return INF
+	var way := nav.path(p2(), d.p2())
+	var len := 0.0
+	for i in range(1, way.size()):
+		len += way[i - 1].distance_to(way[i])
+	if len / 3.2 + Match.TQ_TIME > k.left - 1.0:
+		return INF
+	if not eyes.is_empty():
+		for i in range(1, way.size()):
+			var l := way[i - 1].distance_to(way[i])
+			var n := ceili(l / 3.0)
+			for j in n:
+				open += l / n * aid_seen(_w3(way[i - 1].lerp(way[i], (j + 0.5) / n), 1.1), eyes)
+				if open > limit:
+					return INF
+	return len + open * 2.0
+
+## Perigo surgido depois da decisão: sob fogo, ou diante de um adversário que olha para cá.
+func _aid_danger(d: Node3D) -> bool:
+	if supp > 0.5:
+		return true
+	if not seen or not is_instance_valid(target):
+		return false
+	var me: Vector2 = p2() - target.p2()
+	var l := me.length()
+	return l < 18.0 or l < 50.0 and absf(angle_difference(target.yaw, atan2(-me.x, -me.y))) < 0.6 and aid_cover(d) == 0
 
 func way_flat(d: Node3D) -> bool:
 	return absf(d.global_position.y - world.height(d.global_position.x, d.global_position.z)) < 0.3
