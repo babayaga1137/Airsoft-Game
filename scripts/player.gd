@@ -23,6 +23,11 @@ var deaths := 0
 var speed := 0.0
 var spare := -1             ## carregadores extras; -1 = sem limite (estande)
 var optic := "scope"
+var wep := "sniper"         ## arma na mão: a classe ou "pistol"
+var slots: Array = []       ## [{l, ammo, spare}] primária e secundária
+var slot := 0
+var gone := false
+var id := 0
 var model: Node3D
 var _prev := Vector3.ZERO
 var _mag_y := 0.0
@@ -49,6 +54,7 @@ var yaw := 0.0
 var pitch := 0.0
 var eye := 1.6
 var move_speed := 0.0
+var _inside := 0.0          ## > 0: cursor na janela (ou saiu há menos de 1 s)
 var free_look := false      ## navegador sem captura do mouse: mira pela posição do cursor
 var _clicked := false        ## clique mais curto que um quadro também dispara
 var _trigger_used := false
@@ -78,14 +84,45 @@ func _ready() -> void:
 func _build_gun() -> void:
 	for c in gun.get_children():
 		c.queue_free()
-	cls = Roster.of(load_.name)
-	model = Kit.gun(cls, false)
+	wep = Roster.of(load_.name)
+	if wep != "pistol" and squad == null:
+		cls = wep
+	model = Kit.gun(wep, false)
 	gun.add_child(model)
-	Kit.arms(model, cls)
-	optic = Roster.CLASSES[cls].optic
-	zoom = Roster.CLASSES[cls].zoom[1] if optic == "dot" else lerpf(Roster.CLASSES[cls].zoom[0], Roster.CLASSES[cls].zoom[1], 0.35)
+	Kit.arms(model, wep)
+	var inf := Roster.info(wep)
+	optic = inf.optic
+	zoom = inf.zoom[1] if optic == "dot" else lerpf(inf.zoom[0], inf.zoom[1], 0.35)
 	scoped = false
 	gun.position = HIP
+
+## Arma da partida: primária da classe e, se houver distância mínima, pistola.
+func equip(c: String, guns: Dictionary) -> void:
+	cls = c
+	slots = [{"l": guns[c], "ammo": guns[c].mag, "spare": Roster.CLASSES[c].spare}]
+	if Roster.has_pistol(c):
+		slots.append({"l": guns.pistol, "ammo": guns.pistol.mag, "spare": Roster.PISTOL.spare})
+	slot = 0
+	load_ = slots[0].l
+	ammo = slots[0].ammo
+	spare = slots[0].spare
+	_build_gun()
+
+func swap(i: int) -> void:
+	if i == slot or i >= slots.size() or not alive:
+		return
+	slots[slot].ammo = ammo
+	slots[slot].spare = spare
+	slot = i
+	load_ = slots[i].l
+	ammo = slots[i].ammo
+	spare = slots[i].spare
+	reload_t = 0.0
+	cooldown = 0.45
+	click_e = 0.0
+	click_w = 0.0
+	_build_gun()
+	gun.position = HIP + Vector3(0, -0.25, 0.05)
 
 func refit() -> void:
 	_build_gun()
@@ -119,10 +156,17 @@ func revive(p: Vector2) -> void:
 	stance = "agachado"
 	set_stance("em pé")
 	place(p)
-	yaw = 0.0
+	yaw = PI if team == 1 else 0.0
 	pitch = 0.0
-	ammo = load_.mag
-	spare = Roster.CLASSES[cls].spare
+	for q in slots:
+		q.ammo = q.l.mag
+		q.spare = Roster.info(Roster.of(q.l.name)).spare
+	slot = 0
+	if not slots.is_empty():
+		load_ = slots[0].l
+		ammo = slots[0].ammo
+		spare = slots[0].spare
+		_build_gun()
 	reload_t = 0.0
 
 func set_stance(s: String) -> void:
@@ -135,6 +179,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if not active:
 		return
 	if ev is InputEventMouseMotion and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+		_inside = 2.0
 		var k := 0.0022 / (zoom if scoped else 1.0)
 		yaw -= ev.relative.x * k
 		pitch = clampf(pitch - ev.relative.y * k, -1.4, 1.4)
@@ -153,21 +198,31 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_0:
 				click_e = 0.0
 				click_w = 0.0
+			KEY_1: if not slots.is_empty(): swap(0)
+			KEY_2: if not slots.is_empty(): swap(1)
 			KEY_C: if not ev.echo: set_stance("agachado")
 			KEY_Z: if not ev.echo: set_stance("deitado")
 			KEY_R: if not ev.echo: _reload()
 
 func _zoom(k: float) -> void:
 	if optic == "scope":
-		var z: Array = Roster.CLASSES[cls].zoom
+		var z: Array = Roster.info(wep).zoom
 		zoom = clampf(zoom * k, z[0], z[1])
 
 func _reload() -> void:
 	if reload_t <= 0.0 and ammo < load_.mag and spare != 0:
-		reload_t = Roster.CLASSES[cls].reload
+		reload_t = Roster.info(wep).reload
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_MOUSE_EXIT:
+		_inside = minf(_inside, 1.0)
 
 ## Sem captura o cursor para na borda da tela; ali a visão continua girando.
 func _edge_turn(dt: float) -> void:
+	if _inside <= 0.0:
+		return
+	if _inside <= 1.0:            # saiu da janela: gira mais um instante e para
+		_inside -= dt
 	var sz := get_viewport().get_visible_rect().size
 	var p := get_viewport().get_mouse_position() / sz * 2.0 - Vector2.ONE
 	var push := func(v: float) -> float: return signf(v) * clampf((absf(v) - 0.8) / 0.2, 0.0, 1.0)
@@ -245,14 +300,14 @@ func _gun_pose(dt: float) -> void:
 	gun.visible = not (scoped and optic == "scope")
 	var to := HIP
 	if scoped:
-		to = Vector3(0, -0.083 if cls == "assault" else -0.118, -0.22)
+		to = Vector3(0, {"assault": -0.083, "pistol": -0.034}.get(wep, -0.118), -0.42 if wep == "pistol" else -0.22)
 	elif move_speed > 4.0:
 		to = HIP + Vector3(0.02, -0.05, 0.03)
 	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * 0.004 * _agit, 0), minf(1.0, dt * 14.0))
 	var tilt := 0.0
 	var mag := model.get_node_or_null("mag") as Node3D
 	if reload_t > 0.0:
-		var f: float = 1.0 - reload_t / Roster.CLASSES[cls].reload
+		var f: float = 1.0 - reload_t / Roster.info(wep).reload
 		tilt = sin(f * PI) * 0.45
 		if mag:
 			mag.position.y = -0.35 * smoothstep(0.1, 0.35, f) * (1.0 - smoothstep(0.55, 0.85, f))
@@ -282,7 +337,7 @@ func shoot() -> void:
 	var s := bbs.fire(load_, muzzle(), barrel(), self, true, global_position.y)
 	gun.position.z += 0.012 if load_.fire_mode == "auto" else 0.03
 	_recoil += 0.0006
-	sfx.play("mola" if load_.fire_mode == "ferrolho" else "aeg", muzzle())
+	sfx.play({"sniper": "mola", "pistol": "pistola"}.get(wep, "aeg"), muzzle())
 	if load_.fire_mode == "ferrolho":
 		get_tree().create_timer(0.35).timeout.connect(func() -> void: sfx.play("ferrolho", cam.global_position, -8))
 	fired.emit(s)

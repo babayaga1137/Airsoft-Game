@@ -3,6 +3,7 @@ extends Node3D
 ## Todas as BBs em voo: integra, colide com o mundo e com a folhagem, desenha.
 
 signal impact(info: Dictionary)
+signal launched(shot: Shot, origin: String)   ## para a rede; origin = quem mandou, "" se local
 
 const SUBSTEPS := 2              ## BB do jogador: 60 Hz x 2 -> dt = 8,3 ms (erro < 0,1 mm)
 const MAX := 700                 ## BBs desenhadas ao mesmo tempo
@@ -28,6 +29,9 @@ class Shot:
 	var bb: BB
 	var from: Node3D
 	var is_player := false
+	var med := 0.0                 ## distância mínima para o hit valer
+	var weapon := "assault"
+	var lag := 0.0                 ## atraso de rede a recuperar, s
 	var slow := false              ## BB de bot: um passo RK4 de 1/30 s, erro < 0,1 mm
 	var phase := 0
 	var near_to: Array = []
@@ -86,10 +90,31 @@ func add_leaf(c: Vector3, radius: float) -> void:
 func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool, ground: float) -> Shot:
 	var b := l.launch(air, muzzle, barrel, _rng)
 	b.ground_ref = ground
+	var s := _add(b, l, muzzle, from, player)
+	launched.emit(s, "")
+	return s
+
+## BB disparada em outra máquina: já vem com o estado na boca do cano.
+func spawn(l: Loadout, w: String, muzzle: Vector3, vel: Vector3, omega: Vector3, from: Node3D, ground: float, age: float, origin: String) -> Shot:
+	var b := BB.new()
+	b.setup(l.mass(), l.diameter_mm * 1e-3, air)
+	b.pos = muzzle
+	b.vel = vel
+	b.omega = omega
+	b.ground_ref = ground
+	var s := _add(b, l, muzzle, from, false)
+	s.weapon = w
+	s.lag = clampf(age, 0.0, 0.3)
+	launched.emit(s, origin)
+	return s
+
+func _add(b: BB, l: Loadout, muzzle: Vector3, from: Node3D, player: bool) -> Shot:
 	var s := Shot.new()
 	s.bb = b
 	s.from = from
 	s.is_player = player
+	s.med = l.med
+	s.weapon = Roster.of(l.name)
 	s.prev = muzzle
 	s.muzzle = muzzle
 	s.v0 = b.vel.length()
@@ -146,6 +171,9 @@ func _physics_process(dt: float) -> void:
 			if (_tick + s.phase) % 2 == 0:
 				continue
 			h_t = dt * 2.0
+			if s.lag > 0.0:              # alcança o instante real em poucos passos
+				h_t *= 2.0
+				s.lag -= dt * 2.0
 		var b := s.bb
 		var p0 := b.pos
 		var v0 := b.vel

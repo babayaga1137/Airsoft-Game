@@ -95,11 +95,12 @@ static func gun(cls: String, shadow := true) -> Node3D:
 		"assault": _m4(n, shadow)
 		"dmr": _sr25(n, shadow)
 		"support": _m249(n, shadow)
+		"pistol": _pistol(n, shadow)
 		_: _m24(n, shadow)
 	return n
 
 static func muzzle_z(cls: String) -> float:
-	return {"assault": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80}[cls]
+	return {"assault": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80, "pistol": -0.17}[cls]
 
 static func _grip(k: Kit, col: Color) -> void:
 	k.prof([[0.015, -0.03], [0.05, -0.03], [0.085, -0.125], [0.045, -0.13], [0.01, -0.05]], 0.026, col)
@@ -241,8 +242,32 @@ static func _m24(n: Node3D, sh: bool) -> void:
 	m.box(Vector3(0.024, 0.05, 0.06), Vector3(0, -0.055, -0.10), BLACK)
 	m.node(n, "mag", sh)
 
+static func _pistol(n: Node3D, sh: bool) -> void:
+	var k := Kit.new()
+	k.prof([[0.045, 0.022], [0.045, -0.002], [-0.135, -0.002], [-0.135, 0.022]], 0.024, Color("3b3f42"))
+	k.prof([[0.05, -0.002], [0.055, -0.012], [0.075, -0.095], [0.03, -0.10], [0.012, -0.03], [-0.04, -0.022], [-0.12, -0.02], [-0.12, -0.002]], 0.022, BLACK)
+	k.prof([[0.012, -0.03], [-0.035, -0.024], [-0.04, -0.045], [0.005, -0.05], [0.005, -0.044], [-0.032, -0.040], [-0.03, -0.03], [0.012, -0.034]], 0.009, BLACK)
+	for i in 5:
+		k.box(Vector3(0.026, 0.016, 0.003), Vector3(0, 0.011, 0.012 + i * 0.006), BLACK)
+	k.box(Vector3(0.004, 0.007, 0.006), Vector3(0, 0.025, -0.125), STEEL)
+	k.box(Vector3(0.018, 0.007, 0.008), Vector3(0, 0.025, 0.036), STEEL)
+	k.cyl(0.006, 0.006, Vector3(0, 0.011, -0.13), Vector3(0, 0.011, -0.155), STEEL, 8)
+	k.cyl(0.0065, 0.0065, Vector3(0, 0.011, -0.155), Vector3(0, 0.011, -0.17), TIP, 8)
+	k.node(n, "", sh)
+	var m := Kit.new()
+	m.prof([[0.034, -0.09], [0.072, -0.085], [0.076, -0.108], [0.032, -0.112]], 0.02, STEEL)
+	m.node(n, "mag", sh)
+
 ## Braços em primeira pessoa segurando a arma.
 static func arms(n: Node3D, cls: String) -> void:
+	if cls == "pistol":
+		var q := Kit.new()
+		q.box(Vector3(0.05, 0.075, 0.05), Vector3(0.004, -0.055, 0.048), Color("3a3a30"))
+		q.box(Vector3(0.05, 0.06, 0.05), Vector3(-0.024, -0.062, 0.03), Color("45453a"))
+		q.cyl(0.034, 0.046, Vector3(0.01, -0.075, 0.07), Vector3(0.10, -0.20, 0.42), Color("5b6040"), 9)
+		q.cyl(0.034, 0.046, Vector3(-0.03, -0.075, 0.06), Vector3(-0.16, -0.20, 0.40), Color("5b6040"), 9)
+		q.node(n, "arms", false)
+		return
 	var fore: float = {"assault": -0.20, "dmr": -0.27, "support": -0.33, "sniper": -0.24}[cls]
 	var k := Kit.new()
 	var glove := Color("3a3a30")
@@ -286,6 +311,12 @@ static func soldier(n: Node3D, cls: String, team: Color, camo: Color) -> Diction
 	var g := gun(cls)
 	g.position = Vector3(0.10, 0.49, -0.24)
 	body.add_child(g)
+	var pst: Node3D = null
+	if Roster.has_pistol(cls):
+		pst = gun("pistol")
+		pst.position = Vector3(0.04, 0.47, -0.46)
+		pst.visible = false
+		body.add_child(pst)
 	var legs := []
 	for s in [-1.0, 1.0]:
 		var hip := Node3D.new()
@@ -312,4 +343,4 @@ static func soldier(n: Node3D, cls: String, team: Color, camo: Color) -> Diction
 	r.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.60, 0), Color("e0201b"))
 	r.node(arm)
 	arm.visible = false
-	return {"body": body, "gun": g, "legs": legs, "rag": arm}
+	return {"body": body, "gun": g, "pistol": pst, "legs": legs, "rag": arm}

@@ -4,7 +4,10 @@ extends Node3D
 ## (team, alive, p2, eye, stance, speed, yaw, velocity, hit, revive, suppress).
 
 signal feed(text: String, team: int)
+signal too_close(by: Node3D, med: float)
 signal ended(winner: int, why: String)
+signal hit_called(who: Node3D, by: Node3D, dist: float, energy: float)
+signal revived(who: Node3D, p: Vector2)
 signal player_out(by: Node3D, dist: float, energy: float)
 
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
@@ -27,8 +30,11 @@ var flag_owner := -1
 var flag_prog := 0.0             ## -1 (amarelo) .. +1 (azul)
 var over := false
 var respawn := {}
+var client := false              ## true: quem manda é a máquina que hospeda
+var peers := {}                  ## id de rede -> unidade
 var _heard := {}
 var _hint := 0.0
+var _warned := {}
 var guns := {}
 var tables := {}
 
@@ -36,10 +42,27 @@ const FLAG_R := 9.0
 const GOAL := 150.0
 const WAVE := 15.0
 
+## Lista de unidades da partida. humans: [{peer, nick, cls, team}]; o resto são bots.
+static func make_plan(cfg: Dictionary, humans: Array) -> Array:
+	var o := []
+	var names := Roster.NAMES.duplicate()
+	names.shuffle()
+	for t in 2:
+		var taken := []
+		for h in humans:
+			if int(h.team) == t:
+				taken.append(h.cls)
+				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer})
+		var bots := mini(int(cfg.allies if t == 0 else cfg.foes), 12 - taken.size())
+		for c in Roster.squad(bots, taken):
+			o.append({"team": t, "cls": c, "nick": names[o.size() % names.size()], "peer": ""})
+	return o
+
 func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> void:
 	world = w; bbs = b; sfx = s; air = a; player = p
 	cfg.merge(c, true)
 	mode = cfg.mode
+	client = cfg.get("client", false)
 	left = cfg.minutes * 60.0
 	nav.build(world.obstacles)
 	for i in 2:
@@ -47,39 +70,68 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 		q.id = i
 		q.game = self
 		squads.append(q)
-	for k in Roster.ORDER:
+	for k in Roster.WEAPONS:
 		guns[k] = Roster.make(k, air)
 		tables[k] = _table(guns[k])
-	var names := Roster.NAMES.duplicate()
-	names.shuffle()
-	var taken := []
-	if player:
-		taken = [cfg.cls]
-		player.team = 0
-		player.squad = squads[0]
-		player.nick = "Você"
-		units.append(player)
-		squads[0].units.append(player)
-		player.place(spawn(0, 0))
-	for t in 2:
-		var list := Roster.squad(cfg.allies if t == 0 else cfg.foes, taken if t == 0 else [])
-		for i in list.size():
-			var u := Bot.new()
-			u.game = self; u.world = world; u.nav = nav; u.bbs = bbs; u.sfx = sfx
-			u.team = t
-			u.cls = list[i]
-			u.squad = squads[t]
-			u.foe = squads[1 - t]
-			u.gun = guns[u.cls]
-			u.table = tables[u.cls]
-			u.skill = cfg.skill
-			u.nick = names[units.size() % names.size()]
-			u.process_mode = Node.PROCESS_MODE_PAUSABLE
-			add_child(u)
-			var sp := spawn(t, i + 1)
-			u.global_position = Vector3(sp.x, world.height(sp.x, sp.y), sp.y)
-			units.append(u)
-			squads[t].units.append(u)
+	var me: String = cfg.get("me", "eu")
+	var plan: Array = cfg.get("plan", [])
+	if plan.is_empty():
+		plan = make_plan(cfg, [{"peer": me, "nick": "Você", "cls": cfg.cls, "team": 0}] if player else [])
+	var n := [0, 0]
+	for i in plan.size():
+		var d: Dictionary = plan[i]
+		var t := int(d.team)
+		var sp := spawn(t, n[t])
+		n[t] += 1
+		var u: Node3D
+		if player and d.peer == me:
+			u = player
+			player.team = t
+			player.squad = squads[t]
+			player.nick = d.nick
+			player.equip(d.cls, guns)
+			player.place(sp)
+			player.yaw = PI if t == 1 else 0.0
+		else:
+			var k := Bot.new()
+			k.game = self; k.world = world; k.nav = nav; k.bbs = bbs; k.sfx = sfx
+			k.team = t
+			k.cls = d.cls
+			k.squad = squads[t]
+			k.foe = squads[1 - t]
+			k.gun = guns[d.cls]
+			k.table = tables[d.cls]
+			k.guns = guns
+			k.tables = tables
+			k.skill = cfg.skill
+			k.nick = d.nick
+			k.puppet = client or d.peer != ""
+			k.process_mode = Node.PROCESS_MODE_PAUSABLE
+			add_child(k)
+			k.global_position = Vector3(sp.x, world.height(sp.x, sp.y), sp.y)
+			u = k
+		u.id = i
+		if d.peer != "":
+			peers[d.peer] = u
+		units.append(u)
+		squads[t].units.append(u)
+
+## Time de quem está jogando nesta máquina.
+func my_team() -> int:
+	return player.team if player else 0
+
+## Alguém caiu: a unidade sai da partida.
+func drop(peer: String) -> void:
+	var u: Variant = peers.get(peer)
+	if u == null or not is_instance_valid(u):
+		return
+	peers.erase(peer)
+	respawn.erase(u)
+	u.gone = true
+	u.alive = false
+	u.visible = false
+	u.collision_layer = 0
+	feed.emit("%s saiu da partida" % u.nick, u.team)
 
 func _table(l: Loadout) -> Array:
 	var o := []
@@ -121,10 +173,12 @@ func enemies_of(t: int) -> Array:
 
 ## Som do disparo: denuncia a posição aproximada para o outro time.
 func shot_fired(u: Node3D, at: Vector3) -> void:
+	if client:
+		return
 	if clock - _heard.get(u, -9.0) < 0.8:
 		return
 	_heard[u] = clock
-	var r: float = {"assault": 60.0, "dmr": 55.0, "support": 75.0, "sniper": 34.0}[u.cls]
+	var r: float = {"assault": 60.0, "dmr": 55.0, "support": 75.0, "sniper": 34.0}[u.cls] * (0.75 if u is Bot and u.pist or u is Player and u.slot == 1 else 1.0)
 	var p := Vector2(at.x, at.z)
 	for v in squads[1 - u.team].units:
 		if is_instance_valid(v) and v.alive:
@@ -133,23 +187,34 @@ func shot_fired(u: Node3D, at: Vector3) -> void:
 				squads[1 - u.team].report(u, p, 2.0 + d * 0.16)
 				return
 
-func body_hit(who: Node3D, by: Node3D, dist: float, energy: float) -> void:
-	if over or not who.alive or not is_instance_valid(by):
+## med: distância mínima da arma. Hit de mais perto que isso não vale, como no campo.
+func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0) -> void:
+	if client or over or not who.alive or not is_instance_valid(by):
 		return
 	if by.team == who.team and (not cfg.ff or by == who):
+		return
+	if dist < med and by.team != who.team:
+		if clock - _warned.get(by, -9.0) > 2.0:
+			_warned[by] = clock
+			too_close.emit(by, med)
 		return
 	# hit de lado ou por trás: medida de que o flanco funcionou
 	var to: Vector2 = by.p2() - who.p2()
 	if by.team != who.team and absf(angle_difference(who.yaw, atan2(-to.x, -to.y))) > 1.0:
 		squads[by.team].stats.laterais += 1
-	who.hit(by)
-	squads[1 - who.team].forget(who)
 	if by.team != who.team:
 		by.kills += 1
+	hit_called.emit(who, by, dist, energy)
+	apply_hit(who, by, dist, energy)
+
+## Efeito do hit; roda igual em todas as máquinas.
+func apply_hit(who: Node3D, by: Node3D, dist: float, energy: float) -> void:
+	who.hit(by)
+	squads[1 - who.team].forget(who)
 	feed.emit("%s  >  %s   %.0f m" % [by.nick, who.nick, dist], by.team)
 	if who == player:
 		player_out.emit(by, dist, energy)
-	if mode == "dominio":
+	if mode == "dominio" and not client:
 		# volta em ondas de 15 s: o time retorna junto, e não um por um
 		var w := WAVE - fmod(clock, WAVE)
 		respawn[who] = w if w > 4.0 else w + WAVE
@@ -159,6 +224,10 @@ func _physics_process(dt: float) -> void:
 	if over:
 		return
 	left -= dt
+	if client:
+		for u in respawn.keys():
+			respawn[u] = maxf(0.1, respawn[u] - dt)      # a ordem de voltar vem de quem hospeda
+		return
 	for q in squads:
 		q.tick(dt)
 	if mode == "dominio":
@@ -167,7 +236,9 @@ func _physics_process(dt: float) -> void:
 			respawn[u] -= dt
 			if respawn[u] <= 0.0:
 				respawn.erase(u)
-				u.revive(safe_spawn(u.team))
+				var p := safe_spawn(u.team)
+				u.revive(p)
+				revived.emit(u, p)
 	else:
 		var n := [squads[0].alive().size(), squads[1].alive().size()]
 		# poucos vivos e ninguém se achando: o rádio dá uma pista vaga para os dois lados
@@ -202,12 +273,15 @@ func _flag(dt: float) -> void:
 	elif flag_owner == 0 and flag_prog < 0.0 or flag_owner == 1 and flag_prog > 0.0:
 		flag_owner = -1
 	if o != flag_owner:
-		feed.emit("%s tomou a bandeira" % TEAMS[flag_owner] if flag_owner >= 0 else "Bandeira neutralizada", maxi(flag_owner, 0))
-		world.set_flag(COLORS[flag_owner] if flag_owner >= 0 else Color.WHITE)
+		_flag_changed()
 	if flag_owner >= 0:
 		points[flag_owner] += dt
 		if points[flag_owner] >= GOAL:
 			_end(flag_owner, "%d pontos" % GOAL)
+
+func _flag_changed() -> void:
+	feed.emit("%s tomou a bandeira" % TEAMS[flag_owner] if flag_owner >= 0 else "Bandeira neutralizada", maxi(flag_owner, 0))
+	world.set_flag(COLORS[flag_owner] if flag_owner >= 0 else Color.WHITE)
 
 func _end(w: int, why: String) -> void:
 	over = true

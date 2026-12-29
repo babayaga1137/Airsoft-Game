@@ -3,7 +3,7 @@ extends RefCounted
 ## Réplica + munição. Tudo o que define o estado da BB na boca do cano.
 
 const KEYS := ["name", "type", "fire_mode", "cycle", "mag", "energy", "hold", "mass_g", "diameter_mm",
-	"spin_mode", "hop", "rpm", "axis_tilt", "hop_gain", "sight_height", "zero_dist", "zero_elev",
+	"spin_mode", "hop", "rpm", "axis_tilt", "hop_gain", "sight_height", "zero_dist", "zero_elev", "med",
 	"disp", "sd_speed", "sd_hop", "sd_axis_deg", "sd_bore", "sd_mass", "tol_d", "oval", "cg", "rough",
 	"wake", "cd_fixed", "cd_value", "k_cd", "k_cl", "k_decay"]
 
@@ -32,6 +32,7 @@ var sight_height := 0.055    ## m entre eixo óptico e cano
 var zero_dist := 50.0        ## m
 var zero_elev := 0.0         ## mrad, elevação do cano em relação à luneta
 # Dispersão (desvios-padrão)
+var med := 0.0               ## distância mínima de tiro, m (regra de campo)
 var disp := 1.0              ## multiplicador geral (0 = réplica perfeita)
 var sd_speed := 0.6          ## m/s
 var sd_hop := 0.015          ## fração

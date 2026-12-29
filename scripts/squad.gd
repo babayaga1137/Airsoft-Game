@@ -59,7 +59,7 @@ func _center(a: Array) -> Vector2:
 
 func _plan() -> void:
 	var all := alive()
-	var bots := all.filter(func(u: Node) -> bool: return u is Bot)
+	var bots := all.filter(func(u: Node) -> bool: return u is Bot and not u.puppet)
 	if bots.is_empty():
 		return
 	var c := _center(all)

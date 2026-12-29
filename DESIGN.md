@@ -1,4 +1,4 @@
-# AirsoftSim: game design 0.3
+# AirsoftSim: game design 0.4
 
 ## Visão
 Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
@@ -9,7 +9,8 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 |---|---|
 | Classes, armas, dois modos, times com 0 a 11 e 1 a 12 bots | pronto |
 | IA de time | pronto |
-| Outras pessoas na partida (PvP pela rede) | não feito; as regras já tratam pessoa e bot pela mesma interface |
+| Sala com código, até 12 pessoas, mais bots (PvPvE) | pronto na versão de navegador |
+| Distância mínima e pistola | pronto |
 
 ## Classes
 | | Assault (M4) | DMR (SR-25) | Support (M249) | Sniper (M24) |
@@ -52,8 +53,19 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 
 Medição em lote: `godot --headless --path . --fixed-fps 60 -s tools/simulate.gd -- dominio 6 Veterano 600 1`
 
+## Distância mínima
+DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo avisa. As duas classes levam pistola GBB: 1,0 J, BB de 0,25 g, 24 tiros, grupo de cerca de 45 cm a 20 m (arbitrado). Teclas 1 e 2. Os bots trocam sozinhos.
+
+## Rede (`net.gd`, `web/net.js`)
+- Quem cria a sala roda a partida inteira: bots, placar e a decisão de cada hit. Os outros controlam o próprio movimento e enviam pose (25/s) e tiros; recebem o estado 20 vezes por segundo.
+- A BB leva a hora do disparo. Quem hospeda a adianta para compensar o atraso, até 0,3 s.
+- As poses dos outros são mostradas 0,1 s atrás, para o movimento ficar liso.
+- Conexão direta entre navegadores (WebRTC). O serviço público gratuito do PeerJS só apresenta um ao outro. Ele não tem garantia de disponibilidade; para algo permanente, dá para rodar um PeerServer próprio e trocar o endereço em `web/net.js`.
+- Sem proteção contra trapaça: é para jogar entre conhecidos.
+- Se quem criou sai, a sala acaba.
+
 ## Em aberto
-1. Como as pessoas vão se conectar (define o PvP).
-2. Distância mínima de tiro para DMR e Sniper, com arma secundária, como em campos reais.
-3. Eliminação em melhor de várias rodadas.
-4. Calibrar os grupos com medições das suas réplicas.
+1. Eliminação em melhor de várias rodadas.
+2. Calibrar os grupos com medições das suas réplicas.
+3. Entrar com a partida em andamento.
+4. Serviço de salas próprio, se o público falhar.

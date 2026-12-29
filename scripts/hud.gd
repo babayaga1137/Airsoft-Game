@@ -67,9 +67,10 @@ Botão dir. mirar   Roda zoom
 Shift (na luneta) prender o ar
 Setas torre 0.1 mrad   0 zera torre
 R recarregar   B telêmetro
-""" + ("""Q marcar inimigo para o time
+""" + ("""1 arma principal   2 pistola
+Q marcar inimigo para o time
 Tab placar
-F1 ajuda   F3 desempenho   Esc menu""" if in_match else """1 a 4 trocar de classe
+F1 ajuda   F3 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
 Tab ajustar réplica, BB e ar
 V câmera lenta   T rastro   G seguir BB
 PgUp/PgDn alvo de papel   X limpar alvo
@@ -135,7 +136,7 @@ func _match_text() -> void:
 		for q in game.squads:
 			for u in q.units:
 				var c := "#" + Match.COLORS[q.id].to_html(false)
-				for x in ["[color=%s]%s[/color]" % [c, u.nick], Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "em jogo" if u.alive else "eliminado"]:
+				for x in ["[color=%s]%s[/color]" % [c, u.nick], Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else "eliminado")]:
 					s += "[cell padding=6,2,26,2]%s[/cell]" % x
 		board.text = s + "[/table]"
 
@@ -190,9 +191,17 @@ func _match_draw() -> void:
 		for i in 7:
 			var w := 26.0 * (7 - i) * (0.5 + k)
 			draw_rect(Rect2(Vector2.ZERO, size).grow(-w * 0.5), Color(0.05, 0.03, 0.02, 0.10 * k), false, w)
+	# distância mínima: avisa quando a mira está num adversário perto demais
+	if player.active and player.alive and player.load_.med > 0.0:
+		var a := player.cam.global_position
+		var h := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, a - player.cam.global_basis.z * player.load_.med, 3, [player.get_rid()]))
+		if not h.is_empty() and h.collider is Bot and h.collider.team != player.team:
+			var t := "Perto demais: mínimo de %d m. Pistola na tecla 2" % player.load_.med
+			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))
+			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
 	# companheiros
 	if cam and not player.scoped:
-		for u in game.squads[0].units:
+		for u in game.squads[game.my_team()].units:
 			if u == player or not u.alive:
 				continue
 			var p: Vector3 = u.global_position + Vector3.UP * (u.eye + 0.45)
@@ -201,7 +210,7 @@ func _match_draw() -> void:
 			var s := cam.unproject_position(p)
 			if not Rect2(Vector2.ZERO, size).has_point(s):
 				continue
-			var col := Match.COLORS[0]
+			var col := Match.COLORS[game.my_team()]
 			draw_colored_polygon(PackedVector2Array([s, s + Vector2(-5, -8), s + Vector2(5, -8)]), col)
 			if cam.global_position.distance_to(p) < 45.0:
 				draw_string_outline(font, s + Vector2(-60, -12), u.nick, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color(0, 0, 0, 0.7))
@@ -237,16 +246,16 @@ func _minimap(font: Font) -> void:
 		var fc := Match.COLORS[game.flag_owner] if game.flag_owner >= 0 else Color.WHITE
 		draw_line(f + Vector2(0, 6), f - Vector2(0, 8), fc, 2.0)
 		draw_rect(Rect2(f - Vector2(0, 8), Vector2(9, 6)), fc)
-	for u in game.squads[0].units:
+	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:
 			var p: Vector2 = to.call(u.p2())
-			draw_circle(p, 6.5, Match.COLORS[0])
+			draw_circle(p, 6.5, Match.COLORS[game.my_team()])
 			draw_string(font, p + Vector2(-4, 4), Roster.CLASSES[u.cls].letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
-	for w in game.squads[0].contacts:
-		var q: Dictionary = game.squads[0].contacts[w]
+	for w in game.squads[game.my_team()].contacts:
+		var q: Dictionary = game.squads[game.my_team()].contacts[w]
 		var age: float = game.clock - q.t
 		if age < 10.0:
 			draw_circle(to.call(q.pos), 4.0 + q.err * 0.8, Color(1.0, 0.3, 0.2, (1.0 - age / 10.0) * (0.95 if q.err < 1.0 else 0.4)))
-	if game.squads[0].ping != Vector2.INF and game.clock - game.squads[0].ping_t < 12.0:
-		draw_arc(to.call(game.squads[0].ping), 8.0, 0, TAU, 20, Color("ff8a2a"), 2.0, true)
+	if game.squads[game.my_team()].ping != Vector2.INF and game.clock - game.squads[game.my_team()].ping_t < 12.0:
+		draw_arc(to.call(game.squads[game.my_team()].ping), 8.0, 0, TAU, 20, Color("ff8a2a"), 2.0, true)
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(-5, 6), c + Vector2(5, 6)]), Color.WHITE)

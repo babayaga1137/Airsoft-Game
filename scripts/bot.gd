@@ -34,6 +34,17 @@ var ammo := 0
 var spare := 0
 var reload_t := 0.0
 
+var pist := false               ## pistola na mão
+var guns := {}
+var tables := {}
+var _ammo2 := 0
+var gone := false               ## saiu da partida
+var id := 0
+# marionete: pessoa em outra máquina, ou qualquer unidade no lado do cliente
+var puppet := false
+var buf: Array = []             ## [t, p, yaw, pitch, stance, vel]
+const DELAY := 0.1
+
 # ordem do time
 var task := ""
 var post := Vector2.ZERO
@@ -103,6 +114,7 @@ func _ready() -> void:
 	_think = randf() * 0.2
 	ammo = gun.mag
 	spare = Roster.CLASSES[cls].spare
+	_ammo2 = guns.pistol.mag
 	yaw = PI if team == 1 else 0.0
 
 func p2() -> Vector2:
@@ -116,6 +128,24 @@ func sees_focus() -> bool:
 
 func _s(i: int) -> float:
 	return SKILL[skill][i]
+
+func _wr() -> Array:
+	return Roster.PISTOL.range if pist else Roster.CLASSES[cls].range
+
+func hold_pistol(on: bool) -> void:
+	if on == pist or _body.pistol == null:
+		return
+	pist = on
+	(_body.gun as Node3D).visible = not on
+	(_body.pistol as Node3D).visible = on
+	gun = guns.pistol if on else guns[cls]
+	table = tables.pistol if on else tables[cls]
+	var a := ammo
+	ammo = _ammo2
+	_ammo2 = a
+	reload_t = 0.0
+	_cool = 0.6
+	_burst = 0
 
 # ---------- ordens ----------
 func order(kind: String, pos: Vector2, look: Vector2) -> void:
@@ -159,6 +189,8 @@ func suppress(k: float, from: Node3D) -> void:
 	supp = minf(1.0, supp + k)
 	if is_instance_valid(from) and from.team != team:
 		squad.report(from, from.p2(), 5.0)
+	if puppet:
+		return
 		if target == null and randf() < 0.3:
 			face = from.p2()
 	if cov_k != null and out and supp > 0.5:
@@ -265,9 +297,17 @@ func _decide(dt: float) -> void:
 		else:
 			cov = s
 	if reload_t <= 0.0 and spare > 0 and (ammo == 0 or (not seen and supp < 0.3 and ammo < gun.mag * 0.3)):
-		reload_t = Roster.CLASSES[cls].reload * randf_range(1.0, 1.25)
+		reload_t = Roster.info("pistol" if pist else cls).reload * randf_range(1.0, 1.25)
 		out = false
 		peek_t = reload_t
+	# distância mínima: de perto, só com a pistola
+	if _body.pistol != null and reload_t <= 0.0:
+		var near := p2().distance_to(t) if t != Vector2.INF else 99.0
+		var med: float = guns[cls].med
+		if near < med + 1.5:
+			hold_pistol(true)
+		elif near > med + 7.0 or t == Vector2.INF:
+			hold_pistol(false)
 	_friend_line(t)
 	if cov_k != null and _in_cover():
 		if seen or supp > 0.3 or task in ["segurar", "cobrir", "suprimir"]:
@@ -546,11 +586,15 @@ func _aim(dt: float) -> void:
 		return
 	if absf(angle_difference(yaw, ty)) > 0.03 or d > 80.0:
 		return
-	var rg: Array = Roster.CLASSES[cls].range
+	if not supf and d < gun.med + 0.5:
+		return
+	var rg: Array = _wr()
 	if not supf and d > rg[1] + 14.0:
 		return
 	var b := Basis(Vector3.UP, yaw + _err.x) * Basis(Vector3.RIGHT, tp + sol.x * 1e-3 + _err.y)
 	var at := mz - b.z * 0.55
+	if supf and d < gun.med:
+		return
 	bbs.fire(gun, at, b, self, false, global_position.y)
 	game.shot_fired(self, at)
 	ammo -= 1
@@ -561,7 +605,10 @@ func _aim(dt: float) -> void:
 		squad.stats.supressao += 1
 	if _snd <= 0.0:
 		_snd = 0.06
-		sfx.play("mola" if cls == "sniper" else "aeg", at, -2.0)
+		sfx.play("pistola" if pist else ("mola" if cls == "sniper" else "aeg"), at, -2.0)
+	if pist:
+		_cool = randf_range(0.2, 0.45)
+		return
 	match cls:
 		"assault":
 			if _burst <= 0:
@@ -592,12 +639,17 @@ func _physics_process(dt: float) -> void:
 		_walk_out(dt)
 		_animate(dt)
 		return
+	if puppet:
+		_follow(dt)
+		_animate(dt)
+		return
 	supp = maxf(0.0, supp - _s(3) * dt)
 	if reload_t > 0.0:
 		reload_t -= dt
 		if reload_t <= 0.0:
 			ammo = gun.mag
-			spare -= 1
+			if not pist:
+				spare -= 1
 	_think -= dt
 	if _think <= 0.0:
 		_think += 0.2
@@ -608,6 +660,37 @@ func _physics_process(dt: float) -> void:
 	_move(dt)
 	_aim(dt)
 	_animate(dt)
+
+## Marionete: interpola entre as poses recebidas, 0,1 s atrás do relógio da partida.
+func push(t: float, p: Vector2, y: float, pt: float, st: String, v: Vector2) -> void:
+	if not buf.is_empty() and t <= buf[-1][0]:
+		return
+	buf.append([t, p, y, pt, st, v])
+	if buf.size() > 30:
+		buf.pop_front()
+
+func _follow(_dt: float) -> void:
+	if buf.is_empty():
+		return
+	var t := game.clock - DELAY
+	while buf.size() > 2 and buf[1][0] <= t:
+		buf.pop_front()
+	var a: Array = buf[0]
+	var b: Array = buf[mini(1, buf.size() - 1)]
+	var p: Vector2 = a[1]
+	var v: Vector2 = a[5]
+	yaw = a[2]
+	pitch = a[3]
+	stance = a[4]
+	if b[0] > a[0]:
+		var f := clampf((t - a[0]) / (b[0] - a[0]), 0.0, 1.3)      # extrapola pouco se faltar pacote
+		p = a[1].lerp(b[1], f) if a[1].distance_to(b[1]) < 6.0 else b[1]
+		yaw = lerp_angle(a[2], b[2], minf(f, 1.0))
+		pitch = lerpf(a[3], b[3], minf(f, 1.0))
+		v = a[5].lerp(b[5], minf(f, 1.0))
+	global_position = _w3(p, 0.0)
+	velocity = Vector3(v.x, 0, v.y)
+	speed = v.length()
 
 func _move(dt: float) -> void:
 	var v := Vector2.ZERO
@@ -648,6 +731,9 @@ func revive(p: Vector2) -> void:
 	collision_layer = 2
 	supp = 0.0
 	aware.clear()
+	buf.clear()
+	hold_pistol(false)
+	_ammo2 = guns.pistol.mag
 	ammo = gun.mag
 	spare = Roster.CLASSES[cls].spare
 	reload_t = 0.0
@@ -687,6 +773,8 @@ func _animate(dt: float) -> void:
 	b.position.z = 0.0
 	b.rotation.x = -_prone * 1.38
 	(_body.gun as Node3D).rotation.x = pitch + _prone * 1.38
+	if _body.pistol:
+		(_body.pistol as Node3D).rotation.x = pitch + _prone * 1.38
 	_step += speed * dt * 3.6
 	for i in 2:
 		var sw := sin(_step + i * PI) * clampf(speed / 3.0, 0.0, 1.0) * 0.65

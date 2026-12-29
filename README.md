@@ -1,4 +1,4 @@
-# AirsoftSim 0.3
+# AirsoftSim 0.4
 
 Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, não por animação.
 
@@ -9,6 +9,10 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 ## Partida
 Menu > Partida na mata: classe, tamanho dos times, nível da IA e modo. O design completo está em `DESIGN.md`.
 No estande, as teclas 1 a 4 trocam de classe. F3 mostra o desempenho.
+
+## Jogar com amigos
+Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
+Todos usam o mesmo `AirsoftSim.html`. Quem cria deve manter a janela visível.
 
 ## Versão para navegador
 `AirsoftSim.html` abre com dois cliques no Chrome ou Edge, sem instalar nada. Para gerar de novo:

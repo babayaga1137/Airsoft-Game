@@ -16,6 +16,8 @@ var mode := ""
 var over := false
 var game: Match
 var setup := SetupPanel.new()
+var net := Net.new()
+var room := RoomPanel.new()
 var fired := 0
 var t0 := 0.0
 var holes: Array[Vector2] = []
@@ -50,16 +52,28 @@ func _ready() -> void:
 	panel.refresh()
 	panel.visible = false
 	panel.closed.connect(_toggle_panel)
+	add_child(net)
 	setup.visible = false
 	ui.add_child(setup)
-	setup.play.connect(_begin)
+	setup.play.connect(func(c: Dictionary) -> void:
+		if net.role == "host":
+			_begin_net(net.launch(c, air))
+		else:
+			_begin(c))
+	_wire_room()
 	setup.back.connect(func() -> void:
+		net.leave()
+		setup.set_room(false)
 		setup.visible = false
 		hud.visible = true
 		_show_menu(true))
 	_build_menu()
 	start("estande")
 	_show_menu(true)
+	if OS.has_feature("web") and ResourceLoader.exists("res://tests/webhook.gd"):      # só na compilação de teste
+		var h: Node = load("res://tests/webhook.gd").new()
+		h.set("m", self)
+		add_child(h)
 
 func _build_menu() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -80,8 +94,10 @@ func _build_menu() -> void:
 	for d in [["Continuar", func() -> void: _show_menu(false)],
 			["Estande de tiro", func() -> void: start("estande"); _show_menu(false)],
 			["Partida na mata", _open_setup],
+			["Jogar com amigos (sala com código)", _open_room],
 			["Laboratório de balística", _open_lab],
 			["Ajustar réplica, BB e ar", func() -> void: _show_menu(false); _toggle_panel()],
+			["Sair da sala", func() -> void: net.leave(); setup.set_room(false); start("estande"); _show_menu(true)],
 			["Sair", func() -> void: _save(); get_tree().quit()]]:
 		if d[0] == "Sair" and OS.has_feature("web"):
 			continue
@@ -94,7 +110,12 @@ func _build_menu() -> void:
 
 func _show_menu(on: bool) -> void:
 	menu.visible = on
-	menu.get_child(0).get_child(1).visible = not over
+	var v := menu.get_child(0)
+	for i in range(1, v.get_child_count()):
+		var b: Button = v.get_child(i)
+		var leave := b.text == "Sair da sala"
+		b.visible = (leave or b.text == "Continuar") if net.role != "" else not leave
+	v.get_child(1).visible = not over
 	_update_active()
 
 func _open_lab() -> void:
@@ -146,10 +167,10 @@ func _toggle_panel() -> void:
 	_update_active()
 
 func _update_active() -> void:
-	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible
+	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible
 	player.active = free and not over and player.alive
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
-	get_tree().paused = not free and mode == "mata" and not over
+	get_tree().paused = not free and mode == "mata" and not over and net.role == ""      # em rede o jogo não para
 	for n: Node in [ui, self]:
 		n.process_mode = Node.PROCESS_MODE_ALWAYS
 	for n: Node in [bbs, world, player]:
@@ -161,6 +182,8 @@ func start(m: String, cfg := {}) -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	if game:
+		if net.role != "":
+			net.game = null
 		game.free()
 		game = null
 	hud.game = null
@@ -185,7 +208,7 @@ func start(m: String, cfg := {}) -> void:
 	add_child(world)
 	world.build(m, bbs, cfg.get("seed", randi()) if m == "mata" else 1)
 	player = Player.new()
-	player.load_ = Roster.make(cfg.cls, air) if m == "mata" else gun
+	player.load_ = gun
 	player.ammo = player.load_.mag
 	player.bbs = bbs
 	player.world = world
@@ -197,7 +220,6 @@ func start(m: String, cfg := {}) -> void:
 	hud.player = player
 	hud.world = world
 	if m == "mata":
-		player.spare = Roster.CLASSES[cfg.cls].spare
 		game = Match.new()
 		game.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(game)
@@ -209,8 +231,93 @@ func start(m: String, cfg := {}) -> void:
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
 		game.ended.connect(_end)
-		hud.say("Tome e segure a bandeira no centro" if game.mode == "dominio" else "Elimine o time amarelo", 5)
+		game.too_close.connect(func(by: Node3D, med: float) -> void:
+			if by == player:
+				hud.say("Não valeu: a menos de %d m use a pistola (2)" % med, 2.5))
+		hud.say("Tome e segure a bandeira no centro" if game.mode == "dominio" else "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower(), 5)
 	_update_active()
+
+# ---------- sala com código ----------
+func _wire_room() -> void:
+	room.visible = false
+	ui.add_child(room)
+	room.back.connect(func() -> void:
+		net.leave()
+		room.visible = false
+		hud.visible = true
+		_show_menu(true))
+	room.create.connect(func(n: String) -> void:
+		net.create(n, setup.cfg.duplicate())
+		room.busy("Criando a sala..."))
+	room.enter.connect(func(c: String, n: String) -> void:
+		net.cfg = setup.cfg.duplicate()
+		net.enter(c, n)
+		room.busy("Entrando na sala %s..." % c))
+	setup.pick_changed.connect(func(c: String, t: int) -> void:
+		if not net.choose(c, t):
+			setup.pick(setup.cfg.cls)
+			setup._comp.text = "Já há um Support nesse time.")
+	setup.cfg_changed.connect(net.set_cfg)
+	net.lobby_changed.connect(func() -> void:
+		if game:
+			return
+		if not setup.visible or not setup.room:
+			_open_lobby()
+		setup.show_room(net.people, net.me, net.cfg, net.running))
+	net.starting.connect(_begin_net)
+	net.finished.connect(_open_lobby)
+	net.closed.connect(func(why: String) -> void:
+		if why.begins_with("!"):
+			setup._comp.text = why.substr(1)
+			return
+		if game:
+			start("estande")
+		setup.set_room(false)
+		setup.visible = false
+		menu.visible = false
+		hud.visible = false
+		room.visible = true
+		room.busy("")
+		room.say(why)
+		_update_active())
+
+func _open_room() -> void:
+	menu.visible = false
+	hud.visible = false
+	room.visible = true
+	room.busy("")
+	_update_active()
+
+func _open_lobby() -> void:
+	if game:
+		start("estande")
+	menu.visible = false
+	room.visible = false
+	hud.visible = false
+	setup.visible = true
+	setup.set_room(true, net.role == "host", net.code)
+	setup.show_room(net.people, net.me, net.cfg, net.running)
+	_update_active()
+
+func _begin_net(info: Dictionary) -> void:
+	for k in Air.KEYS:
+		if info.air.has(k):
+			air.set(k, info.air[k])
+	air.refresh()
+	var c: Dictionary = info.cfg.duplicate()
+	c.seed = int(info.seed)
+	c.plan = info.plan
+	c.me = net.me
+	c.client = net.role == "client"
+	for p in info.plan:
+		if p.peer == net.me:
+			c.cls = p.cls
+	setup.visible = false
+	room.visible = false
+	hud.visible = true
+	start("mata", c)
+	net.attach(game, bbs)
+	_show_menu(false)
 
 func _begin(cfg: Dictionary) -> void:
 	hud.visible = true
@@ -242,7 +349,7 @@ func _on_impact(i: Dictionary) -> void:
 		world.swing(i.node, i.energy)
 	if i.kind == "corpo":
 		if game and s.bounces == 0:           # ricochete não conta como hit
-			game.body_hit(i.node, s.from if is_instance_valid(s.from) else null, d, i.energy)
+			game.body_hit(i.node, s.from if is_instance_valid(s.from) else null, d, i.energy, s.med)
 	if not s.is_player:
 		return
 	if s.bounces > 0:
@@ -277,20 +384,26 @@ func _player_out(by: Node3D, dist: float, energy: float) -> void:
 
 func _end(w: int, why: String) -> void:
 	over = true
-	var t := "Empate" if w < 0 else ("Vitória" if w == 0 else "Derrota")
+	var t := "Empate" if w < 0 else ("Vitória" if w == game.my_team() else "Derrota")
 	menu_title.text = t
 	hud.say("%s: %s" % [t, why], 10)
 	hud.board.visible = true
 	_update_active()
-	await get_tree().create_timer(5.0).timeout
-	if over:
+	var g := game
+	await get_tree().create_timer(7.0 if net.role != "" else 5.0).timeout
+	if g != game or not over:
+		return
+	if net.role == "host":
+		net.to_lobby()
+		_open_lobby()
+	elif net.role == "":
 		hud.board.visible = false
 		_show_menu(true)
 
 ## Eliminado: a câmera acompanha um companheiro (ou quem te acertou).
 func _spectate(dt: float) -> void:
 	var u: Node3D = null
-	for q in game.squads[0].alive():
+	for q in game.squads[game.my_team()].alive():
 		if q != player:
 			u = q
 			break
@@ -305,7 +418,7 @@ func _spectate(dt: float) -> void:
 	chase.make_current()
 
 func _input(ev: InputEvent) -> void:
-	if (lab and lab.visible) or setup.visible or not (ev is InputEventKey and ev.pressed and not ev.echo):
+	if (lab and lab.visible) or setup.visible or room.visible or not (ev is InputEventKey and ev.pressed and not ev.echo):
 		return
 	match ev.physical_keycode:
 		KEY_TAB:
@@ -315,9 +428,9 @@ func _input(ev: InputEvent) -> void:
 				else:
 					_toggle_panel()
 				get_viewport().set_input_as_handled()
-		KEY_1, KEY_2, KEY_3, KEY_4:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 			if mode == "estande" and player.active:
-				panel.apply_preset(Roster.CLASSES[Roster.ORDER[ev.physical_keycode - KEY_1]].preset)
+				panel.apply_preset(Roster.info((Roster.ORDER + ["pistol"])[ev.physical_keycode - KEY_1]).preset)
 				player.refit()
 				_new_paper(world.paper_dist)
 		KEY_Q:
@@ -352,8 +465,12 @@ func _ping() -> void:
 	var c := player.cam
 	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(c.global_position, c.global_position - c.global_basis.z * 120.0, 3, [player.get_rid()]))
 	if not h.is_empty():
-		game.squads[0].ping = Vector2(h.position.x, h.position.z)
-		game.squads[0].ping_t = game.clock
+		var p := Vector2(h.position.x, h.position.z)
+		if net.role != "":
+			net.mark(p)
+		else:
+			player.squad.ping = p
+			player.squad.ping_t = game.clock
 		hud.say("Marcado para o time", 1.2)
 
 func _rangefinder() -> void:
@@ -385,7 +502,7 @@ func _web_mouse(dt: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 func _process(_dt: float) -> void:
-	if game and player.alive and not player.active and not over and not menu.visible and not setup.visible and not (lab and lab.visible):
+	if game and player.alive and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
 		_update_active()
 	if OS.has_feature("web"):
 		_web_mouse(_dt)

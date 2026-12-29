@@ -11,6 +11,7 @@ var _v := 0
 func _ready() -> void:
 	_s["mola"] = _make(0.16, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 55) * 0.7 + sin(t * 900) * exp(-t * 40) * 0.5)
 	_s["aeg"] = _make(0.09, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 60) * 0.6 + sin(t * 2600) * exp(-t * 35) * 0.25)
+	_s["pistola"] = _make(0.13, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 45) * 0.6 + sin(t * 1500) * exp(-t * 30) * 0.4)
 	_s["ferrolho"] = _make(0.4, func(t: float) -> float: return (randf() * 2 - 1) * (exp(-absf(t - 0.05) * 90) + exp(-absf(t - 0.3) * 90)) * 0.4)
 	_s["aco"] = _make(0.7, func(t: float) -> float: return (sin(t * 13800) + 0.6 * sin(t * 21400) + 0.4 * sin(t * 8200)) * exp(-t * 9) * 0.35)
 	_s["papel"] = _make(0.05, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 110) * 0.6)

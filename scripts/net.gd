@@ -1,0 +1,520 @@
+class_name Net
+extends Node
+## Sala com código. Conexão direta entre navegadores (WebRTC), montada pela página
+## (web/net.js); o broker só apresenta um ao outro. Quem hospeda roda a partida; os
+## outros enviam pose e tiros e recebem o estado 20 vezes por segundo.
+
+signal lobby_changed
+signal starting(info: Dictionary)
+signal finished                          ## partida acabou, de volta ao saguão
+signal closed(why: String)
+
+const VERSION := 4
+const MAX_PEOPLE := 12
+const STANCES := ["em pé", "agachado", "deitado"]
+const PX := 300.0                        ## posição em 1/300 m
+const LETTERS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+var role := ""                           ## "", "host", "client"
+var code := ""
+var me := ""
+var people := {}                         ## id -> {nick, cls, team}
+var cfg := {}
+var running := false
+var game: Match
+var rtt := 0.0
+var nick := "Jogador"
+var _js: Variant
+var _cb: Variant
+var _send_t := 0.0
+var _ping_t := 0.0
+var _shots: Array = []                   ## tiros a repassar no próximo pacote
+var _off := 0.0                          ## relógio de quem hospeda - relógio local
+var _synced := false
+var _last := -1.0
+var _silent := 0.0
+
+func _ready() -> void:
+	if available():
+		_js = JavaScriptBridge.get_interface("airsoftNet")
+		_cb = JavaScriptBridge.create_callback(_event)
+		_js.on = _cb
+
+static func available() -> bool:
+	return OS.has_feature("web") and JavaScriptBridge.get_interface("airsoftNet") != null
+
+# ---------- sala ----------
+func create(n: String, c: Dictionary) -> void:
+	nick = clean(n)
+	role = "host"
+	me = "host"
+	cfg = c
+	code = ""
+	for i in 5:
+		code += LETTERS[randi() % LETTERS.length()]
+	people = {me: {"nick": nick, "cls": c.cls, "team": 0}}
+	_js.host(code)
+
+func enter(c: String, n: String) -> void:
+	nick = clean(n)
+	role = "client"
+	code = c.strip_edges().to_upper()
+	people = {}
+	_js.join(code)
+
+func leave() -> void:
+	if role != "":
+		_js.close()
+	_reset()
+
+func _reset() -> void:
+	role = ""
+	running = false
+	people = {}
+	game = null
+	_synced = false
+	_shots.clear()
+
+static func clean(n: String) -> String:
+	var s := ""
+	for ch in n.strip_edges().left(16):
+		if ch.unicode_at(0) >= 32 and not ch in "[]":
+			s += ch
+	return s if s != "" else "Jogador"
+
+func _fail(why: String) -> void:
+	if role == "":
+		return
+	_js.close()
+	_reset()
+	closed.emit(why)
+
+func _event(a: Array) -> void:
+	var kind := str(a[0])
+	var peer := str(a[1])
+	var data := str(a[2])
+	match kind:
+		"ready": lobby_changed.emit()
+		"error": _fail(data)
+		"open":
+			if role == "client":
+				me = ""
+				_json("host", {"t": "hello", "v": VERSION, "nick": nick, "cls": cfg.get("cls", "assault")})
+		"close":
+			if role == "client":
+				_fail("A sala foi fechada ou a conexão caiu.")
+			elif people.has(peer):
+				people.erase(peer)
+				if game and is_instance_valid(game):
+					game.drop(peer)
+					_all({"t": "drop", "p": peer})
+				_lobby()
+		"msg":
+			if data.begins_with("J"):
+				var j: Variant = JSON.parse_string(data.substr(1))
+				if j is Dictionary:
+					if role == "host":
+						_from_client(peer, j)
+					elif role == "client":
+						_from_host(j)
+			elif data.begins_with("B"):
+				var b := StreamPeerBuffer.new()
+				b.data_array = Marshalls.base64_to_raw(data.substr(1))
+				if b.get_size() > 4:
+					if role == "host":
+						_read_client(peer, b)
+					elif role == "client":
+						_read_snap(b)
+
+func _json(to: String, d: Dictionary) -> void:
+	_js.send(to, "J" + JSON.stringify(d), true)
+
+func _all(d: Dictionary) -> void:
+	for p in people:
+		if p != me:
+			_json(p, d)
+
+func _bytes(to: String, b: StreamPeerBuffer, reliable := false) -> void:
+	_js.send(to, "B" + Marshalls.raw_to_base64(b.data_array), reliable)
+
+func _lobby() -> void:
+	_all({"t": "lobby", "people": people, "cfg": cfg, "run": running})
+	lobby_changed.emit()
+
+func _count(team: int) -> int:
+	return people.values().filter(func(p: Dictionary) -> bool: return int(p.team) == team).size()
+
+## Um support por time também entre pessoas.
+func _allowed(id: String, cls: String, team: int) -> bool:
+	if not Roster.CLASSES.has(cls):
+		return false
+	var n := 0
+	for p in people:
+		if p != id and int(people[p].team) == team and people[p].cls == cls:
+			n += 1
+	return n < Roster.CLASSES[cls].limit
+
+## Escolha de classe ou time de quem está nesta máquina.
+func choose(cls: String, team: int) -> bool:
+	if role == "client":
+		_json("host", {"t": "pick", "cls": cls, "team": team})
+		return true
+	if not _allowed(me, cls, team):
+		return false
+	people[me].cls = cls
+	people[me].team = team
+	_lobby()
+	return true
+
+func set_cfg(c: Dictionary) -> void:
+	cfg = c.duplicate()
+	if role == "host":
+		_lobby()
+
+func _from_client(peer: String, d: Dictionary) -> void:
+	match d.get("t"):
+		"hello":
+			if int(d.get("v", 0)) != VERSION:
+				_json(peer, {"t": "no", "why": "Versões diferentes do jogo. Todos precisam do mesmo arquivo."})
+				return
+			if people.size() >= MAX_PEOPLE:
+				_json(peer, {"t": "no", "why": "A sala está cheia."})
+				return
+			var team := 0 if _count(0) <= _count(1) else 1
+			var cls := str(d.get("cls", "assault"))
+			people[peer] = {"nick": clean(str(d.get("nick", ""))), "cls": cls if _allowed(peer, cls, team) else "assault", "team": team}
+			_json(peer, {"t": "you", "id": peer})
+			_lobby()
+		"pick":
+			if people.has(peer):
+				var c := str(d.get("cls"))
+				var t := clampi(int(d.get("team", 0)), 0, 1)
+				var ok := _allowed(peer, c, t)
+				if ok:
+					people[peer].cls = c
+					people[peer].team = t
+				_lobby()
+				if not ok:
+					_json(peer, {"t": "say", "m": "Já há um Support nesse time."})
+		"ping": _json(peer, {"t": "pong", "a": d.get("a"), "c": game.clock if game else 0.0})
+		"mark":
+			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
+				_mark(game.peers[peer].squad, Vector2(d.x, d.y))
+
+func _from_host(d: Dictionary) -> void:
+	match d.get("t"):
+		"no": _fail(str(d.why))
+		"you": me = str(d.id)
+		"say": closed.emit("!" + str(d.m))
+		"lobby":
+			people = d.people
+			cfg = d.cfg
+			running = d.run
+			lobby_changed.emit()
+		"go":
+			running = true
+			_synced = false
+			_last = -1.0
+			_silent = 0.0
+			starting.emit(d.info)
+		"end":
+			if game:
+				game.points = [float(d.p[0]), float(d.p[1])]
+				game._end(int(d.w), str(d.why))
+		"lob":
+			running = false
+			game = null
+			finished.emit()
+		"drop":
+			if game:
+				game.drop(str(d.p))
+		"hit":
+			if game:
+				var who: Node3D = game.units[int(d.a)]
+				var by: Node3D = game.units[int(d.b)]
+				if game.mode == "dominio":
+					game.respawn[who] = float(d.r)
+				game.apply_hit(who, by, float(d.d), float(d.e))
+		"rev":
+			if game:
+				var u: Node3D = game.units[int(d.a)]
+				game.respawn.erase(u)
+				u.revive(Vector2(float(d.x), float(d.y)))
+		"near":
+			if game:
+				game.too_close.emit(game.player, float(d.m))
+		"pong":
+			var now := Time.get_ticks_msec() * 0.001
+			rtt = now - float(d.a)
+			var o: float = float(d.c) + rtt * 0.5 - now
+			_off = o if not _synced else lerpf(_off, o, 0.25)
+			_synced = true
+
+func _mark(q: Squad, p: Vector2) -> void:
+	q.ping = p
+	q.ping_t = game.clock
+
+func mark(p: Vector2) -> void:
+	_mark(game.player.squad, p)
+	if role == "client":
+		_json("host", {"t": "mark", "x": p.x, "y": p.y})
+
+# ---------- partida ----------
+## Quem hospeda começa: a mesma semente e a mesma lista em todas as máquinas.
+func launch(c: Dictionary, air: Air) -> Dictionary:
+	cfg = c.duplicate()
+	var humans := []
+	for p in people:
+		var h: Dictionary = people[p].duplicate()
+		h.peer = p
+		humans.append(h)
+	var a := {}
+	for k in Air.KEYS:
+		a[k] = air.get(k)
+	var info := {"cfg": cfg, "seed": randi() % 1000000, "plan": Match.make_plan(cfg, humans), "air": a}
+	running = true
+	_all({"t": "go", "info": info})
+	return info
+
+func attach(g: Match, bbs: BBManager) -> void:
+	game = g
+	_shots.clear()
+	if not bbs.launched.is_connected(_launched):
+		bbs.launched.connect(_launched)
+	if role == "host":
+		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float) -> void:
+			var w := Match.WAVE - fmod(g.clock, Match.WAVE)
+			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "r": w if w > 4.0 else w + Match.WAVE}))
+		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y}))
+		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
+		g.too_close.connect(func(by: Node3D, m: float) -> void:
+			for p in g.peers:
+				if g.peers[p] == by and p != me:
+					_json(p, {"t": "near", "m": m}))
+
+func to_lobby() -> void:
+	running = false
+	game = null
+	if role == "host":
+		_all({"t": "lob"})
+		_lobby()
+
+func _launched(s: BBManager.Shot, origin: String) -> void:
+	if game == null or role == "" or (role == "client" and not s.is_player):
+		return
+	_shots.append([s, origin, game.clock - s.lag, s.bb.vel, s.bb.omega])
+
+func _put_shot(b: StreamPeerBuffer, q: Array) -> void:
+	var s: BBManager.Shot = q[0]
+	var v: Vector3 = q[3]
+	var w: Vector3 = q[4]
+	b.put_u8(s.from.id)
+	b.put_u8(Roster.WEAPONS.find(s.weapon))
+	for x: float in [s.muzzle.x, s.muzzle.y, s.muzzle.z]:
+		b.put_16(clampi(roundi(x * PX), -32767, 32767))
+	for x: float in [v.x, v.y, v.z]:
+		b.put_16(clampi(roundi(x * 200.0), -32767, 32767))
+	for x: float in [w.x, w.y, w.z]:
+		b.put_16(clampi(roundi(x * 4.0), -32767, 32767))
+	b.put_float(q[2])
+
+func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
+	var id := b.get_u8()
+	var wi := b.get_u8()
+	var f := []
+	for k in [PX, PX, PX, 200.0, 200.0, 200.0, 4.0, 4.0, 4.0]:
+		f.append(b.get_16() / k)
+	var t := b.get_float()
+	if id >= game.units.size() or wi >= Roster.WEAPONS.size():
+		return
+	var u: Node3D = game.peers.get(origin) if role == "host" else game.units[id]
+	if u == null or not u.alive or not u is Bot:
+		return
+	var w: String = Roster.WEAPONS[wi]
+	if role == "host" and w != u.cls and w != "pistol":
+		return
+	var m := Vector3(f[0], f[1], f[2])
+	game.bbs.spawn(game.guns[w], w, m, Vector3(f[3], f[4], f[5]), Vector3(f[6], f[7], f[8]), u, u.global_position.y, game.clock - t, origin)
+	if u._snd <= 0.0:
+		u._snd = 0.06
+		game.sfx.play({"sniper": "mola", "pistol": "pistola"}.get(w, "aeg"), m, -2.0)
+	if role == "host":
+		game.shot_fired(u, m)
+
+func _process(dt: float) -> void:
+	if role == "" or not running or game == null or not is_instance_valid(game):
+		return
+	if role == "client":
+		_silent += dt
+		if _silent > 12.0:
+			_fail("Sem resposta de quem hospeda.")
+			return
+		_ping_t -= dt
+		if _ping_t <= 0.0:
+			_ping_t = 0.4 if not _synced else 2.0
+			_json("host", {"t": "ping", "a": Time.get_ticks_msec() * 0.001})
+		if _synced:
+			var c := Time.get_ticks_msec() * 0.001 + _off
+			game.clock = c if absf(c - game.clock) > 0.4 else lerpf(game.clock, c, 0.1)
+	_send_t -= dt
+	if _send_t > 0.0:
+		return
+	_send_t = 0.05 if role == "host" else 0.04
+	if role == "host":
+		var enc := {}
+		for t in 2:
+			enc[t] = _snap(t)
+		for p in people:
+			if p != me and game.peers.has(p):
+				var b := StreamPeerBuffer.new()
+				b.data_array = enc[game.peers[p].team]
+				b.seek(b.get_size())
+				var list := _shots.filter(func(q: Array) -> bool: return q[1] != p and is_instance_valid(q[0].from)).slice(0, 60)
+				b.put_u8(list.size())
+				for q in list:
+					_put_shot(b, q)
+				_bytes(p, b)
+		_shots.clear()
+	elif _synced:
+		_send_pose()
+
+func _send_pose() -> void:
+	var u := game.player
+	var b := StreamPeerBuffer.new()
+	b.put_u8(2)
+	b.put_float(game.clock)
+	b.put_16(roundi(u.global_position.x * PX))
+	b.put_16(roundi(u.global_position.z * PX))
+	b.put_16(roundi(wrapf(u.yaw, -PI, PI) * 10000.0))
+	b.put_16(roundi(u.pitch * 10000.0))
+	b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
+	b.put_8(clampi(roundi(u.velocity.z * 15.0), -127, 127))
+	b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if u.slot == 1 else 0))
+	b.put_u8(0)
+	_bytes("host", b)
+	if not _shots.is_empty():               # tiros vão pelo canal que não perde nada
+		var s := StreamPeerBuffer.new()
+		s.put_u8(3)
+		s.put_u8(mini(_shots.size(), 30))
+		for q in _shots.slice(0, 30):
+			_put_shot(s, q)
+		_bytes("host", s, true)
+		_shots.clear()
+
+func _read_client(peer: String, b: StreamPeerBuffer) -> void:
+	if game == null or not game.peers.has(peer):
+		return
+	var u: Node3D = game.peers[peer]
+	match b.get_u8():
+		2:
+			if b.get_size() < 17:
+				return
+			var t := b.get_float()
+			var p := Vector2(b.get_16(), b.get_16()) / PX
+			var y := b.get_16() / 10000.0
+			var pt := b.get_16() / 10000.0
+			var v := Vector2(b.get_8(), b.get_8()) / 15.0
+			var f := b.get_u8()
+			if u.alive and f & 4 and p.length() < 125.0 and is_finite(t):
+				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v)
+				u.hold_pistol(f & 8 != 0)
+		3:
+			var n := b.get_u8()
+			for i in n:
+				if b.get_available_bytes() < 24:
+					return
+				_get_shot(b, peer)
+
+func _snap(team: int) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	b.put_u8(1)
+	b.put_float(game.clock)
+	b.put_u16(roundi(maxf(0.0, game.left)))
+	b.put_u16(roundi(game.points[0] * 10.0))
+	b.put_u16(roundi(game.points[1] * 10.0))
+	b.put_8(game.flag_owner)
+	b.put_8(roundi(game.flag_prog * 100.0))
+	b.put_u8(game.units.size())
+	for u in game.units:
+		var pist: bool = u.pist if u is Bot else u.slot == 1
+		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0))
+		b.put_16(roundi(u.global_position.x * PX))
+		b.put_16(roundi(u.global_position.z * PX))
+		b.put_16(roundi(wrapf(u.yaw, -PI, PI) * 10000.0))
+		b.put_8(clampi(roundi(u.pitch * 80.0), -127, 127))
+		b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
+		b.put_8(clampi(roundi(u.velocity.z * 15.0), -127, 127))
+		b.put_u8(mini(u.kills, 255))
+		b.put_u8(mini(u.deaths, 255))
+	var cs := []
+	for w in game.squads[team].contacts:
+		var c: Dictionary = game.squads[team].contacts[w]
+		if is_instance_valid(w) and game.clock - c.t < 10.0:
+			cs.append([w.id, c])
+	b.put_u8(cs.size())
+	for c in cs:
+		b.put_u8(c[0])
+		b.put_16(roundi(c[1].pos.x * PX))
+		b.put_16(roundi(c[1].pos.y * PX))
+		b.put_u8(clampi(roundi(c[1].err * 10.0), 0, 255))
+		b.put_u8(clampi(roundi((game.clock - c[1].t) * 20.0), 0, 255))
+	var q := game.squads[team]
+	b.put_u8(1 if game.clock - q.ping_t < 12.0 else 0)
+	b.put_16(roundi(q.ping.x * PX) if q.ping != Vector2.INF else 0)
+	b.put_16(roundi(q.ping.y * PX) if q.ping != Vector2.INF else 0)
+	return b.data_array
+
+func _read_snap(b: StreamPeerBuffer) -> void:
+	if game == null or b.get_u8() != 1:
+		return
+	_silent = 0.0
+	var t := b.get_float()
+	var fresh := t > _last                 # o canal rápido pode entregar fora de ordem
+	_last = maxf(_last, t)
+	var left := b.get_u16()
+	var pts := [b.get_u16() / 10.0, b.get_u16() / 10.0]
+	var owner := b.get_8()
+	var prog := b.get_8() / 100.0
+	if fresh and not game.over:
+		game.left = left
+		game.points = pts
+		game.flag_prog = prog
+		if owner != game.flag_owner:
+			game.flag_owner = owner
+			game._flag_changed()
+	var n := b.get_u8()
+	if n != game.units.size():
+		return
+	for u in game.units:
+		var f := b.get_u8()
+		var p := Vector2(b.get_16(), b.get_16()) / PX
+		var y := b.get_16() / 10000.0
+		var pt := b.get_8() / 80.0
+		var v := Vector2(b.get_8(), b.get_8()) / 15.0
+		var k := b.get_u8()
+		var d := b.get_u8()
+		if not fresh:
+			continue
+		u.kills = k
+		u.deaths = d
+		if u is Bot and u.alive and f & 4:
+			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v)
+			u.hold_pistol(f & 8 != 0)
+	var q := game.player.squad
+	var c := {}
+	for i in b.get_u8():
+		var id := b.get_u8()
+		var p := Vector2(b.get_16(), b.get_16()) / PX
+		var e := b.get_u8() / 10.0
+		var a := b.get_u8() / 20.0
+		c[game.units[mini(id, n - 1)]] = {"pos": p, "err": e, "t": t - a}
+	var has := b.get_u8() == 1
+	var pp := Vector2(b.get_16(), b.get_16()) / PX
+	if fresh:
+		q.contacts = c
+		if has and pp.distance_to(q.ping if q.ping != Vector2.INF else Vector2(999, 999)) > 1.0:
+			_mark(q, pp)
+	for i in b.get_u8():
+		if b.get_available_bytes() < 24:
+			return
+		_get_shot(b, "host")
