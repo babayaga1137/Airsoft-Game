@@ -1,0 +1,56 @@
+extends Node
+var a: PackedStringArray
+var g: Match
+var trace := {}
+var ev := []
+var tasks := {}
+var cov := 0
+var n := 0
+var ms := 0.0
+var msmax := 0.0
+var frames := 0
+var peak := 0
+func _init(args := PackedStringArray()) -> void: a = args
+func _ready() -> void:
+	seed(int(a[4]))
+	var air := Air.new(); air.shelter = 0.35; air.refresh()
+	var bbs := BBManager.new(); bbs.air = air; add_child(bbs)
+	var sfx := Sfx.new(); add_child(sfx)
+	var w := World.new(); add_child(w); w.build("mata", bbs, int(a[4]))
+	g = Match.new(); add_child(g)
+	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": 30})
+	if g.mode == "dominio": w.add_flag()
+	bbs.units = g.units
+	bbs.impact.connect(func(i):
+		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy))
+	g.feed.connect(func(t, k): ev.append("%5.0fs %s: %s" % [g.clock, Match.TEAMS[k], t]))
+	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
+	for u in g.units: trace[u] = []
+	set_meta("bbs", bbs)
+func _physics_process(_d: float) -> void:
+	frames += 1
+	var bbs: BBManager = get_meta("bbs")
+	peak = maxi(peak, bbs.shots.size())
+	if frames > 5:
+		var m := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		ms += m; msmax = maxf(msmax, m)
+	if frames % 30 == 0:
+		for u in g.units:
+			if u.alive:
+				trace[u].append([u.p2().x, u.p2().y, u.task, u.seen, u.supp > 0.3])
+				n += 1
+				tasks[u.task] = tasks.get(u.task, 0) + 1
+				if u._in_cover(): cov += 1
+	if g.over or g.clock > float(a[3]):
+		for e in ev: print(e)
+		print("tarefas ", tasks, "  em abrigo %d%%" % (100 * cov / maxi(n, 1)))
+		for q in g.squads: print(Match.TEAMS[q.id], " ", q.stats, " pontos ", g.points[q.id])
+		var k := {}
+		for u in g.units: k[u.cls] = k.get(u.cls, 0) + u.kills
+		print("hits por classe ", k)
+		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
+		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)
+		f.store_string(JSON.stringify({"u": g.units.map(func(u): return {"t": u.team, "c": u.cls, "p": trace[u]}), "ob": g.world.obstacles.map(func(o): return [o.c.x, o.c.y, o.half.x if o.has("half") else o.r, o.n.x if o.has("half") else 0, o.n.y if o.has("half") else 0])}))
+		f.close()
+		set_physics_process(false)
+		get_tree().quit()

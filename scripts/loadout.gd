@@ -7,7 +7,7 @@ const KEYS := ["name", "type", "fire_mode", "cycle", "mag", "energy", "hold", "m
 	"disp", "sd_speed", "sd_hop", "sd_axis_deg", "sd_bore", "sd_mass", "tol_d", "oval", "cg", "rough",
 	"wake", "cd_fixed", "cd_value", "k_cd", "k_cl", "k_decay"]
 
-var name := "Sniper de ferrolho"
+var name := "Sniper (M24)"
 var type := "Spring"
 var fire_mode := "ferrolho"  ## ferrolho, semi, auto
 var cycle := 1.25            ## s entre disparos

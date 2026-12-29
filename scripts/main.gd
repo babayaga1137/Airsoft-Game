@@ -14,13 +14,13 @@ var menu := PanelContainer.new()
 var menu_title := Label.new()
 var mode := ""
 var over := false
-var bots: Array[Bot] = []
-var kills := 0
+var game: Match
+var setup := SetupPanel.new()
 var fired := 0
 var t0 := 0.0
 var holes: Array[Vector2] = []
-var bot_gun := Loadout.new()
-var bot_table: Array = []
+var _spect := Vector3.ZERO
+var _killer: Node3D
 var follow := false
 var chase := Camera3D.new()
 var chrono := ""
@@ -44,11 +44,19 @@ func _ready() -> void:
 	ui.add_child(panel)
 	panel.setup(gun, air)
 	if not _load():
-		gun.hop = Solver.auto_hop(gun, air.calm())
+		Roster.apply(gun, "sniper")
+		gun.set_hop(Solver.auto_hop(gun, air.calm()))
 	panel.sync()
 	panel.refresh()
 	panel.visible = false
 	panel.closed.connect(_toggle_panel)
+	setup.visible = false
+	ui.add_child(setup)
+	setup.play.connect(_begin)
+	setup.back.connect(func() -> void:
+		setup.visible = false
+		hud.visible = true
+		_show_menu(true))
 	_build_menu()
 	start("estande")
 	_show_menu(true)
@@ -71,7 +79,7 @@ func _build_menu() -> void:
 	v.add_child(menu_title)
 	for d in [["Continuar", func() -> void: _show_menu(false)],
 			["Estande de tiro", func() -> void: start("estande"); _show_menu(false)],
-			["Mata: 8 adversários, um hit elimina", func() -> void: start("mata"); _show_menu(false)],
+			["Partida na mata", _open_setup],
 			["Laboratório de balística", _open_lab],
 			["Ajustar réplica, BB e ar", func() -> void: _show_menu(false); _toggle_panel()],
 			["Sair", func() -> void: _save(); get_tree().quit()]]:
@@ -119,21 +127,27 @@ func _from_lab(s: Scenario) -> void:
 	gun.zero_elev = Solver.elevation_for(gun, air.calm(), gun.zero_dist)
 	panel.sync()
 	_save()
+	if game == null:
+		player.refit()
 	_close_lab()
 	hud.say("Cenário \"%s\" em uso. Luneta zerada a %d m." % [s.name, gun.zero_dist], 5)
 
 func _toggle_panel() -> void:
+	if game and not panel.visible:
+		hud.say("Na partida a réplica é a da classe. Ajuste no estande.", 3)
+		return
 	panel.visible = not panel.visible
 	if panel.visible:
 		panel.refresh()
 	else:
-		player.ammo = mini(player.ammo, gun.mag) if player.ammo > 0 else gun.mag
+		if game == null:
+			player.refit()
 		_save()
 	_update_active()
 
 func _update_active() -> void:
-	var free := not menu.visible and not panel.visible and not (lab and lab.visible)
-	player.active = free and not over
+	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible
+	player.active = free and not over and player.alive
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = not free and mode == "mata" and not over
 	for n: Node in [ui, self]:
@@ -141,22 +155,24 @@ func _update_active() -> void:
 	for n: Node in [bbs, world, player]:
 		n.process_mode = Node.PROCESS_MODE_PAUSABLE
 
-func start(m: String) -> void:
+func start(m: String, cfg := {}) -> void:
 	mode = m
 	over = false
 	get_tree().paused = false
 	Engine.time_scale = 1.0
-	for b in bots:
-		if is_instance_valid(b):
-			b.free()          # antes do cenário: eles se apoiam nele
-	bots.clear()
+	if game:
+		game.free()
+		game = null
+	hud.game = null
+	hud.board.visible = false
+	hud.feed.clear()
+	hud.set_help(m == "mata")
 	bbs.clear()
 	if player:
 		player.free()
 	if world:
 		world.free()
 	holes.clear()
-	kills = 0
 	fired = 0
 	t0 = bbs.clock
 	chrono = ""
@@ -167,10 +183,10 @@ func start(m: String) -> void:
 	air.origin_z = 75.0 if m == "estande" else 70.0
 	world = World.new()
 	add_child(world)
-	world.build(m, bbs, randi() if m == "mata" else 1)
+	world.build(m, bbs, cfg.get("seed", randi()) if m == "mata" else 1)
 	player = Player.new()
-	player.load_ = gun
-	player.ammo = gun.mag
+	player.load_ = Roster.make(cfg.cls, air) if m == "mata" else gun
+	player.ammo = player.load_.mag
 	player.bbs = bbs
 	player.world = world
 	player.sfx = sfx
@@ -181,47 +197,39 @@ func start(m: String) -> void:
 	hud.player = player
 	hud.world = world
 	if m == "mata":
-		_spawn_bots()
-		hud.say("Elimine os 8 adversários sem ser atingido", 5)
+		player.spare = Roster.CLASSES[cfg.cls].spare
+		game = Match.new()
+		game.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(game)
+		game.setup(world, bbs, sfx, air, player, cfg)
+		if game.mode == "dominio":
+			world.add_flag()
+		bbs.units = game.units
+		hud.game = game
+		game.feed.connect(hud.add_feed)
+		game.player_out.connect(_player_out)
+		game.ended.connect(_end)
+		hud.say("Tome e segure a bandeira no centro" if game.mode == "dominio" else "Elimine o time amarelo", 5)
 	_update_active()
 
-func _spawn_bots() -> void:
-	bot_gun.energy = 1.2
-	bot_gun.mass_g = 0.28
-	bot_gun.sd_speed = 1.2
-	bot_gun.sd_hop = 0.045
-	bot_gun.sd_axis_deg = 2.5
-	bot_gun.sd_bore = 0.7
-	var calm := air.calm()
-	bot_gun.hop = Solver.auto_hop(bot_gun, calm)
-	bot_table.clear()
-	for d in [10, 20, 30, 40, 50, 60]:
-		var e := Solver.elevation_for(bot_gun, calm, d, -bot_gun.sight_height)
-		var tr := Solver.run(bot_gun, calm, e, d + 1.0, 60.0)
-		bot_table.append([float(d), e, tr.t[d] if d < tr.t.size() else 1.5])
-	for i in 8:
-		var b := Bot.new()
-		b.world = world
-		b.bbs = bbs
-		b.player = player
-		b.sfx = sfx
-		b.gun = bot_gun
-		b.table = bot_table
-		var x := -62.0 + i * 17.5 + randf_range(-5, 5)
-		var z := randf_range(-70, 12)
-		b.position = Vector3(x, world.height(x, z) + 0.4, z)
-		b.process_mode = Node.PROCESS_MODE_PAUSABLE
-		add_child(b)
-		b.eliminated.connect(_on_eliminated)
-		bots.append(b)
+func _begin(cfg: Dictionary) -> void:
+	hud.visible = true
+	setup.visible = false
+	start("mata", cfg)
+	_show_menu(false)
+
+func _open_setup() -> void:
+	menu.visible = false
+	setup.visible = true
+	hud.visible = false
+	_update_active()
 
 func _on_fired(s: BBManager.Shot) -> void:
 	fired += 1
 	chrono = "Cronógrafo  %.1f m/s  (%d fps)  %.2f J   %d rpm" % [s.v0, s.v0 * 3.28084, s.e0, s.spin0 * 9.5493]
 	last_hit = "em voo..."
-	for b in bots:
-		if is_instance_valid(b):
-			b.hear(player.global_position, 42.0 if gun.fire_mode == "ferrolho" else 60.0)
+	if game:
+		game.shot_fired(player, s.muzzle)
 
 func _on_impact(i: Dictionary) -> void:
 	var s: BBManager.Shot = i.shot
@@ -233,15 +241,10 @@ func _on_impact(i: Dictionary) -> void:
 	if i.kind == "aco":
 		world.swing(i.node, i.energy)
 	if i.kind == "corpo":
-		if i.node is Bot and s.is_player:
-			i.node.hit()
-		elif i.node == player and not s.is_player and not over:
-			_end(false, "Você foi atingido a %.0f m (%.2f J)" % [d, i.energy])
+		if game and s.bounces == 0:           # ricochete não conta como hit
+			game.body_hit(i.node, s.from if is_instance_valid(s.from) else null, d, i.energy)
 	if not s.is_player:
 		return
-	for b in bots:
-		if is_instance_valid(b) and b.global_position.distance_to(i.pos) < 4.0:
-			b.near_miss(s.muzzle)
 	if s.bounces > 0:
 		return
 	var what: String = {"aco": i.node.get_meta("nome", "aço"), "papel": "papel", "corpo": "HIT", "madeira": "madeira", "chao": "solo"}.get(i.kind, i.kind)
@@ -266,37 +269,71 @@ func _stats() -> void:
 	group = "Grupo a %d m   %d tiros   dispersão extrema %.1f cm (%.1f MOA)   raio médio %.1f cm   centro %+.1f / %+.1f cm" % [
 		world.paper_dist, holes.size(), es * 100, es / world.paper_dist * 3437.75, mr * 100, c.x * 100, c.y * 100]
 
-func _on_eliminated(_b: Bot) -> void:
-	kills += 1
-	hud.say("HIT!  %d de 8" % kills, 2.5)
-	if kills >= 8 and not over:
-		_end(true, "Campo limpo em %d s com %d BBs" % [bbs.clock - t0, fired])
-
-func _end(win: bool, t: String) -> void:
-	over = true
-	menu_title.text = "Vitória" if win else "Eliminado"
-	hud.say(t, 12)
+func _player_out(by: Node3D, dist: float, energy: float) -> void:
+	_killer = by
+	_spect = player.cam.global_position
+	hud.say("Hit de %s (%s) a %.0f m, %.2f J" % [by.nick, Roster.CLASSES[by.cls].title, dist, energy], 5)
 	_update_active()
-	await get_tree().create_timer(2.5).timeout
+
+func _end(w: int, why: String) -> void:
+	over = true
+	var t := "Empate" if w < 0 else ("Vitória" if w == 0 else "Derrota")
+	menu_title.text = t
+	hud.say("%s: %s" % [t, why], 10)
+	hud.board.visible = true
+	_update_active()
+	await get_tree().create_timer(5.0).timeout
 	if over:
+		hud.board.visible = false
 		_show_menu(true)
 
+## Eliminado: a câmera acompanha um companheiro (ou quem te acertou).
+func _spectate(dt: float) -> void:
+	var u: Node3D = null
+	for q in game.squads[0].alive():
+		if q != player:
+			u = q
+			break
+	if u == null:
+		u = _killer if is_instance_valid(_killer) else null
+	if u == null:
+		return
+	var b := Basis(Vector3.UP, u.yaw)
+	_spect = _spect.lerp(u.global_position + Vector3.UP * 2.4 + b.z * 3.4 + b.x * 0.7, minf(1.0, dt * 2.5))
+	chase.global_position = _spect
+	chase.look_at(u.global_position + Vector3.UP * 1.3 - b.z * 6.0)
+	chase.make_current()
+
 func _input(ev: InputEvent) -> void:
-	if (lab and lab.visible) or not (ev is InputEventKey and ev.pressed and not ev.echo):
+	if (lab and lab.visible) or setup.visible or not (ev is InputEventKey and ev.pressed and not ev.echo):
 		return
 	match ev.physical_keycode:
 		KEY_TAB:
 			if not menu.visible and not over:
-				_toggle_panel()
+				if game:
+					hud.board.visible = not hud.board.visible
+				else:
+					_toggle_panel()
 				get_viewport().set_input_as_handled()
+		KEY_1, KEY_2, KEY_3, KEY_4:
+			if mode == "estande" and player.active:
+				panel.apply_preset(Roster.CLASSES[Roster.ORDER[ev.physical_keycode - KEY_1]].preset)
+				player.refit()
+				_new_paper(world.paper_dist)
+		KEY_Q:
+			if game and player.active:
+				_ping()
 		KEY_ESCAPE:
 			if panel.visible:
 				_toggle_panel()
 			elif not over:
 				menu_title.text = "AirsoftSim"
 				_show_menu(not menu.visible)
-		KEY_F1: hud.help.visible = not hud.help.visible
-		KEY_V: Engine.time_scale = 0.15 if Engine.time_scale > 0.5 else 1.0
+		KEY_F1:
+			hud.help.visible = not hud.help.visible
+			hud._help_t = 0.0
+		KEY_F3: hud.perf.visible = not hud.perf.visible
+		KEY_V when game == null: Engine.time_scale = 0.15 if Engine.time_scale > 0.5 else 1.0
 		KEY_T: bbs.show_trail = not bbs.show_trail
 		KEY_G: follow = not follow
 		KEY_B: _rangefinder()
@@ -310,6 +347,14 @@ func _new_paper(d: float) -> void:
 	holes.clear()
 	group = "Alvo de papel a %d m" % d
 	world.set_paper(d)
+
+func _ping() -> void:
+	var c := player.cam
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(c.global_position, c.global_position - c.global_basis.z * 120.0, 3, [player.get_rid()]))
+	if not h.is_empty():
+		game.squads[0].ping = Vector2(h.position.x, h.position.z)
+		game.squads[0].ping_t = game.clock
+		hud.say("Marcado para o time", 1.2)
 
 func _rangefinder() -> void:
 	var c := player.cam
@@ -340,6 +385,8 @@ func _web_mouse(dt: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 func _process(_dt: float) -> void:
+	if game and player.alive and not player.active and not over and not menu.visible and not setup.visible and not (lab and lab.visible):
+		_update_active()
 	if OS.has_feature("web"):
 		_web_mouse(_dt)
 	var w := air.mean(player.global_position, 2.0) + air.fluct(player.global_position, bbs.clock)
@@ -349,15 +396,17 @@ func _process(_dt: float) -> void:
 	if group != "":
 		s += "\n" + group
 	if mode == "mata":
-		s += "\nEliminados %d de 8" % kills
+		s = last_hit
 	else:
 		s += "\nVento agora %.1f m/s" % w.length()
 	if Engine.time_scale < 0.5:
 		s += "\nCÂMERA LENTA 0,15x"
 	hud.tele.text = s.strip_edges()
 	var shot := bbs.last_player_shot() if follow else null
-	if shot and shot.bounces == 0 and shot.bb.time > 0.02:
-		var p: Vector3 = shot.node.global_position
+	if game and not player.alive:
+		_spectate(_dt)
+	elif shot and shot.bounces == 0 and shot.bb.time > 0.02:
+		var p: Vector3 = shot.draw_pos
 		var d := shot.bb.vel.normalized()
 		chase.global_position = p - d * 0.7 + Vector3.UP * 0.12
 		chase.look_at(p + d * 6.0)

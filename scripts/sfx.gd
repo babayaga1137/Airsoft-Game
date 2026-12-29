@@ -3,6 +3,10 @@ extends Node3D
 ## Sons sintetizados. O atraso do som (340 m/s) é aplicado pela distância.
 
 var _s := {}
+var _t := 0.0
+var _queue: Array = []
+var _voices: Array[AudioStreamPlayer3D] = []
+var _v := 0
 
 func _ready() -> void:
 	_s["mola"] = _make(0.16, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 55) * 0.7 + sin(t * 900) * exp(-t * 40) * 0.5)
@@ -27,19 +31,31 @@ func _make(dur: float, f: Callable) -> AudioStreamWAV:
 	w.data = d
 	return w
 
+## Toca com o atraso do som. Vozes fixas: em tiroteio, a mais antiga é reaproveitada.
 func play(id: String, pos: Vector3, vol := 0.0) -> void:
-	if not _s.has(id):
-		return
 	var cam := get_viewport().get_camera_3d()
-	var delay := cam.global_position.distance_to(pos) / 340.0 if cam else 0.0
-	if delay > 0.01:
-		await get_tree().create_timer(delay).timeout
-	var p := AudioStreamPlayer3D.new()
-	p.stream = _s[id]
-	p.volume_db = vol
-	p.unit_size = 14.0
-	p.max_distance = 220.0
-	add_child(p)
-	p.global_position = pos
-	p.finished.connect(p.queue_free)
-	p.play()
+	if not _s.has(id) or cam == null:
+		return
+	var d := cam.global_position.distance_to(pos)
+	if d > 110.0 or _queue.size() > 60:
+		return
+	_queue.append([_t + d / 340.0, id, pos, vol])
+
+func _process(dt: float) -> void:
+	_t += dt
+	for i in range(_queue.size() - 1, -1, -1):
+		if _queue[i][0] <= _t:
+			var q: Array = _queue[i]
+			_queue.remove_at(i)
+			if _voices.size() < 28:
+				var n := AudioStreamPlayer3D.new()
+				n.unit_size = 14.0
+				n.max_distance = 220.0
+				add_child(n)
+				_voices.append(n)
+			_v = (_v + 1) % _voices.size()
+			var p := _voices[_v]
+			p.stream = _s[q[1]]
+			p.volume_db = q[3]
+			p.global_position = q[2]
+			p.play()

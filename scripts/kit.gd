@@ -1,0 +1,315 @@
+class_name Kit
+extends RefCounted
+## Modelos simples montados por código. Cada Kit vira uma malha só (um desenho por peça).
+## Frente = -Z, metros.
+
+const BLACK := Color("34373a")
+const STEEL := Color("565b60")
+const OLIVE := Color("55583a")
+const TAN := Color("8a7752")
+const TIP := Color("ff6a13")          ## ponta laranja, exigida em réplicas no Brasil
+static var _mat: StandardMaterial3D
+
+var st := SurfaceTool.new()
+
+func _init() -> void:
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+static func mat() -> StandardMaterial3D:
+	if _mat == null:
+		_mat = StandardMaterial3D.new()
+		_mat.vertex_color_use_as_albedo = true
+		_mat.roughness = 0.75
+	return _mat
+
+func tri(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
+	var n := (c - a).cross(b - a).normalized()
+	for v in [a, b, c]:
+		st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4)))
+		st.set_normal(n)
+		st.add_vertex(v)
+
+func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
+	tri(a, b, c, col)
+	tri(a, c, d, col)
+
+func box(size: Vector3, pos: Vector3, col: Color, b := Basis()) -> Kit:
+	var h := size * 0.5
+	for f in [[Vector3.RIGHT, Vector3.UP, Vector3.BACK], [Vector3.UP, Vector3.BACK, Vector3.RIGHT], [Vector3.BACK, Vector3.RIGHT, Vector3.UP]]:
+		for s: float in [1.0, -1.0]:
+			var n: Vector3 = f[0] * h * s
+			var u: Vector3 = f[1] * h
+			var w: Vector3 = f[2] * h * s
+			quad(pos + b * (n - u - w), pos + b * (n - u + w), pos + b * (n + u + w), pos + b * (n + u - w), col)
+	return self
+
+## Tronco de cone ao longo de `axis`, com tampas.
+func cyl(r0: float, r1: float, from: Vector3, to: Vector3, col: Color, seg := 10) -> Kit:
+	var ax := (to - from).normalized()
+	var x := ax.cross(Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT).normalized()
+	var y := ax.cross(x)
+	for i in seg:
+		var a := i * TAU / seg
+		var b := (i + 1) * TAU / seg
+		var da := x * cos(a) + y * sin(a)
+		var db := x * cos(b) + y * sin(b)
+		quad(from + da * r0, to + da * r1, to + db * r1, from + db * r0, col)
+		tri(from, from + da * r0, from + db * r0, col)
+		tri(to, to + db * r1, to + da * r1, col)
+	return self
+
+## Silhueta lateral (z, y) com espessura `w`.
+func prof(pts: Array, w: float, col: Color, x := 0.0) -> Kit:
+	var p := PackedVector2Array()
+	for q in pts:
+		p.append(Vector2(q[0], q[1]))
+	if Geometry2D.is_polygon_clockwise(p):
+		p.reverse()
+	var idx := Geometry2D.triangulate_polygon(p)
+	var at := func(i: int, s: float) -> Vector3: return Vector3(x + s * w * 0.5, p[i].y, p[i].x)
+	for i in range(0, idx.size(), 3):
+		tri(at.call(idx[i], 1.0), at.call(idx[i + 1], 1.0), at.call(idx[i + 2], 1.0), col)
+		tri(at.call(idx[i], -1.0), at.call(idx[i + 2], -1.0), at.call(idx[i + 1], -1.0), col)
+	for i in p.size():
+		var j := (i + 1) % p.size()
+		quad(at.call(i, 1.0), at.call(i, -1.0), at.call(j, -1.0), at.call(j, 1.0), col)
+	return self
+
+func node(parent: Node3D = null, nm := "", shadow := true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat()
+	if not shadow:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if nm != "":
+		mi.name = nm
+	if parent:
+		parent.add_child(mi)
+	return mi
+
+# ---------- armas ----------
+## Nó com a arma; filhos "mag" e "bolt" são móveis. Origem no gatilho.
+static func gun(cls: String, shadow := true) -> Node3D:
+	var n := Node3D.new()
+	match cls:
+		"assault": _m4(n, shadow)
+		"dmr": _sr25(n, shadow)
+		"support": _m249(n, shadow)
+		_: _m24(n, shadow)
+	return n
+
+static func muzzle_z(cls: String) -> float:
+	return {"assault": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80}[cls]
+
+static func _grip(k: Kit, col: Color) -> void:
+	k.prof([[0.015, -0.03], [0.05, -0.03], [0.085, -0.125], [0.045, -0.13], [0.01, -0.05]], 0.026, col)
+	k.prof([[0.015, -0.032], [-0.055, -0.032], [-0.05, -0.062], [0.012, -0.064], [0.012, -0.057], [-0.044, -0.056], [-0.047, -0.038], [0.015, -0.038]], 0.01, col)
+	k.box(Vector3(0.006, 0.02, 0.006), Vector3(0, -0.043, -0.012), STEEL)
+
+static func _scope(k: Kit, y: float, z0: float, z1: float, r := 0.017) -> void:
+	k.cyl(r, r, Vector3(0, y, z0), Vector3(0, y, z1), BLACK, 12)
+	k.cyl(r, r * 1.6, Vector3(0, y, z0 + 0.0), Vector3(0, y, z0 - 0.05), BLACK, 12)
+	k.cyl(r * 1.6, r * 1.6, Vector3(0, y, z0 - 0.05), Vector3(0, y, z0 - 0.10), BLACK, 12)
+	k.cyl(r, r * 1.3, Vector3(0, y, z1), Vector3(0, y, z1 + 0.04), BLACK, 12)
+	k.cyl(r * 1.3, r * 1.3, Vector3(0, y, z1 + 0.04), Vector3(0, y, z1 + 0.08), BLACK, 12)
+	k.cyl(r * 1.45, r * 1.45, Vector3(0, y, z0 - 0.1005), Vector3(0, y, z0 - 0.101), Color("2d5a7a"), 12)
+	var m := (z0 + z1) * 0.5
+	k.cyl(0.011, 0.011, Vector3(0, y, m), Vector3(0, y + r + 0.016, m), BLACK, 8)
+	k.cyl(0.011, 0.011, Vector3(0, y, m), Vector3(r + 0.016, y, m), BLACK, 8)
+	for z in [z0 + 0.02, z1 - 0.02]:
+		k.box(Vector3(0.03, y - 0.035, 0.022), Vector3(0, (y + 0.035) * 0.5, z), STEEL)
+
+static func _rail(k: Kit, z0: float, z1: float, y: float) -> void:
+	k.box(Vector3(0.02, 0.006, z1 - z0), Vector3(0, y, (z0 + z1) * 0.5), BLACK)
+	var z := z0 + 0.006
+	while z < z1:
+		k.box(Vector3(0.021, 0.004, 0.006), Vector3(0, y + 0.005, z), STEEL)
+		z += 0.013
+
+static func _ar(k: Kit, long: bool) -> void:
+	var l := 0.045 if long else 0.0         # SR-25: receptor maior
+	k.prof([[0.10, 0.03], [0.10, -0.005], [0.05, -0.032], [-0.045, -0.032], [-0.05, -0.06], [-0.115 - l, -0.055], [-0.115 - l, 0.0], [-0.12 - l, 0.03]], 0.028, BLACK)
+	k.prof([[0.10, 0.005], [0.10, 0.042], [-0.12 - l, 0.042], [-0.12 - l, 0.002]], 0.034, Color("2d3033"))
+	k.box(Vector3(0.002, 0.016, 0.055), Vector3(0.018, 0.022, -0.045), STEEL)            # janela de ejeção
+	k.cyl(0.007, 0.007, Vector3(0.015, 0.024, 0.045), Vector3(0.03, 0.028, 0.06), BLACK, 8)  # forward assist
+	k.box(Vector3(0.045, 0.006, 0.016), Vector3(0, 0.039, 0.10), STEEL)                  # alavanca de manejo
+	k.box(Vector3(0.004, 0.012, 0.02), Vector3(0.016, -0.02, 0.03), STEEL)
+	_grip(k, BLACK)
+
+static func _m4(n: Node3D, sh: bool) -> void:
+	var k := Kit.new()
+	_ar(k, false)
+	_rail(k, -0.12, 0.09, 0.044)
+	# guarda-mão quadrado com trilhos
+	k.box(Vector3(0.046, 0.046, 0.17), Vector3(0, 0.018, -0.205), Color("303336"))
+	_rail(k, -0.29, -0.12, 0.044)
+	for x in [-0.025, 0.025]:
+		k.box(Vector3(0.006, 0.018, 0.165), Vector3(x, 0.018, -0.205), BLACK)
+	k.prof([[-0.16, -0.006], [-0.185, -0.006], [-0.195, -0.085], [-0.168, -0.085]], 0.024, BLACK)  # punho frontal
+	k.prof([[-0.295, 0.035], [-0.30, 0.052], [-0.32, 0.052], [-0.33, 0.02], [-0.295, 0.0]], 0.016, BLACK)  # massa rebatida
+	k.cyl(0.009, 0.0085, Vector3(0, 0.018, -0.28), Vector3(0, 0.018, -0.47), STEEL)
+	k.cyl(0.0115, 0.0115, Vector3(0, 0.018, -0.465), Vector3(0, 0.018, -0.50), BLACK)
+	k.cyl(0.0117, 0.0117, Vector3(0, 0.018, -0.50), Vector3(0, 0.018, -0.52), TIP)
+	# tubo e coronha retrátil
+	k.cyl(0.015, 0.015, Vector3(0, 0.018, 0.10), Vector3(0, 0.018, 0.24), BLACK)
+	k.prof([[0.16, 0.038], [0.30, 0.04], [0.30, -0.10], [0.28, -0.10], [0.245, -0.012], [0.16, -0.008]], 0.034, BLACK)
+	# red dot
+	k.box(Vector3(0.03, 0.012, 0.06), Vector3(0, 0.056, -0.02), BLACK)
+	k.box(Vector3(0.004, 0.04, 0.034), Vector3(0.017, 0.082, -0.02), BLACK)
+	k.box(Vector3(0.004, 0.04, 0.034), Vector3(-0.017, 0.082, -0.02), BLACK)
+	k.box(Vector3(0.038, 0.004, 0.034), Vector3(0, 0.103, -0.02), BLACK)
+	k.node(n, "", sh)
+	var m := Kit.new()
+	m.prof([[-0.055, -0.04], [-0.11, -0.04], [-0.118, -0.12], [-0.135, -0.195], [-0.083, -0.21], [-0.062, -0.12]], 0.022, Color("4a4d50"))
+	m.node(n, "mag", sh)
+
+static func _sr25(n: Node3D, sh: bool) -> void:
+	var k := Kit.new()
+	_ar(k, true)
+	_rail(k, -0.42, 0.09, 0.044)
+	k.cyl(0.027, 0.027, Vector3(0, 0.016, -0.165), Vector3(0, 0.016, -0.42), Color("303336"), 12)
+	for i in 6:
+		k.box(Vector3(0.056, 0.008, 0.022), Vector3(0, 0.016, -0.20 - i * 0.036), BLACK)
+	k.cyl(0.0115, 0.010, Vector3(0, 0.018, -0.42), Vector3(0, 0.018, -0.69), STEEL)
+	k.box(Vector3(0.018, 0.034, 0.03), Vector3(0, 0.03, -0.45), BLACK)
+	k.cyl(0.0125, 0.0125, Vector3(0, 0.018, -0.67), Vector3(0, 0.018, -0.72), BLACK)
+	k.cyl(0.0127, 0.0127, Vector3(0, 0.018, -0.72), Vector3(0, 0.018, -0.74), TIP)
+	# coronha fixa
+	k.prof([[0.10, 0.036], [0.36, 0.03], [0.365, -0.10], [0.345, -0.105], [0.22, -0.035], [0.10, -0.01]], 0.036, BLACK)
+	k.box(Vector3(0.03, 0.018, 0.11), Vector3(0, 0.042, 0.22), BLACK)
+	# bipé dobrado
+	for x in [-0.018, 0.018]:
+		k.cyl(0.005, 0.005, Vector3(x, -0.016, -0.40), Vector3(x, -0.022, -0.20), STEEL, 6)
+	_scope(k, 0.092, -0.10, 0.06)
+	k.node(n, "", sh)
+	var m := Kit.new()
+	m.prof([[-0.055, -0.04], [-0.145, -0.04], [-0.15, -0.165], [-0.062, -0.17]], 0.026, Color("4a4d50"))
+	m.node(n, "mag", sh)
+
+static func _m249(n: Node3D, sh: bool) -> void:
+	var k := Kit.new()
+	k.box(Vector3(0.046, 0.075, 0.38), Vector3(0, 0.005, -0.06), Color("2f3234"))           # receptor
+	k.prof([[0.09, 0.043], [0.09, 0.06], [-0.10, 0.075], [-0.20, 0.07], [-0.22, 0.043]], 0.05, BLACK)  # tampa de alimentação
+	k.box(Vector3(0.07, 0.012, 0.07), Vector3(-0.012, 0.03, -0.13), STEEL)                  # bandeja
+	_grip(k, BLACK)
+	k.prof([[-0.25, 0.03], [-0.25, -0.035], [-0.41, -0.028], [-0.43, 0.02]], 0.052, OLIVE)      # guarda-mão
+	k.cyl(0.012, 0.011, Vector3(0, 0.03, -0.25), Vector3(0, 0.03, -0.66), STEEL)
+	k.cyl(0.008, 0.008, Vector3(0, -0.004, -0.41), Vector3(0, -0.004, -0.52), STEEL, 8)      # tubo de gás
+	k.box(Vector3(0.016, 0.05, 0.022), Vector3(0, 0.013, -0.52), BLACK)
+	k.prof([[-0.60, 0.035], [-0.607, 0.10], [-0.615, 0.10], [-0.63, 0.035]], 0.008, BLACK)     # massa
+	k.cyl(0.015, 0.015, Vector3(0, 0.03, -0.64), Vector3(0, 0.03, -0.695), BLACK)
+	k.cyl(0.0152, 0.0152, Vector3(0, 0.03, -0.695), Vector3(0, 0.03, -0.72), TIP)
+	# alça de transporte
+	k.box(Vector3(0.012, 0.05, 0.012), Vector3(0.012, 0.062, -0.29), BLACK)
+	k.cyl(0.012, 0.012, Vector3(0.012, 0.092, -0.27), Vector3(0.012, 0.092, -0.38), BLACK, 8)
+	# coronha
+	k.prof([[0.13, 0.035], [0.36, 0.03], [0.37, -0.09], [0.34, -0.095], [0.27, -0.03], [0.13, -0.03]], 0.04, BLACK)
+	# bipé
+	for s in [-1.0, 1.0]:
+		k.cyl(0.006, 0.005, Vector3(s * 0.01, -0.02, -0.47), Vector3(s * 0.03, -0.035, -0.26), STEEL, 6)
+	k.box(Vector3(0.036, 0.03, 0.05), Vector3(0, 0.092, -0.03), BLACK)                       # mira
+	k.node(n, "", sh)
+	var m := Kit.new()
+	m.box(Vector3(0.09, 0.13, 0.15), Vector3(-0.012, -0.10, -0.135), OLIVE)
+	m.box(Vector3(0.094, 0.012, 0.154), Vector3(-0.012, -0.04, -0.135), Color("454830"))
+	for i in 5:
+		m.cyl(0.006, 0.006, Vector3(-0.045 - 0.004 * i, -0.03 + i * 0.013, -0.15), Vector3(-0.045 - 0.004 * i, -0.03 + i * 0.013, -0.10), Color("b9924a"), 6)
+	m.node(n, "mag", sh)
+
+static func _m24(n: Node3D, sh: bool) -> void:
+	var k := Kit.new()
+	# coronha inteiriça
+	k.prof([[-0.40, 0.012], [-0.41, -0.012], [-0.38, -0.028], [-0.12, -0.034], [-0.05, -0.036], [0.02, -0.034], [0.05, -0.05], [0.075, -0.115],
+		[0.115, -0.11], [0.12, -0.05], [0.17, -0.045], [0.40, -0.10], [0.42, -0.095], [0.415, 0.022], [0.20, 0.018], [0.13, 0.0], [0.09, 0.012]], 0.044, OLIVE)
+	k.box(Vector3(0.036, 0.13, 0.016), Vector3(0, -0.038, 0.424), BLACK)
+	k.prof([[0.02, -0.034], [-0.06, -0.034], [-0.055, -0.06], [0.015, -0.062], [0.015, -0.055], [-0.048, -0.054], [-0.05, -0.04], [0.02, -0.04]], 0.01, BLACK)
+	k.box(Vector3(0.006, 0.018, 0.006), Vector3(0, -0.044, -0.015), STEEL)
+	k.cyl(0.0165, 0.0165, Vector3(0, 0.025, 0.09), Vector3(0, 0.025, -0.16), STEEL, 12)
+	k.cyl(0.015, 0.0105, Vector3(0, 0.025, -0.16), Vector3(0, 0.025, -0.78), Color("33373a"), 12)
+	k.cyl(0.0108, 0.0108, Vector3(0, 0.025, -0.78), Vector3(0, 0.025, -0.80), TIP, 12)
+	k.box(Vector3(0.028, 0.012, 0.09), Vector3(0, -0.04, -0.10), BLACK)
+	for x in [-0.02, 0.02]:
+		k.cyl(0.005, 0.005, Vector3(x, -0.034, -0.37), Vector3(x, -0.045, -0.17), STEEL, 6)
+	_scope(k, 0.088, -0.10, 0.07, 0.016)
+	k.node(n, "", sh)
+	var b := Kit.new()
+	b.cyl(0.009, 0.009, Vector3(0, 0.025, 0.05), Vector3(0, 0.025, 0.125), Color("8d9296"), 10)
+	b.cyl(0.005, 0.005, Vector3(0.012, 0.022, 0.065), Vector3(0.05, 0.0, 0.075), Color("8d9296"), 8)
+	b.cyl(0.010, 0.010, Vector3(0.046, 0.002, 0.074), Vector3(0.062, -0.007, 0.078), BLACK, 8)
+	b.node(n, "bolt", sh)
+	var m := Kit.new()
+	m.box(Vector3(0.024, 0.05, 0.06), Vector3(0, -0.055, -0.10), BLACK)
+	m.node(n, "mag", sh)
+
+## Braços em primeira pessoa segurando a arma.
+static func arms(n: Node3D, cls: String) -> void:
+	var fore: float = {"assault": -0.20, "dmr": -0.27, "support": -0.33, "sniper": -0.24}[cls]
+	var k := Kit.new()
+	var glove := Color("3a3a30")
+	var sleeve := Color("5b6040")
+	k.cyl(0.036, 0.045, Vector3(0.012, -0.10, 0.075), Vector3(0.12, -0.24, 0.36), sleeve, 9)
+	k.box(Vector3(0.05, 0.085, 0.05), Vector3(0.002, -0.075, 0.045), glove, Basis(Vector3.RIGHT, -0.35))
+	k.box(Vector3(0.016, 0.018, 0.06), Vector3(0.016, -0.035, 0.0), glove)
+	k.box(Vector3(0.066, 0.034, 0.085), Vector3(0, -0.035, fore), glove)
+	k.box(Vector3(0.014, 0.05, 0.07), Vector3(-0.032, -0.008, fore), glove)
+	k.cyl(0.034, 0.046, Vector3(-0.02, -0.055, fore + 0.03), Vector3(-0.22, -0.26, fore + 0.42), sleeve, 9)
+	k.node(n, "arms", false)
+
+# ---------- jogador visto de fora ----------
+static func soldier(n: Node3D, cls: String, team: Color, camo: Color) -> Dictionary:
+	var dark := camo.darkened(0.28)
+	var vest := Color("4b4c36")
+	var body := Node3D.new()
+	n.add_child(body)
+	var k := Kit.new()
+	# origem do tronco no quadril (y = 0)
+	k.box(Vector3(0.34, 0.16, 0.22), Vector3(0, 0.05, 0), dark)
+	k.box(Vector3(0.38, 0.44, 0.23), Vector3(0, 0.33, 0), camo)
+	k.box(Vector3(0.40, 0.34, 0.29), Vector3(0, 0.34, 0), vest)
+	for x in [-0.12, 0.0, 0.12]:
+		k.box(Vector3(0.10, 0.13, 0.06), Vector3(x, 0.25, -0.165), vest.darkened(0.2))
+	k.box(Vector3(0.28, 0.32, 0.12), Vector3(0, 0.36, 0.19), vest.darkened(0.15))
+	k.cyl(0.055, 0.055, Vector3(0, 0.52, 0), Vector3(0, 0.62, 0), Color("a07a5f"), 8)
+	k.box(Vector3(0.16, 0.19, 0.18), Vector3(0, 0.71, -0.01), Color("a07a5f"))
+	k.box(Vector3(0.17, 0.06, 0.05), Vector3(0, 0.735, -0.095), Color("1b1d20"))             # óculos de proteção
+	k.box(Vector3(0.165, 0.08, 0.05), Vector3(0, 0.65, -0.09), dark)                         # máscara
+	k.cyl(0.118, 0.125, Vector3(0, 0.76, 0), Vector3(0, 0.81, 0), camo, 10)
+	k.cyl(0.125, 0.07, Vector3(0, 0.81, 0), Vector3(0, 0.89, 0), camo, 10)
+	k.cyl(0.128, 0.128, Vector3(0, 0.775, 0), Vector3(0, 0.80, 0), team, 10)                 # faixa do time
+	# braços já na posição de tiro
+	for s in [-1.0, 1.0]:
+		k.cyl(0.065, 0.055, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), camo, 8)
+		k.cyl(0.068, 0.066, Vector3(s * 0.235, 0.45, -0.02), Vector3(s * 0.242, 0.39, -0.045), team, 8)   # braçadeira
+	k.cyl(0.052, 0.04, Vector3(0.25, 0.27, -0.10), Vector3(0.12, 0.40, -0.24), camo, 8)
+	k.cyl(0.052, 0.04, Vector3(-0.25, 0.27, -0.10), Vector3(0.05, 0.42, -0.48), camo, 8)
+	k.node(body, "torso")
+	var g := gun(cls)
+	g.position = Vector3(0.10, 0.49, -0.24)
+	body.add_child(g)
+	var legs := []
+	for s in [-1.0, 1.0]:
+		var hip := Node3D.new()
+		hip.position = Vector3(s * 0.10, 0, 0)
+		body.add_child(hip)
+		var a := Kit.new()
+		a.cyl(0.095, 0.07, Vector3.ZERO, Vector3(0, -0.42, 0), camo, 8)
+		a.node(hip)
+		var knee := Node3D.new()
+		knee.position = Vector3(0, -0.42, 0)
+		hip.add_child(knee)
+		var b := Kit.new()
+		b.cyl(0.07, 0.055, Vector3.ZERO, Vector3(0, -0.38, 0), camo, 8)
+		b.box(Vector3(0.11, 0.12, 0.05), Vector3(0, -0.02, -0.06), vest)
+		b.box(Vector3(0.105, 0.09, 0.26), Vector3(0, -0.41, -0.04), Color("2b2620"))
+		b.node(knee)
+		legs.append([hip, knee])
+	# pano vermelho de eliminado
+	var arm := Node3D.new()
+	arm.position = Vector3(-0.23, 0.50, 0)
+	body.add_child(arm)
+	var r := Kit.new()
+	r.cyl(0.055, 0.05, Vector3.ZERO, Vector3(0, 0.55, 0), camo, 8)
+	r.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.60, 0), Color("e0201b"))
+	r.node(arm)
+	arm.visible = false
+	return {"body": body, "gun": g, "legs": legs, "rag": arm}

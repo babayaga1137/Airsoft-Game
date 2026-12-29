@@ -1,0 +1,72 @@
+class_name Roster
+extends RefCounted
+## Classes de jogador. Energia e papel definidos no game design; cadência, carregador e
+## peso de BB seguem réplicas e regras de campo; dispersão calibrada por Monte Carlo
+## (tools/calibrate.gd) para o agrupamento-alvo de cada classe. Ver DESIGN.md.
+
+const ORDER := ["assault", "dmr", "support", "sniper"]
+const CLASSES := {
+	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "dot", "zoom": [1.6, 1.6],
+		"reload": 2.4, "spare": 6, "speed": 1.0, "range": [12.0, 40.0], "limit": 99,
+		"group": "40 cm a 30 m", "text": "Rajadas rápidas e mobilidade. Forte até uns 40 m. Avança e flanqueia."},
+	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 6.0],
+		"reload": 2.8, "spare": 5, "speed": 0.93, "range": [25.0, 58.0], "limit": 99,
+		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
+	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S", "optic": "dot", "zoom": [1.4, 1.4],
+		"reload": 6.5, "spare": 2, "speed": 0.8, "range": [15.0, 45.0], "limit": 1,
+		"group": "60 cm a 30 m", "text": "Volume de fogo para prender o adversário no abrigo. Um por equipe."},
+	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N", "optic": "scope", "zoom": [3.0, 12.0],
+		"reload": 3.2, "spare": 6, "speed": 0.95, "range": [38.0, 72.0], "limit": 99,
+		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
+}
+const PRESETS := {
+	"Assault (M4)": {"type": "AEG", "fire_mode": "auto", "cycle": 1.0 / 15.0, "mag": 120, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
+		"sd_speed": 2.0, "sd_hop": 0.09, "sd_axis_deg": 5.6, "sd_bore": 2.3},
+	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.28, "mag": 100, "energy": 1.9, "mass_g": 0.36, "zero_dist": 50.0,
+		"sd_speed": 1.0, "sd_hop": 0.027, "sd_axis_deg": 1.6, "sd_bore": 0.65},
+	"Support (M249)": {"type": "AEG", "fire_mode": "auto", "cycle": 1.0 / 22.0, "mag": 1200, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
+		"sd_speed": 2.6, "sd_hop": 0.13, "sd_axis_deg": 7.5, "sd_bore": 4.0},
+	"Sniper (M24)": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 1.4, "mag": 28, "energy": 2.4, "mass_g": 0.45, "zero_dist": 60.0,
+		"sd_speed": 0.7, "sd_hop": 0.018, "sd_axis_deg": 1.0, "sd_bore": 0.3},
+}
+## Composição automática dos bots, em ordem de entrada.
+const FILL := ["assault", "support", "dmr", "assault", "sniper", "assault", "dmr", "assault", "assault", "sniper", "assault", "dmr"]
+const NAMES := ["Gralha", "Pinhão", "Quati", "Jacu", "Graxaim", "Tatu", "Cutia", "Bugio", "Tucano", "Irara", "Puma", "Serelepe",
+	"Curucaca", "Caninana", "Jaguar", "Ouriço", "Surucuá", "Veado", "Lontra", "Coruja", "Paca", "Urutu", "Gavião", "Tamanduá"]
+
+static func apply(l: Loadout, cls: String) -> void:
+	var p: String = CLASSES[cls].preset
+	l.name = p
+	for k in PRESETS[p]:
+		l.set(k, PRESETS[p][k])
+	l.axis_tilt = 0.0
+
+## Réplica pronta: hop e zero ajustados para o ar do dia.
+static func make(cls: String, air: Air) -> Loadout:
+	var l := Loadout.new()
+	apply(l, cls)
+	var calm := air.calm()
+	l.set_hop(Solver.auto_hop(l, calm))
+	l.zero_elev = Solver.elevation_for(l, calm, l.zero_dist)
+	return l
+
+static func of(preset: String) -> String:
+	for c in CLASSES:
+		if CLASSES[c].preset == preset:
+			return c
+	return "sniper"
+
+## Classes dos bots de um time que já tem `taken` (respeita o limite por classe).
+static func squad(n: int, taken: Array) -> Array:
+	var out := []
+	var count := {}
+	for c in taken:
+		count[c] = count.get(c, 0) + 1
+	var i := 0
+	while out.size() < n:
+		var c: String = FILL[i % FILL.size()]
+		i += 1
+		if count.get(c, 0) < CLASSES[c].limit:
+			out.append(c)
+			count[c] = count.get(c, 0) + 1
+	return out

@@ -1,0 +1,112 @@
+class_name Nav
+extends RefCounted
+## Navegação em grade (A* nativo do Godot) e pontos de abrigo.
+
+const LIM := 81
+const HASH := 10.0
+
+var grid := AStarGrid2D.new()
+var covers: Array = []            ## {id, c, r, half, n, low}
+var _hash := {}
+var claims := {}                  ## id do abrigo -> quem ocupa
+
+func build(obst: Array) -> void:
+	grid.region = Rect2i(-LIM, -LIM, LIM * 2 + 1, LIM * 2 + 1)
+	grid.cell_size = Vector2.ONE
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	grid.update()
+	for o in obst:
+		var c: Vector2 = o.c
+		var reach: float = (o.half.length() if o.has("half") else o.r) + 0.3
+		for i in range(floori(c.x - reach), ceili(c.x + reach) + 1):
+			for j in range(floori(c.y - reach), ceili(c.y + reach) + 1):
+				if grid.is_in_bounds(i, j) and _inside(o, Vector2(i, j), 0.3):
+					grid.set_point_solid(Vector2i(i, j))
+		var low: bool = o.get("low", false)
+		if (o.has("half") or o.r >= 0.17) and absf(c.x) < LIM - 3 and absf(c.y) < LIM - 3:
+			var k := {"id": covers.size(), "c": c, "r": o.get("r", 0.0), "low": low}
+			if o.has("half"):
+				k.half = o.half
+				k.n = o.n
+			covers.append(k)
+			var h := Vector2i(floori(c.x / HASH), floori(c.y / HASH))
+			if not _hash.has(h):
+				_hash[h] = []
+			_hash[h].append(k)
+
+static func _inside(o: Dictionary, p: Vector2, m: float) -> bool:
+	var d: Vector2 = p - o.c
+	if o.has("half"):
+		var n: Vector2 = o.n
+		return absf(d.dot(n)) < o.half.y + m and absf(d.dot(n.orthogonal())) < o.half.x + m
+	return d.length() < o.r + m
+
+func free_near(p: Vector2) -> Vector2:
+	var c := Vector2i(p.round()).clamp(Vector2i(-LIM + 3, -LIM + 3), Vector2i(LIM - 3, LIM - 3))
+	for r in 6:
+		for i in range(-r, r + 1):
+			for j in range(-r, r + 1):
+				if maxi(absi(i), absi(j)) == r and grid.is_in_boundsv(c + Vector2i(i, j)) and not grid.is_point_solid(c + Vector2i(i, j)):
+					return Vector2(c + Vector2i(i, j))
+	return Vector2(c)
+
+## Caminho suavizado. `avoid`: centro de uma zona perigosa a contornar.
+func path(from: Vector2, to: Vector2, avoid := Vector2.INF, radius := 0.0) -> PackedVector2Array:
+	var a := Vector2i(free_near(from))
+	var b := Vector2i(free_near(to))
+	var box := Rect2i()
+	if avoid != Vector2.INF:
+		box = Rect2i(Vector2i(avoid) - Vector2i.ONE * int(radius), Vector2i.ONE * int(radius) * 2).intersection(grid.region)
+		grid.fill_weight_scale_region(box, 6.0)
+	var raw := grid.get_point_path(a, b)
+	if avoid != Vector2.INF:
+		grid.fill_weight_scale_region(box, 1.0)
+	if raw.size() < 3 or avoid != Vector2.INF:
+		if raw.size() > 0 and to.distance_to(raw[-1]) < 1.0:
+			raw[-1] = to
+		return raw
+	var o := PackedVector2Array([raw[0]])
+	var i := 0
+	while i < raw.size() - 1:
+		var j := mini(i + 12, raw.size() - 1)
+		while j > i + 1 and not clear(raw[i], raw[j]):
+			j -= 1
+		o.append(raw[j])
+		i = j
+	if to.distance_to(o[-1]) < 1.0:
+		o[-1] = to
+	return o
+
+func clear(a: Vector2, b: Vector2) -> bool:
+	var n := ceili(a.distance_to(b) * 2.0)
+	for i in n + 1:
+		if grid.is_point_solid(Vector2i(a.lerp(b, float(i) / maxi(n, 1)).round())):
+			return false
+	return true
+
+func near(p: Vector2, radius: float) -> Array:
+	var o := []
+	for i in range(floori((p.x - radius) / HASH), floori((p.x + radius) / HASH) + 1):
+		for j in range(floori((p.y - radius) / HASH), floori((p.y + radius) / HASH) + 1):
+			for k in _hash.get(Vector2i(i, j), []):
+				if k.c.distance_to(p) < radius:
+					o.append(k)
+	return o
+
+## Onde ficar atrás do abrigo k contra uma ameaça em t: {hide, peeks, low} ou {}.
+static func spot(k: Dictionary, t: Vector2) -> Dictionary:
+	var d: Vector2 = (k.c - t).normalized()
+	if k.has("half"):
+		var n: Vector2 = k.n
+		if absf(n.dot(d)) < 0.45:
+			return {}
+		if n.dot(d) < 0.0:
+			n = -n
+		var hide: Vector2 = k.c + n * (k.half.y + 0.42)
+		var e: Vector2 = n.orthogonal() * (k.half.x + 0.14)
+		return {"hide": hide, "peeks": [hide] if k.low else [hide + e, hide - e], "low": k.low}
+	var h: Vector2 = k.c + d * (k.r + 0.42)
+	var s: Vector2 = d.orthogonal() * (k.r + 0.2)
+	return {"hide": h, "peeks": [h + s, h - s], "low": false}

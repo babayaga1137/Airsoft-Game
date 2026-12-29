@@ -1,4 +1,4 @@
-# AirsoftSim 0.2
+# AirsoftSim 0.3
 
 Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, não por animação.
 
@@ -6,12 +6,16 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 1. Baixe o Godot 4.8 (versão padrão, sem .NET) em godotengine.org.
 2. Importar > escolha `project.godot` desta pasta > F5.
 
+## Partida
+Menu > Partida na mata: classe, tamanho dos times, nível da IA e modo. O design completo está em `DESIGN.md`.
+No estande, as teclas 1 a 4 trocam de classe. F3 mostra o desempenho.
+
 ## Versão para navegador
 `AirsoftSim.html` abre com dois cliques no Chrome ou Edge, sem instalar nada. Para gerar de novo:
 Projeto > Exportar > Navegador (o Godot pede para baixar os modelos de exportação) e sirva a pasta por HTTP.
 
 ## O que a física calcula
-Cada BB é uma esfera rígida com posição, velocidade e rotação, integrada por Runge-Kutta 4 a 240 Hz.
+Cada BB é uma esfera rígida com posição, velocidade e rotação, integrada por Runge-Kutta 4 (laboratório a 240 Hz; suas BBs a 120 Hz; BBs de bots a 30 Hz, com erro abaixo de 0,1 mm).
 
 | Efeito | Modelo | Base |
 |---|---|---|
@@ -51,4 +55,5 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - `bb_manager.gd` BBs em voo e colisões; `world.gd` cenários; `player.gd`, `bot.gd`, `hud.gd`, `panel.gd`, `main.gd`
 - `lab.gd` interface do laboratório; `lab_view.gd` vista 3D; `chart.gd` gráficos; `params.gd` controles e explicações
 - `scenario.gd` cenário e JSON; `track.gd` telemetria; `monte_carlo.gd` séries; `fit.gd` calibração; `validation.gd` testes
+- Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

@@ -1,198 +1,488 @@
 class_name Bot
 extends CharacterBody3D
-## Adversário: patrulha, percebe, engaja com a MESMA física de BB do jogador.
+## Jogador controlado pela IA. Recebe um papel do Squad e resolve sozinho o resto:
+## perceber, achar abrigo, espiar, atirar, recarregar, reagir à supressão.
 
-signal eliminated(bot)
+const EYE := {"em pé": 1.60, "agachado": 1.02, "deitado": 0.34}
+const PACE := {"em pé": 1.0, "agachado": 0.5, "deitado": 0.18}
+## Dificuldade: erro de mira (mrad), reação (s), visão, recuperação da supressão
+const SKILL := {"Recruta": [15.0, 0.85, 0.5, 0.15], "Veterano": [10.0, 0.5, 0.75, 0.22], "Elite": [5.5, 0.28, 1.15, 0.32]}
 
+var game: Match
+var squad: Squad
+var foe: Squad
 var world: World
+var nav: Nav
 var bbs: BBManager
-var player: Player
 var sfx: Sfx
 var gun: Loadout
-var table: Array = []            ## [distância, elevação (mrad), tempo de voo]
-var state := "patrulha"          ## patrulha, alerta, combate, fora
-var suspicion := 0.0
-var goal := Vector3.ZERO
-var last_seen := Vector3.ZERO
-var _think := 0.0
+var table: Array = []
+var team := 0
+var cls := "assault"
+var nick := ""
+var skill := "Veterano"
+
+# estado comum a Player e Bot
+var alive := true
+var stance := "em pé"
+var eye := 1.6
+var speed := 0.0
+var supp := 0.0                 ## supressão 0..1
+var kills := 0
+var deaths := 0
+var ammo := 0
+var spare := 0
+var reload_t := 0.0
+
+# ordem do time
+var task := ""
+var post := Vector2.ZERO
+var face := Vector2.ZERO
+var legs_wp: Array = []         ## etapas do flanco
+var stage := 0
+var flank_f := Vector2.INF
 var _wait := 0.0
+
+# percepção
+var aware := {}
+var target: Node3D
+var seen := false
+var seen_h := 1.0
+var _seen_t := 0.0              ## tempo contínuo vendo o alvo
+var _seen_at := -99.0
+
+# movimento e abrigo
+var path := PackedVector2Array()
+var _pi := 0
+var dest := Vector2.INF
+var run := false
+var cov := {}
+var cov_k: Variant = null
+var out := false
+var peek_t := 0.0
+var pside := 0
+var _cov_cd := 0.0
+var _blind := 0
+var _arrived := false
+var _hop := 0.0                  ## lance: até quando fica neste abrigo antes do próximo
+
+# mira e tiro
+var yaw := 0.0
+var pitch := 0.0
+var _err := Vector2.ZERO
+var _err_to := Vector2.ZERO
+var _err_t := 0.0
+var _cool := 0.0
 var _burst := 0
-var _next_shot := 0.0
-var _engaged := 0.0
-var _lost := 0.0
-var _out := 0.0
-var _seen := false
-var _stuck := 0.0
-var _arm: Node3D
+var _settle := 0.0
+var _lane := false              ## linha de tiro livre (avaliada 5x por segundo)
+var _supp_ok := false
+var _shots := 0
+
+var _think := 0.0
+var _body: Dictionary
+var _cap := CapsuleShape3D.new()
+var _col := CollisionShape3D.new()
+var _step := 0.0
+var _crouch := 0.0
+var _prone := 0.0
+var _out_t := 0.0
+var _snd := 0.0
 
 func _ready() -> void:
 	set_meta("kind", "corpo")
-	var c := CapsuleShape3D.new()
-	c.radius = 0.25
-	c.height = 1.78
-	var cs := CollisionShape3D.new()
-	cs.shape = c
-	cs.position.y = 0.89
-	add_child(cs)
-	var camo := [Color(0.27, 0.30, 0.18), Color(0.33, 0.28, 0.19), Color(0.22, 0.25, 0.20)].pick_random() as Color
-	world.box(Vector3(0.44, 0.62, 0.26), Vector3(0, 1.17, 0), camo, "", self)
-	world.box(Vector3(0.48, 0.40, 0.32), Vector3(0, 1.22, 0), Color(0.18, 0.2, 0.13), "", self)
-	for x in [-0.11, 0.11]:
-		world.box(Vector3(0.17, 0.86, 0.2), Vector3(x, 0.43, 0), camo.darkened(0.15), "", self)
-	world.box(Vector3(0.2, 0.24, 0.22), Vector3(0, 1.62, 0), Color(0.62, 0.48, 0.38), "", self)
-	world.box(Vector3(0.24, 0.13, 0.27), Vector3(0, 1.72, 0), camo.darkened(0.25), "", self)
-	world.box(Vector3(0.05, 0.09, 0.75), Vector3(0.14, 1.38, -0.42), Color(0.07, 0.07, 0.07), "", self)
-	_arm = world.box(Vector3(0.1, 0.55, 0.1), Vector3(-0.28, 1.72, 0), camo, "", self)
-	world.box(Vector3(0.3, 0.22, 0.03), Vector3(0, 0.35, 0), Color(0.9, 0.05, 0.05), "", _arm)
-	_arm.visible = false
+	collision_layer = 2
+	collision_mask = 0
+	_cap.radius = 0.24
+	_cap.height = 1.76
+	_col.shape = _cap
+	_col.position.y = 0.88
+	add_child(_col)
+	var camo: Color = [Color("6b6f48"), Color("7a6a48"), Color("5a6248")].pick_random()
+	_body = Kit.soldier(self, cls, Match.COLORS[team], camo)
 	_think = randf() * 0.2
-	_new_goal()
+	ammo = gun.mag
+	spare = Roster.CLASSES[cls].spare
+	yaw = PI if team == 1 else 0.0
 
-func _new_goal() -> void:
-	goal = global_position + Vector3(randf_range(-28, 28), 0, randf_range(-22, 28))
-	var to := player.global_position - global_position      # o time avança aos poucos
-	goal += to.normalized() * randf_range(6.0, 20.0)
-	goal.x = clampf(goal.x, -72, 72)
-	goal.z = clampf(goal.z, -74, 74)
-	_wait = randf_range(1.0, 6.0)
+func p2() -> Vector2:
+	return Vector2(global_position.x, global_position.z)
 
-func hear(p: Vector3, radius: float) -> void:
-	if state == "fora":
+func ideal() -> float:
+	return {"assault": 24.0, "dmr": 38.0, "support": 28.0, "sniper": 52.0}[cls]
+
+func sees_focus() -> bool:
+	return seen or _supp_ok
+
+func _s(i: int) -> float:
+	return SKILL[skill][i]
+
+# ---------- ordens ----------
+func order(kind: String, pos: Vector2, look: Vector2) -> void:
+	if not alive:
 		return
-	var d := global_position.distance_to(p)
-	if d < radius:
-		suspicion = minf(suspicion + 0.35, 0.95)
-		if state == "patrulha":
-			state = "alerta"
-			_lost = 0.0
-		if state == "alerta":
-			last_seen = p + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * d * 0.25
-
-func near_miss(from: Vector3) -> void:
-	hear(from, 1000.0)
-
-func hit() -> void:
-	if state == "fora":
+	if kind != task:
+		if kind == "segurar":
+			squad.stats.angulos += 1
+		if kind == "avançar" or kind == "flanquear":
+			_leave_cover()
+		_arrived = false
+	elif post.distance_to(pos) < 9.0 and kind != "cobrir":
+		face = look
 		return
-	state = "fora"
-	collision_layer = 0
-	_arm.visible = true
-	sfx.play("hit", global_position + Vector3.UP * 1.6, 4.0)
-	eliminated.emit(self)
+	task = kind
+	post = pos.clamp(Vector2(-74, -76), Vector2(74, 76))
+	face = look
+	if kind != "flanquear":
+		legs_wp.clear()
+	if cov_k == null:
+		dest = Vector2.INF
+	_arrived = false
 
-## Fração do jogador que se enxerga através da folhagem (0 = oculto).
-func _visibility() -> float:
-	var eye := global_position + Vector3.UP * 1.62
+func flank(f: Vector2, d: Vector2, side: float, i: int) -> void:
+	if task == "flanquear" and (flank_f.distance_to(f) < 16.0 or stage >= 1 and flank_f.distance_to(f) < 30.0) and not legs_wp.is_empty():
+		face = f
+		return
+	order("flanquear", f, f)
+	flank_f = f
+	stage = 0
+	_wait = 0.0
+	var p := d.orthogonal() * side
+	var me := p2()
+	var near := me.lerp(f, 0.35) + p * (24.0 + i * 5.0)
+	legs_wp = [near, f + p * (21.0 + i * 4.0) - d * 2.0, f + p * 10.0 + d * (2.0 + i * 3.0)]
+
+# ---------- sentidos ----------
+func suppress(k: float, from: Node3D) -> void:
+	if not alive:
+		return
+	supp = minf(1.0, supp + k)
+	if is_instance_valid(from) and from.team != team:
+		squad.report(from, from.p2(), 5.0)
+		if target == null and randf() < 0.3:
+			face = from.p2()
+	if cov_k != null and out and supp > 0.5:
+		out = false
+		peek_t = randf_range(0.5, 1.1) * (1.0 + supp * 1.8)
+
+## Quanto se enxerga de `u` (0..1), considerando troncos e folhagem.
+func look_at_unit(u: Node3D) -> float:
+	var a := global_position + Vector3.UP * eye
 	var best := 0.0
-	for h in [player.eye, player.eye * 0.55]:
-		var p: Vector3 = player.global_position + Vector3.UP * h
-		var q := PhysicsRayQueryParameters3D.create(eye, p)
-		q.exclude = [get_rid(), player.get_rid()]
-		if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+	var space := get_world_3d().direct_space_state
+	for h: float in [u.eye - 0.02, u.eye * 0.62]:
+		var b: Vector3 = u.global_position + Vector3.UP * h
+		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty():
 			continue
-		var d := p - eye
+		var d := b - a
 		var len := d.length()
 		var inside := 0.0
-		var done := {}
-		for i in int(len / 2.0) + 1:
-			var c := eye + d * (i * 2.0 / len)
-			var cell: Variant = bbs.leaves.get(Vector2i(floori(c.x / 4.0), floori(c.z / 4.0)))
-			if cell == null:
+		var n := d / len
+		var last := Vector2i(9999, 9999)
+		var t := 0.0
+		while t < len:
+			var c := a + n * t
+			t += 2.5
+			var key := Vector2i(floori(c.x / 4.0), floori(c.z / 4.0))
+			if key == last:
 				continue
-			for l: Vector4 in cell:
-				if not done.has(l):
-					done[l] = true
-					inside += BBManager.chord(eye, d / len, len, l)
-		best = maxf(best, exp(-inside / 0.8))
+			last = key
+			for l: Vector4 in bbs.leaves.get(key, []):
+				# folhas entram em várias células: contar só na célula do centro mais próximo
+				inside += BBManager.chord(a, n, len, l) * 0.6
+		var v := exp(-inside / 0.9)
+		if v > best:
+			best = v
+			seen_h = h
 	return best
 
 func _perceive(dt: float) -> void:
-	var to := player.global_position - global_position
-	var d := to.length()
-	var vis := _visibility() if d < 90.0 and player.active else 0.0
-	_seen = vis > 0.15
-	var ang := (-global_basis.z).angle_to(to)
-	var fov := 1.0 if ang < 0.6 else (0.35 if ang < 1.4 else 0.0)
-	var st: float = {"em pé": 1.0, "agachado": 0.5, "deitado": 0.2}[player.stance]
-	var rate := vis * fov * st * (0.5 + player.move_speed * 0.7) * pow(18.0 / maxf(d, 4.0), 1.5)
-	suspicion = clampf(suspicion + rate * dt * (2.5 if state == "alerta" else 1.0) - 0.04 * dt, 0.0, 1.0)
-	if state != "combate" and suspicion >= 1.0:
-		state = "combate"
-		_engaged = 0.0
-		_next_shot = randf_range(0.5, 1.1)
-	if state == "combate":
-		if _seen:
-			last_seen = player.global_position
-			_lost = 0.0
-		else:
-			_lost += dt
-			if _lost > 5.0:
-				state = "alerta"
-				suspicion = 0.6
-				_lost = 0.0
-
-func _physics_process(dt: float) -> void:
-	var move := Vector3.ZERO
-	var speed := 1.3
-	var look := goal
-	if state == "fora":
-		_out += dt
-		look = Vector3(global_position.x * 3.0, 0, global_position.z)
-		move = look - global_position
-		if _out > 14.0:
-			queue_free()
-			return
+	var list := []
+	for u in foe.units:
+		if is_instance_valid(u) and u.alive:
+			var d := p2().distance_to(u.p2())
+			if d < 85.0:
+				var to: Vector2 = u.p2() - p2()
+				var ang := absf(angle_difference(yaw, atan2(-to.x, -to.y)))
+				if ang < 1.35 or d < 6.0:
+					list.append([d * (1.0 + ang) * (0.6 if u == target else 1.0), u, d, ang])
+	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for u in aware.keys():
+		aware[u] = aware[u] - 0.10 * dt
+		if aware[u] <= 0.0 or not is_instance_valid(u) or not u.alive:
+			aware.erase(u)
+	var got: Node3D = null
+	for e in list.slice(0, 4):
+		var u: Node3D = e[1]
+		var v := look_at_unit(u)
+		if v < 0.12:
+			continue
+		var st: float = {"em pé": 1.0, "agachado": 0.55, "deitado": 0.25}[u.stance]
+		var rate: float = 3.2 * v * st * (0.45 + minf(u.speed, 4.0) * 0.45) * pow(20.0 / maxf(e[2], 5.0), 1.4) * (1.0 if e[3] < 0.55 else 0.35) * _s(2)
+		if squad.contacts.has(u) and squad.now() - squad.contacts[u].t < 6.0:
+			rate *= 2.5            # já avisaram: sabe onde procurar
+		if cls in ["sniper", "dmr"] and e[3] < 0.3:
+			rate *= 1.8            # luneta
+		aware[u] = minf(1.3, aware.get(u, 0.0) + rate * dt)
+		if aware[u] >= 1.0:
+			squad.report(u, u.p2(), 0.0)
+			if got == null:
+				got = u
+	if got:
+		if got != target:
+			_seen_t = 0.0
+			_settle = _s(1) * randf_range(0.8, 1.4) * (1.6 if cls == "sniper" else 1.0)
+		look_at_unit(got)              # atualiza a altura visível
+		target = got
+		seen = true
+		_seen_at = squad.now()
 	else:
-		_think -= dt
-		if _think <= 0.0:
-			_perceive(0.2)
-			_think = 0.2
-		match state:
-			"patrulha":
-				if _flat(goal) < 1.5:
-					_wait -= dt
-					rotation.y += sin(bbs.clock * 0.8 + get_instance_id() % 7) * dt * 0.8
-					if _wait <= 0.0:
-						_new_goal()
-				else:
-					move = goal - global_position
-			"alerta":
-				look = last_seen
-				_lost += dt
-				if _lost > 3.0 and _flat(last_seen) > 12.0:
-					move = last_seen - global_position
-					speed = 1.0
-				if _lost > 20.0:
-					state = "patrulha"
-					_lost = 0.0
-					_new_goal()
-			"combate":
-				look = last_seen
-				_engaged += dt
-				if _flat(last_seen) > 50.0 or not _seen:
-					move = last_seen - global_position
-					speed = 2.0
-				_shoot(dt)
-	move.y = 0.0
-	var dir := move.normalized() if move.length() > 0.3 else Vector3.ZERO
-	if _stuck > 0.6:                         # contornar troncos
-		dir = dir.rotated(Vector3.UP, 1.3)
-		_stuck += dt
-		if _stuck > 1.6:
-			_stuck = 0.0
-	velocity = Vector3(dir.x * speed, velocity.y - 9.8 * dt if not is_on_floor() else -0.5, dir.z * speed)
-	move_and_slide()
-	if dir != Vector3.ZERO and Vector2(get_real_velocity().x, get_real_velocity().z).length() < speed * 0.3:
-		_stuck += dt
-	if global_position.y < world.height(global_position.x, global_position.z) - 1.0:
-		global_position.y = world.height(global_position.x, global_position.z) + 0.2
-	if state != "patrulha" or dir != Vector3.ZERO:
-		var f := look - global_position if state != "patrulha" else dir
-		if Vector2(f.x, f.z).length() > 0.2:
-			rotation.y = lerp_angle(rotation.y, atan2(-f.x, -f.z), minf(1.0, dt * 5.0))
+		seen = false
+		if target and (not is_instance_valid(target) or not target.alive or squad.now() - _seen_at > 2.5):
+			target = null
 
-func _flat(p: Vector3) -> float:
-	return Vector2(p.x - global_position.x, p.z - global_position.z).length()
+func threat() -> Vector2:
+	if is_instance_valid(target):
+		return target.p2()
+	var best := INF
+	var o := Vector2.INF
+	for c in squad.recent(9.0):
+		var d := p2().distance_to(c.pos)
+		if d < best:
+			best = d
+			o = c.pos
+	return o
+
+# ---------- decisão (5x por segundo) ----------
+func _decide(dt: float) -> void:
+	var t := threat()
+	_cov_cd -= dt
+	if cov_k != null:
+		var ref := t if t != Vector2.INF else face
+		var s := Nav.spot(cov_k, ref)
+		if s.is_empty() or (t != Vector2.INF and t.distance_to(cov_k.c) < 3.0):
+			_leave_cover()
+		else:
+			cov = s
+	if reload_t <= 0.0 and spare > 0 and (ammo == 0 or (not seen and supp < 0.3 and ammo < gun.mag * 0.3)):
+		reload_t = Roster.CLASSES[cls].reload * randf_range(1.0, 1.25)
+		out = false
+		peek_t = reload_t
+	_friend_line(t)
+	if cov_k != null and _in_cover():
+		if seen or supp > 0.3 or task in ["segurar", "cobrir", "suprimir"]:
+			_adjust_post(t)
+			return
+		if task == "avançar" and _hop > 0.0:
+			_hop -= dt
+			_adjust_post(t)
+			return
+		_leave_cover()               # perigo passou: retoma o flanco ou o avanço
+	if supp > 0.55 and t != Vector2.INF and cov_k == null and _seek(p2(), t, 12.0, true):
+		return
+	if seen and task != "flanquear":
+		if cov_k == null and _cov_cd <= 0.0:
+			_seek(p2(), t, 10.0, false)
+		if cov_k == null:
+			dest = Vector2.INF
+			_set_stance("agachado" if p2().distance_to(t) > 12.0 else "em pé")
+		return
+	if seen and task == "flanquear":
+		# segue escondido enquanto o alvo não olha para cá
+		var d := p2().distance_to(t)
+		var to_me := p2() - t
+		var noticed := absf(angle_difference(target.yaw, atan2(-to_me.x, -to_me.y))) < 0.45 and d < 38.0
+		if d < 17.0 or noticed or stage >= 2:
+			dest = Vector2.INF
+			if cov_k == null and _cov_cd <= 0.0 and d > 9.0:
+				_seek(p2(), t, 6.0, false)
+			_set_stance("agachado" if d > 14.0 else "em pé")
+			return
+	match task:
+		"flanquear": _do_flank(dt)
+		"avançar":
+			if cov_k != null:            # a caminho do próximo abrigo
+				return
+			var left := p2().distance_to(post)
+			var near := t if t != Vector2.INF else squad.focus
+			if left > 5.0 and near != Vector2.INF and p2().distance_to(near) < 62.0:
+				# sob contato: avança por lances, de abrigo em abrigo
+				var to := (post - p2()).normalized()
+				if _seek(p2() + to * minf(left, 13.0), near, 8.5, false) and cov.hide.distance_to(post) < left - 2.0:
+					_hop = randf_range(1.2, 3.6)
+					return
+				_leave_cover()
+				_go(p2() + to * minf(left, 11.0), true)
+			elif left > 3.0:
+				_go(post, post.distance_to(game.base(team)) < 60.0 or p2().distance_to(game.base(team)) < 45.0)
+			else:
+				_set_stance("agachado")
+		_:
+			if cov_k != null:
+				return
+			if not _arrived:
+				if p2().distance_to(post) > 14.0:
+					_go(post, true)
+				else:
+					_arrived = true
+					if not _seek(post, t if t != Vector2.INF else face, 14.0, false):
+						_go(post, false)
+			elif p2().distance_to(post) < 2.0 or dest == Vector2.INF:
+				_set_stance("deitado" if cls == "sniper" and t != Vector2.INF and p2().distance_to(t) > 30.0 else "agachado")
+
+func _adjust_post(t: Vector2) -> void:
+	# abrigo ficou longe do posto, ou não dá para ver nada dele: procurar outro
+	if supp > 0.35 or _cov_cd > 0.0:
+		return
+	if p2().distance_to(post) > 24.0 and task != "flanquear" and not seen:
+		_leave_cover()
+		_arrived = false
+	elif _blind > 22 and t != Vector2.INF and task != "cobrir":
+		_blind = 0
+		_leave_cover()
+		_seek(post.lerp(t, 0.15), t, 16.0, false)
+
+func _do_flank(dt: float) -> void:
+	if legs_wp.is_empty() or stage >= legs_wp.size():
+		task = ""
+		return
+	var w: Vector2 = legs_wp[stage]
+	if p2().distance_to(w) < 2.5 or (dest == Vector2.INF and _wait > 0.0):
+		if stage == 1:
+			_set_stance("agachado")
+			face = flank_f
+			_wait += dt
+			# entra quando a base de fogo está atirando
+			if squad.now() - squad.last_supp > 2.5 and _wait < 5.0:
+				return
+			squad.stats.flancos += 1
+		_wait = 0.0
+		stage += 1
+		if stage >= legs_wp.size():
+			task = "segurar"
+			post = p2()
+			face = flank_f
+			_arrived = true
+			_seek(p2(), flank_f, 8.0, false)
+			return
+		w = legs_wp[stage]
+	_go(w, p2().distance_to(flank_f) > 24.0, flank_f)
+
+func _go(p: Vector2, r: bool, avoid := Vector2.INF) -> void:
+	run = r
+	_set_stance("em pé" if r or supp < 0.2 else "agachado")
+	if dest != Vector2.INF and dest.distance_to(p) < 2.0 and _pi < path.size():
+		return
+	dest = p
+	path = nav.path(p2(), p, avoid, 15.0 if avoid != Vector2.INF else 0.0)
+	_pi = 1 if path.size() > 1 else 0
+
+func _set_stance(s: String) -> void:
+	stance = s
+
+# ---------- abrigo ----------
+func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
+	_cov_cd = 1.5
+	var best := INF
+	var pick: Variant = null
+	var pick_s := {}
+	var rg: Array = Roster.CLASSES[cls].range
+	for k in nav.near(around, radius):
+		if is_instance_valid(nav.claims.get(k.id)) and nav.claims[k.id] != self:
+			continue
+		var s := Nav.spot(k, t)
+		if s.is_empty():
+			continue
+		var h: Vector2 = s.hide
+		var d := h.distance_to(t)
+		var c := p2().distance_to(h) * (1.4 if urgent else 0.6) + around.distance_to(h) * 0.5
+		c += maxf(0.0, rg[0] - d) * 0.5 + maxf(0.0, d - rg[1]) * 0.35
+		c -= minf(k.r, 0.4) * 6.0 + (2.0 if k.low else 0.0)
+		if not urgent and d < 8.0:
+			c += 15.0
+		for u in squad.units:
+			if u != self and is_instance_valid(u) and u.alive and u.p2().distance_to(h) < 3.5:
+				c += 6.0
+		if c < best:
+			best = c
+			pick = k
+			pick_s = s
+	if pick == null:
+		return false
+	_leave_cover()
+	cov_k = pick
+	cov = pick_s
+	nav.claims[pick.id] = self
+	_go(cov.hide, true)
+	out = false
+	peek_t = randf_range(0.2, 0.8)
+	pside = randi() % 2
+	_blind = 0
+	return true
+
+func _leave_cover() -> void:
+	if cov_k != null and nav.claims.get(cov_k.id) == self:
+		nav.claims.erase(cov_k.id)
+	cov_k = null
+	cov = {}
+	out = false
+
+func _in_cover() -> bool:
+	return cov_k != null and p2().distance_to(cov.hide) < 2.2
+
+func _cover_tick(dt: float) -> void:
+	peek_t -= dt
+	if reload_t > 0.0:
+		out = false
+	elif peek_t <= 0.0:
+		out = not out
+		if out:
+			var long := 2.4 if (cls in ["sniper", "support"] or task == "segurar" and not seen) else 1.0
+			peek_t = randf_range(1.6, 3.2) * long * (1.0 - supp * 0.7)
+			if not seen and randf() < 0.35:
+				pside = 1 - pside
+		else:
+			peek_t = randf_range(0.5, 1.4) * (1.0 + supp * 3.0) * (0.6 if not seen and supp < 0.1 else 1.0)
+	var goal: Vector2 = cov.peeks[pside % cov.peeks.size()] if out else cov.hide
+	dest = Vector2.INF
+	path = PackedVector2Array([p2(), goal])
+	_pi = 1
+	run = false
+	if cov.low:
+		stance = "em pé" if out else "agachado"
+	else:
+		stance = "agachado" if supp > 0.25 or cls == "sniper" or not out else "em pé"
+
+# ---------- tiro ----------
+## 5x por segundo: a linha de tiro está livre de companheiros e chega perto do alvo?
+func _friend_line(t: Vector2) -> void:
+	_lane = false
+	_supp_ok = false
+	var g := t if seen else squad.focus
+	if g == Vector2.INF:
+		return
+	var a := p2()
+	var d := g - a
+	var len := d.length()
+	d /= maxf(len, 0.01)
+	for u in squad.units:
+		if u != self and is_instance_valid(u) and u.alive:
+			var r: Vector2 = u.p2() - a
+			var x := r.dot(d)
+			if x > 0.3 and x < len and absf(r.dot(d.orthogonal())) < 0.45 + x * 0.025:
+				return
+	_lane = true
+	if not seen:
+		var o := global_position + Vector3.UP * eye
+		var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, _w3(g, 0.9), 1))
+		_supp_ok = h.is_empty() or o.distance_to(h.position) > len - 5.0
+		if cov_k != null and out:
+			_blind = 0 if _supp_ok else _blind + 1
+	else:
+		_blind = 0
+
+func _w3(p: Vector2, h: float) -> Vector3:
+	return Vector3(p.x, world.height(p.x, p.y) + h, p.y)
 
 func _solution(d: float) -> Vector2:
 	for i in range(1, table.size()):
@@ -201,24 +491,206 @@ func _solution(d: float) -> Vector2:
 			return Vector2(lerpf(table[i - 1][1], table[i][1], f), lerpf(table[i - 1][2], table[i][2], f))
 	return Vector2(table[-1][1], table[-1][2])
 
-func _shoot(dt: float) -> void:
-	_next_shot -= dt
-	if _next_shot > 0.0 or not _seen:
+func _aim(dt: float) -> void:
+	_cool = maxf(-0.05, _cool - dt)
+	_settle = maxf(0.0, _settle - dt)
+	var mz := global_position + Vector3.UP * (eye - 0.08)
+	var pt := Vector3.INF
+	var shoot := false
+	var supf := false
+	if seen and is_instance_valid(target):
+		pt = target.global_position + Vector3.UP * seen_h
+		_seen_t += dt
+		shoot = _lane and _settle <= 0.0
+	elif task in ["suprimir", "segurar"] and _supp_ok and not squad.recent(7.0).is_empty() and (cls == "support" or task == "suprimir"):
+		pt = _w3(squad.focus, 0.95)
+		supf = true
+		shoot = _lane
+	else:
+		var f := face
+		if dest != Vector2.INF and task in ["avançar", "flanquear"] and _pi < path.size() and squad.focus == Vector2.INF:
+			f = path[_pi] + (path[_pi] - p2()) * 4.0
+		var a := (f - p2()).rotated(sin(squad.now() * 0.7 + get_instance_id() % 9) * 0.22) if speed < 0.3 else f - p2()
+		if a.length() > 0.5:
+			pt = _w3(p2() + a.normalized() * 30.0, 1.2)
+	if pt == Vector3.INF:
 		return
-	var m := global_position + Vector3.UP * 1.45 - global_basis.z * 0.8
-	var target := player.global_position + Vector3.UP * player.eye * 0.75
-	var d := m.distance_to(target)
-	if d > 58.0:
+	var d := mz.distance_to(pt)
+	var sol := _solution(clampf(d, 10.0, 78.0))
+	if seen:
+		pt += Vector3(target.velocity.x, 0, target.velocity.z) * sol.y * 0.85
+	# erro de mira: vagueia, diminui com o tempo no alvo, cresce com movimento e supressão
+	_err_t -= dt
+	if _err_t <= 0.0:
+		_err_t = randf_range(0.18, 0.4)
+		var s: float = _s(0) * (1.0 + 2.2 * exp(-_seen_t / 0.9)) * (1.0 + speed * 0.6) * (1.0 + supp * 2.0)
+		if supf:
+			s = maxf(s, 16.0)
+		elif cls == "sniper":
+			s *= 0.55
+		elif cls == "dmr":
+			s *= 0.75
+		_err_to = Vector2(randfn(0, 1), randfn(0, 0.8)) * s * 1e-3
+	_err = _err.lerp(_err_to, minf(1.0, dt * 6.0))
+	var v := pt - mz
+	var ty := atan2(-v.x, -v.z)
+	var tp := atan2(v.y, Vector2(v.x, v.z).length())
+	var turn := dt * (7.5 if skill == "Elite" else 5.5)
+	yaw = rotate_toward(yaw, ty, turn * clampf(absf(angle_difference(yaw, ty)) * 2.0 + 0.25, 0.25, 1.0))
+	pitch = move_toward(pitch, tp, turn * 0.5)
+	if not shoot or reload_t > 0.0 or ammo <= 0 or _cool > 0.0:
 		return
-	var sol := _solution(maxf(d, 10.0))
-	target += player.velocity * Vector3(1, 0, 1) * sol.y * 0.8
-	var err := (5.0 + 9.0 * exp(-_engaged / 4.0)) * 1e-3
-	var b := Basis.looking_at(target - m)
-	b = b.rotated(b.x, sol.x * 1e-3 + randfn(0, err))
-	b = b.rotated(Vector3.UP, randfn(0, err))
-	bbs.fire(gun, m, b, self, false, global_position.y)
-	sfx.play("aeg", m)
-	if _burst <= 0:
-		_burst = randi_range(2, 5)
-	_burst -= 1
-	_next_shot = 0.11 if _burst > 0 else randf_range(0.7, 1.6)
+	if cov_k != null and _in_cover() and not out:
+		return
+	if stance == "em pé" and run and speed > 2.6:
+		return
+	if absf(angle_difference(yaw, ty)) > 0.03 or d > 80.0:
+		return
+	var rg: Array = Roster.CLASSES[cls].range
+	if not supf and d > rg[1] + 14.0:
+		return
+	var b := Basis(Vector3.UP, yaw + _err.x) * Basis(Vector3.RIGHT, tp + sol.x * 1e-3 + _err.y)
+	var at := mz - b.z * 0.55
+	bbs.fire(gun, at, b, self, false, global_position.y)
+	game.shot_fired(self, at)
+	ammo -= 1
+	_cool += gun.cycle
+	if supf or cls == "support":
+		squad.last_supp = squad.now()
+	if supf:
+		squad.stats.supressao += 1
+	if _snd <= 0.0:
+		_snd = 0.06
+		sfx.play("mola" if cls == "sniper" else "aeg", at, -2.0)
+	match cls:
+		"assault":
+			if _burst <= 0:
+				_burst = randi_range(3, 7) if d < 32.0 else randi_range(2, 4)
+			_burst -= 1
+			if _burst <= 0:
+				_cool = randf_range(0.3, 0.8) * (1.5 if supf else 1.0)
+		"support":
+			if _burst <= 0:
+				_burst = randi_range(14, 34)
+			_burst -= 1
+			if _burst <= 0:
+				_cool = randf_range(0.4, 1.0)
+		"dmr": _cool = randf_range(0.35, 0.8)
+		"sniper":
+			_cool = randf_range(1.7, 2.6)
+			_shots += 1
+			if _shots >= 3 and cov_k != null:       # muda de posição depois de alguns tiros
+				_shots = 0
+				_cov_cd = 0.0
+				_leave_cover()
+				_seek(post + Vector2(randf_range(-12, 12), randf_range(-6, 6)), threat() if threat() != Vector2.INF else face, 14.0, false)
+
+# ---------- quadro a quadro ----------
+func _physics_process(dt: float) -> void:
+	_snd -= dt
+	if not alive:
+		_walk_out(dt)
+		_animate(dt)
+		return
+	supp = maxf(0.0, supp - _s(3) * dt)
+	if reload_t > 0.0:
+		reload_t -= dt
+		if reload_t <= 0.0:
+			ammo = gun.mag
+			spare -= 1
+	_think -= dt
+	if _think <= 0.0:
+		_think += 0.2
+		_perceive(0.2)
+		_decide(0.2)
+	if _in_cover() and reload_t <= 0.0 or _in_cover():
+		_cover_tick(dt)
+	_move(dt)
+	_aim(dt)
+	_animate(dt)
+
+func _move(dt: float) -> void:
+	var v := Vector2.ZERO
+	if _pi < path.size() and (dest != Vector2.INF or _in_cover()):
+		var to := path[_pi] - p2()
+		if to.length() < (0.12 if _pi == path.size() - 1 else 0.6):
+			_pi += 1
+			if _pi >= path.size() and not _in_cover():
+				dest = Vector2.INF
+		else:
+			var sp: float = (4.4 if run else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed
+			v = to.normalized() * minf(sp, to.length() / dt)
+	for u in squad.units:                      # não andar um por cima do outro
+		if u != self and is_instance_valid(u) and u.alive:
+			var r: Vector2 = p2() - u.p2()
+			if r.length_squared() < 0.6 and r.length_squared() > 1e-4 and v != Vector2.ZERO:
+				v += r.normalized() * 0.9
+	var n := p2() + v * dt
+	if v != Vector2.ZERO and nav.grid.is_in_boundsv(Vector2i(n.round())):
+		global_position = Vector3(n.x, world.height(n.x, n.y), n.y)
+	velocity = Vector3(v.x, 0, v.y)
+	speed = v.length()
+
+func hit(_by: Node3D) -> void:
+	alive = false
+	deaths += 1
+	_leave_cover()
+	target = null
+	seen = false
+	collision_layer = 0
+	stance = "em pé"
+	_out_t = 0.0
+	(_body.rag as Node3D).visible = true
+	sfx.play("hit", global_position + Vector3.UP * 1.6, 2.0)
+
+func revive(p: Vector2) -> void:
+	alive = true
+	collision_layer = 2
+	supp = 0.0
+	aware.clear()
+	ammo = gun.mag
+	spare = Roster.CLASSES[cls].spare
+	reload_t = 0.0
+	task = ""
+	legs_wp.clear()
+	dest = Vector2.INF
+	path = PackedVector2Array()
+	(_body.rag as Node3D).visible = false
+	visible = true
+	global_position = _w3(p, 0.0)
+
+func _walk_out(dt: float) -> void:
+	_out_t += dt
+	if not visible:
+		return
+	if _out_t > 9.0:
+		visible = false
+		return
+	var to := game.base(team) - p2()
+	yaw = lerp_angle(yaw, atan2(-to.x, -to.y), minf(1.0, dt * 4.0))
+	pitch = 0.0
+	speed = 1.5 if _out_t > 1.0 else 0.0
+	var n := p2() + to.normalized() * speed * dt
+	global_position = Vector3(n.x, world.height(n.x, n.y), n.y)
+
+func _animate(dt: float) -> void:
+	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 8.0))
+	_crouch = move_toward(_crouch, 1.0 if stance == "agachado" else 0.0, dt * 4.0)
+	_prone = move_toward(_prone, 1.0 if stance == "deitado" else 0.0, dt * 2.5)
+	var h: float = {"em pé": 1.76, "agachado": 1.2, "deitado": 0.55}[stance]
+	if _cap.height != h:
+		_cap.height = h
+		_col.position.y = h * 0.5
+	rotation.y = yaw
+	var b: Node3D = _body.body
+	b.position.y = lerpf(lerpf(0.84, 0.48, _crouch), 0.2, _prone)
+	b.position.z = 0.0
+	b.rotation.x = -_prone * 1.38
+	(_body.gun as Node3D).rotation.x = pitch + _prone * 1.38
+	_step += speed * dt * 3.6
+	for i in 2:
+		var sw := sin(_step + i * PI) * clampf(speed / 3.0, 0.0, 1.0) * 0.65
+		var hip: Node3D = _body.legs[i][0]
+		var knee: Node3D = _body.legs[i][1]
+		hip.rotation.x = sw * (1.0 - _prone) + _crouch * (1.35 if i == 0 else 0.35)
+		knee.rotation.x = -maxf(0.0, -sw) * 1.1 - _crouch * (1.45 if i == 0 else 1.75)

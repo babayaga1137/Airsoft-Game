@@ -15,14 +15,7 @@ var _rows := {}
 var _quiet := false
 var pick := OptionButton.new()
 
-const PRESETS := {
-	"Sniper de ferrolho": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 1.25, "mag": 30, "energy": 2.0, "mass_g": 0.40, "zero_dist": 50.0,
-		"sd_speed": 0.6, "sd_hop": 0.015, "sd_axis_deg": 0.8, "sd_bore": 0.20},
-	"DMR semi": {"type": "AEG", "fire_mode": "semi", "cycle": 0.18, "mag": 120, "energy": 1.6, "mass_g": 0.36, "zero_dist": 45.0,
-		"sd_speed": 1.0, "sd_hop": 0.03, "sd_axis_deg": 1.5, "sd_bore": 0.4},
-	"AEG automática": {"type": "AEG", "fire_mode": "auto", "cycle": 0.065, "mag": 120, "energy": 1.2, "mass_g": 0.28, "zero_dist": 40.0,
-		"sd_speed": 1.2, "sd_hop": 0.045, "sd_axis_deg": 2.5, "sd_bore": 0.7},
-}
+const PRESETS := Roster.PRESETS
 const WEIGHTS: Array[float] = [0.20, 0.23, 0.25, 0.28, 0.30, 0.32, 0.36, 0.40, 0.43, 0.45, 0.46, 0.48, 0.50]
 
 func setup(loadout: Loadout, a: Air) -> void:

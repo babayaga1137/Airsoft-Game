@@ -10,11 +10,17 @@ var center := Label.new()
 var help := Label.new()
 var range_m := -1.0
 var msg_t := 0.0
+var game: Match
+var feed: Array = []             ## [texto, time, segundos restantes]
+var top := Label.new()
+var perf := Label.new()
+var _help_t := 0.0
+var board := RichTextLabel.new()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	for l: Label in [info, tele, center, help]:
+	for l: Label in [info, tele, center, help, top]:
 		l.add_theme_font_size_override("font_size", 17)
 		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 		l.add_theme_constant_override("outline_size", 6)
@@ -27,18 +33,52 @@ func _ready() -> void:
 	center.grow_horizontal = GROW_DIRECTION_BOTH
 	center.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center.add_theme_font_size_override("font_size", 26)
+	top.set_anchors_and_offsets_preset(PRESET_CENTER_TOP, PRESET_MODE_MINSIZE, 14)
+	top.grow_horizontal = GROW_DIRECTION_BOTH
+	top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_theme_font_size_override("font_size", 20)
+	perf.position = Vector2(18, 130)
+	perf.visible = false
+	add_child(perf)
+	board.bbcode_enabled = true
+	board.fit_content = true
+	board.scroll_active = false
+	board.custom_minimum_size = Vector2(760, 0)
+	board.set_anchors_and_offsets_preset(PRESET_CENTER)
+	board.grow_horizontal = GROW_DIRECTION_BOTH
+	board.grow_vertical = GROW_DIRECTION_BOTH
+	board.mouse_filter = MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.11, 0.12, 0.93)
+	sb.set_content_margin_all(20)
+	board.add_theme_stylebox_override("normal", sb)
+	board.visible = false
+	add_child(board)
 	help.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT, PRESET_MODE_MINSIZE, 18)
 	help.grow_horizontal = GROW_DIRECTION_BEGIN
+	set_help(false)
+
+func set_help(in_match: bool) -> void:
+	help.visible = true
+	_help_t = 14.0 if in_match else 1e9
 	help.text = """WASD mover   Shift correr
 C agachar   Z deitar
-Botão dir. luneta   Roda zoom
+Botão dir. mirar   Roda zoom
 Shift (na luneta) prender o ar
-Setas torre 0,1 mrad   0 zera torre
+Setas torre 0.1 mrad   0 zera torre
 R recarregar   B telêmetro
+""" + ("""Q marcar inimigo para o time
+Tab placar
+F1 ajuda   F3 desempenho   Esc menu""" if in_match else """1 a 4 trocar de classe
 Tab ajustar réplica, BB e ar
 V câmera lenta   T rastro   G seguir BB
 PgUp/PgDn alvo de papel   X limpar alvo
-F1 ocultar ajuda   Esc menu"""
+F1 ocultar ajuda   Esc menu""")
+
+func add_feed(t: String, team: int) -> void:
+	feed.append([t, team, 7.0])
+	if feed.size() > 6:
+		feed.pop_front()
 
 func say(t: String, dur := 3.0) -> void:
 	center.text = t
@@ -46,25 +86,71 @@ func say(t: String, dur := 3.0) -> void:
 
 func _process(dt: float) -> void:
 	msg_t -= dt
+	if _help_t > 0.0 and player and player.active:
+		_help_t -= dt
+		if _help_t <= 0.0:
+			help.visible = false      # some sozinha na partida; F1 mostra de novo
+	if perf.visible:
+		perf.text = "%d quadros/s   física %.1f ms   desenho %.1f ms   BBs %d" % [Engine.get_frames_per_second(),
+			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, bbs.shots.size()]
 	if msg_t <= 0.0:
 		center.text = ""
 	if player == null or not is_instance_valid(player):
 		return
 	var l := player.load_
 	var s := "%s   BB %.2f g   %.2f J   %s\n" % [l.name, l.mass_g, l.energy, player.stance]
-	s += "Munição %d/%d%s" % [player.ammo, l.mag, "   recarregando..." if player.reload_t > 0 else ("   ciclando ferrolho" if player.cooldown > 0.05 and l.fire_mode == "ferrolho" else "")]
+	s += "Munição %d/%d%s%s" % [player.ammo, l.mag, "  +%d carreg." % player.spare if player.spare >= 0 else "", "   recarregando..." if player.reload_t > 0 else ("   ciclando ferrolho" if player.cooldown > 0.05 and l.fire_mode == "ferrolho" else "")]
 	s += "   Torre %+.1f / %+.1f mrad   Zero %d m" % [player.click_e, player.click_w, l.zero_dist]
 	if range_m > 0:
 		s += "   Telêmetro %.1f m" % range_m
-	if player.scoped:
+	if player.scoped and player.optic == "scope":
 		s += "\nZoom %.1fx   Fôlego %s" % [player.zoom, "|".repeat(int(player.breath * 4))]
-	info.text = s
+	info.text = s if player.alive else ""
+	for i in range(feed.size() - 1, -1, -1):
+		feed[i][2] -= dt
+		if feed[i][2] <= 0.0:
+			feed.remove_at(i)
+	top.text = ""
+	if game:
+		_match_text()
+	else:
+		board.visible = false
 	queue_redraw()
 
+func _match_text() -> void:
+	var t := maxf(0.0, game.left)
+	var a := game.squads[0].alive().size()
+	var b := game.squads[1].alive().size()
+	if game.mode == "dominio":
+		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\n%s" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1],
+			"Bandeira: %s" % (Match.TEAMS[game.flag_owner] if game.flag_owner >= 0 else ("neutra" if absf(game.flag_prog) < 0.02 else "em disputa"))]
+	else:
+		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo" % [a, int(t) / 60, int(t) % 60, b]
+	if game.player and not game.player.alive and game.respawn.has(game.player):
+		top.text += "\nVocê volta em %d s" % ceili(game.respawn[game.player])
+	if board.visible:
+		var s := "[table=5]"
+		for h in ["Jogador", "Classe", "Hits dados", "Hits levados", "Situação"]:
+			s += "[cell padding=6,3,26,3][color=#9aa7b2]%s[/color][/cell]" % h
+		for q in game.squads:
+			for u in q.units:
+				var c := "#" + Match.COLORS[q.id].to_html(false)
+				for x in ["[color=%s]%s[/color]" % [c, u.nick], Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "em jogo" if u.alive else "eliminado"]:
+					s += "[cell padding=6,2,26,2]%s[/cell]" % x
+		board.text = s + "[/table]"
+
 func _draw() -> void:
-	if player == null or not is_instance_valid(player) or not player.active:
+	if player == null or not is_instance_valid(player):
+		return
+	if game:
+		_match_draw()
+	if not player.active or not player.alive:
 		return
 	var c := size * 0.5
+	if player.scoped and player.optic == "dot":
+		draw_circle(c, 2.6, Color(1.0, 0.15, 0.1))
+		draw_circle(c, 5.5, Color(1.0, 0.15, 0.1, 0.22))
+		return
 	if not player.scoped:
 		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			draw_line(c + d * 6, c + d * 14, Color(1, 1, 1, 0.6), 1.5)
@@ -93,3 +179,74 @@ func _draw() -> void:
 			draw_line(p - o, p + o, k, 1.2)
 			if big and d.y >= 0:
 				draw_string(font, p + (Vector2(12, 5) if d.y > 0 else Vector2(-5, 24)), str(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, k)
+
+# ---------- partida ----------
+func _match_draw() -> void:
+	var font := get_theme_default_font()
+	var cam := get_viewport().get_camera_3d()
+	# borda escurece sob supressão
+	if player.alive and player.supp > 0.03:
+		var k := player.supp
+		for i in 7:
+			var w := 26.0 * (7 - i) * (0.5 + k)
+			draw_rect(Rect2(Vector2.ZERO, size).grow(-w * 0.5), Color(0.05, 0.03, 0.02, 0.10 * k), false, w)
+	# companheiros
+	if cam and not player.scoped:
+		for u in game.squads[0].units:
+			if u == player or not u.alive:
+				continue
+			var p: Vector3 = u.global_position + Vector3.UP * (u.eye + 0.45)
+			if cam.is_position_behind(p):
+				continue
+			var s := cam.unproject_position(p)
+			if not Rect2(Vector2.ZERO, size).has_point(s):
+				continue
+			var col := Match.COLORS[0]
+			draw_colored_polygon(PackedVector2Array([s, s + Vector2(-5, -8), s + Vector2(5, -8)]), col)
+			if cam.global_position.distance_to(p) < 45.0:
+				draw_string_outline(font, s + Vector2(-60, -12), u.nick, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color(0, 0, 0, 0.7))
+				draw_string(font, s + Vector2(-60, -12), u.nick, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, col.lightened(0.45))
+	# avisos de hit
+	var y := size.y - 250.0
+	for f in feed:
+		var c := Match.COLORS[f[1]].lightened(0.35)
+		c.a = minf(1.0, f[2])
+		var w := font.get_string_size(f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		draw_string_outline(font, Vector2(size.x - w - 20, y - 20), f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, c.a * 0.8))
+		draw_string(font, Vector2(size.x - w - 20, y - 20), f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, c)
+		y -= 21.0
+	_minimap(font)
+
+## Mapa girado com o jogador: companheiros e o que o time viu ou ouviu.
+func _minimap(font: Font) -> void:
+	var r := 104.0
+	var c := size - Vector2(r + 18, r + 18)
+	var k := r / 62.0
+	draw_circle(c, r, Color(0.08, 0.10, 0.09, 0.72))
+	draw_arc(c, r, 0, TAU, 60, Color(1, 1, 1, 0.25), 1.5, true)
+	var me := player.p2()
+	var to := func(p: Vector2) -> Vector2:
+		var v := (p - me).rotated(player.yaw) * k
+		return c + v.limit_length(r - 6.0)
+	for o in game.nav.covers:
+		if o.has("half") and o.c.distance_to(me) < 58.0:
+			var e: Vector2 = o.n.orthogonal() * o.half.x
+			draw_line(to.call(o.c + e), to.call(o.c - e), Color(1, 1, 1, 0.28), 2.0)
+	if game.mode == "dominio":
+		var f: Vector2 = to.call(Vector2.ZERO)
+		var fc := Match.COLORS[game.flag_owner] if game.flag_owner >= 0 else Color.WHITE
+		draw_line(f + Vector2(0, 6), f - Vector2(0, 8), fc, 2.0)
+		draw_rect(Rect2(f - Vector2(0, 8), Vector2(9, 6)), fc)
+	for u in game.squads[0].units:
+		if u != player and u.alive:
+			var p: Vector2 = to.call(u.p2())
+			draw_circle(p, 6.5, Match.COLORS[0])
+			draw_string(font, p + Vector2(-4, 4), Roster.CLASSES[u.cls].letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+	for w in game.squads[0].contacts:
+		var q: Dictionary = game.squads[0].contacts[w]
+		var age: float = game.clock - q.t
+		if age < 10.0:
+			draw_circle(to.call(q.pos), 4.0 + q.err * 0.8, Color(1.0, 0.3, 0.2, (1.0 - age / 10.0) * (0.95 if q.err < 1.0 else 0.4)))
+	if game.squads[0].ping != Vector2.INF and game.clock - game.squads[0].ping_t < 12.0:
+		draw_arc(to.call(game.squads[0].ping), 8.0, 0, TAU, 20, Color("ff8a2a"), 2.0, true)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(-5, 6), c + Vector2(5, 6)]), Color.WHITE)

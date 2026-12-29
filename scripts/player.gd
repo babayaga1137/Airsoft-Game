@@ -8,8 +8,25 @@ const EYE := {"em pé": 1.60, "agachado": 1.00, "deitado": 0.32}
 const SWAY := {"em pé": 2.6, "agachado": 1.2, "deitado": 0.35}      # mrad
 const SPEED := {"em pé": 3.2, "agachado": 1.6, "deitado": 0.5}
 const BASE_FOV := 70.0
+const HIP := Vector3(0.16, -0.17, -0.40)
 
 var load_: Loadout
+# campos comuns a Player e Bot
+var team := 0
+var squad: Squad
+var cls := "sniper"
+var nick := "Você"
+var alive := true
+var supp := 0.0
+var kills := 0
+var deaths := 0
+var speed := 0.0
+var spare := -1             ## carregadores extras; -1 = sem limite (estande)
+var optic := "scope"
+var model: Node3D
+var _prev := Vector3.ZERO
+var _mag_y := 0.0
+var _bolt := 0.0
 var bbs: BBManager
 var world: World
 var sfx: Sfx
@@ -42,6 +59,8 @@ var _recoil := 0.0
 
 func _ready() -> void:
 	set_meta("kind", "corpo")
+	collision_layer = 2
+	collision_mask = 1
 	shape.radius = 0.28
 	shape.height = 1.75
 	col.shape = shape
@@ -55,14 +74,56 @@ func _ready() -> void:
 	_build_gun()
 	_noise.frequency = 1.0
 
+## Troca o modelo da arma conforme a réplica em uso.
 func _build_gun() -> void:
-	for d in [[Vector3(0.045, 0.07, 0.42), Vector3(0, -0.02, 0.0), Color(0.36, 0.40, 0.27)],
-			[Vector3(0.022, 0.022, 0.42), Vector3(0, 0.0, -0.40), Color(0.25, 0.25, 0.25)],
-			[Vector3(0.034, 0.034, 0.22), Vector3(0, 0.055, -0.05), Color(0.2, 0.2, 0.2)],
-			[Vector3(0.03, 0.09, 0.05), Vector3(0, -0.09, -0.02), Color(0.33, 0.37, 0.25)]]:
-		var n := world.box(d[0], d[1], d[2], "", gun) as MeshInstance3D
-		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	gun.position = Vector3(0.2, -0.2, -0.62)
+	for c in gun.get_children():
+		c.queue_free()
+	cls = Roster.of(load_.name)
+	model = Kit.gun(cls, false)
+	gun.add_child(model)
+	Kit.arms(model, cls)
+	optic = Roster.CLASSES[cls].optic
+	zoom = Roster.CLASSES[cls].zoom[1] if optic == "dot" else lerpf(Roster.CLASSES[cls].zoom[0], Roster.CLASSES[cls].zoom[1], 0.35)
+	scoped = false
+	gun.position = HIP
+
+func refit() -> void:
+	_build_gun()
+	ammo = load_.mag
+	reload_t = 0.0
+
+func p2() -> Vector2:
+	return Vector2(global_position.x, global_position.z)
+
+func place(p: Vector2) -> void:
+	global_position = Vector3(p.x, world.height(p.x, p.y) + 0.2, p.y)
+	_prev = global_position
+	velocity = Vector3.ZERO
+
+func suppress(k: float, _from: Node3D) -> void:
+	supp = minf(1.0, supp + k)
+	sfx.play("zunido", cam.global_position + Vector3(randf_range(-1, 1), 0.2, randf_range(-1, 1)), -4.0)
+
+func hit(_by: Node3D) -> void:
+	alive = false
+	deaths += 1
+	scoped = false
+	collision_layer = 0
+	gun.visible = false
+	sfx.play("hit", cam.global_position)
+
+func revive(p: Vector2) -> void:
+	alive = true
+	supp = 0.0
+	collision_layer = 2
+	stance = "agachado"
+	set_stance("em pé")
+	place(p)
+	yaw = 0.0
+	pitch = 0.0
+	ammo = load_.mag
+	spare = Roster.CLASSES[cls].spare
+	reload_t = 0.0
 
 func set_stance(s: String) -> void:
 	stance = s if stance != s else "em pé"
@@ -81,8 +142,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		match ev.button_index:
 			MOUSE_BUTTON_LEFT: _clicked = free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 			MOUSE_BUTTON_RIGHT: scoped = not scoped
-			MOUSE_BUTTON_WHEEL_UP: zoom = minf(zoom * 1.15, 16.0)
-			MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(zoom / 1.15, 2.0)
+			MOUSE_BUTTON_WHEEL_UP: _zoom(1.15)
+			MOUSE_BUTTON_WHEEL_DOWN: _zoom(1.0 / 1.15)
 	elif ev is InputEventKey and ev.pressed:
 		match ev.physical_keycode:
 			KEY_UP: click_e += 0.1
@@ -94,7 +155,16 @@ func _unhandled_input(ev: InputEvent) -> void:
 				click_w = 0.0
 			KEY_C: if not ev.echo: set_stance("agachado")
 			KEY_Z: if not ev.echo: set_stance("deitado")
-			KEY_R: if not ev.echo and reload_t <= 0.0 and ammo < load_.mag: reload_t = 2.4
+			KEY_R: if not ev.echo: _reload()
+
+func _zoom(k: float) -> void:
+	if optic == "scope":
+		var z: Array = Roster.CLASSES[cls].zoom
+		zoom = clampf(zoom * k, z[0], z[1])
+
+func _reload() -> void:
+	if reload_t <= 0.0 and ammo < load_.mag and spare != 0:
+		reload_t = Roster.CLASSES[cls].reload
 
 ## Sem captura o cursor para na borda da tela; ali a visão continua girando.
 func _edge_turn(dt: float) -> void:
@@ -107,6 +177,10 @@ func _edge_turn(dt: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	_t += dt
+	_prev = global_position
+	supp = maxf(0.0, supp - dt * 0.3)
+	if not alive:
+		return
 	if active and free_look and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		_edge_turn(dt)
 	var dir := Vector3.ZERO
@@ -116,22 +190,27 @@ func _physics_process(dt: float) -> void:
 		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		dir = (Basis(Vector3.UP, yaw) * Vector3(s, 0, -f)).normalized()
 		run = Input.is_physical_key_pressed(KEY_SHIFT) and not scoped and stance == "em pé"
-	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0)
+	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0) * Roster.CLASSES[cls].speed
 	velocity.x = move_toward(velocity.x, dir.x * sp, 18 * dt)
 	velocity.z = move_toward(velocity.z, dir.z * sp, 18 * dt)
 	velocity.y = velocity.y - 9.8 * dt if not is_on_floor() else -0.5
 	move_and_slide()
 	move_speed = Vector2(velocity.x, velocity.z).length()
+	speed = move_speed
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
 	# respiração
 	holding = active and scoped and Input.is_physical_key_pressed(KEY_SHIFT) and breath > 0.0
 	breath = clampf(breath + (-dt if holding else dt * 0.7), 0.0, 5.0)
 	# ciclo de tiro
-	cooldown = maxf(0.0, cooldown - dt)
+	cooldown = maxf(-0.05, cooldown - dt)
 	if reload_t > 0.0:
 		reload_t -= dt
 		if reload_t <= 0.0:
 			ammo = load_.mag
+			if spare > 0:
+				spare -= 1
+	elif ammo <= 0 and _clicked:
+		_reload()
 	var trig := active and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and (_clicked or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 	if _clicked:
 		_clicked = false
@@ -141,12 +220,16 @@ func _physics_process(dt: float) -> void:
 		shoot()
 	if not trig:
 		_trigger_used = false
-	_aim(dt)
+
+func _process(dt: float) -> void:
+	if alive:
+		_aim(dt)
 
 func _aim(dt: float) -> void:
 	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 7.0))
-	cam.position.y = eye
-	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * 1e-3
+	# a física roda a 60 Hz; a câmera interpola para telas mais rápidas
+	cam.position = (_prev - global_position) * (1.0 - Engine.get_physics_interpolation_fraction()) + Vector3.UP * eye
+	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 2.5 * supp) * 1e-3
 	if breath < 0.3 and not holding:
 		a *= 1.8
 	_recoil = move_toward(_recoil, 0.0, dt * 0.02)
@@ -155,8 +238,33 @@ func _aim(dt: float) -> void:
 	cam.rotation = Vector3(pitch + sx + _recoil, yaw + sy, 0)
 	var fov := BASE_FOV if not scoped else rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / zoom))
 	cam.fov = fov
-	gun.visible = not scoped
-	gun.position.z = lerpf(gun.position.z, -0.62, dt * 12.0)
+	_gun_pose(dt)
+
+## Mira, coice, recarga e ferrolho da arma em primeira pessoa.
+func _gun_pose(dt: float) -> void:
+	gun.visible = not (scoped and optic == "scope")
+	var to := HIP
+	if scoped:
+		to = Vector3(0, -0.083 if cls == "assault" else -0.118, -0.22)
+	elif move_speed > 4.0:
+		to = HIP + Vector3(0.02, -0.05, 0.03)
+	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * 0.004 * _agit, 0), minf(1.0, dt * 14.0))
+	var tilt := 0.0
+	var mag := model.get_node_or_null("mag") as Node3D
+	if reload_t > 0.0:
+		var f: float = 1.0 - reload_t / Roster.CLASSES[cls].reload
+		tilt = sin(f * PI) * 0.45
+		if mag:
+			mag.position.y = -0.35 * smoothstep(0.1, 0.35, f) * (1.0 - smoothstep(0.55, 0.85, f))
+	elif mag:
+		mag.position.y = 0.0
+	gun.rotation = gun.rotation.lerp(Vector3(tilt * 0.5, 0.0, tilt), minf(1.0, dt * 10.0))
+	var bolt := model.get_node_or_null("bolt") as Node3D
+	if bolt:
+		var g := clampf((load_.cycle - cooldown - 0.25) / (load_.cycle - 0.35), 0.0, 1.0) if cooldown > 0.0 else 1.0
+		var lift := smoothstep(0.0, 0.2, g) * (1.0 - smoothstep(0.8, 1.0, g))
+		bolt.position.z = 0.075 * smoothstep(0.2, 0.45, g) * (1.0 - smoothstep(0.55, 0.8, g))
+		bolt.rotation.z = lift * 0.9
 
 func barrel() -> Basis:
 	var b := cam.global_basis.orthonormalized()
@@ -168,11 +276,13 @@ func muzzle() -> Vector3:
 
 func shoot() -> void:
 	ammo -= 1
-	cooldown = load_.cycle
+	cooldown += load_.cycle
+	if cooldown < load_.cycle * 0.5:
+		cooldown = load_.cycle
 	var s := bbs.fire(load_, muzzle(), barrel(), self, true, global_position.y)
-	gun.position.z += 0.03
+	gun.position.z += 0.012 if load_.fire_mode == "auto" else 0.03
 	_recoil += 0.0006
-	sfx.play("mola" if load_.fire_mode != "auto" else "aeg", muzzle())
+	sfx.play("mola" if load_.fire_mode == "ferrolho" else "aeg", muzzle())
 	if load_.fire_mode == "ferrolho":
 		get_tree().create_timer(0.35).timeout.connect(func() -> void: sfx.play("ferrolho", cam.global_position, -8))
 	fired.emit(s)

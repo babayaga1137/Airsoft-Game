@@ -4,7 +4,8 @@ extends Node3D
 
 signal impact(info: Dictionary)
 
-const SUBSTEPS := 2              ## a 120 Hz -> dt = 4,2 ms
+const SUBSTEPS := 2              ## BB do jogador: 60 Hz x 2 -> dt = 8,3 ms (erro < 0,1 mm)
+const MAX := 700                 ## BBs desenhadas ao mesmo tempo
 const LEAF_PATH := 0.9           ## m de folhagem percorridos, em média, até tocar numa folha
 const LEAF_CELL := 4.0
 
@@ -14,6 +15,9 @@ var _rng := RandomNumberGenerator.new()
 var shots: Array = []
 var leaves := {}                 ## célula -> [Vector4(x,y,z,raio)]
 var show_trail := true
+var units: Array = []            ## quem pode ser suprimido por BB que passa perto
+var _tick := 0
+var _mm := MultiMesh.new()
 var _mesh := SphereMesh.new()
 var _mat := StandardMaterial3D.new()
 var _trail := MeshInstance3D.new()
@@ -24,14 +28,16 @@ class Shot:
 	var bb: BB
 	var from: Node3D
 	var is_player := false
-	var node: MeshInstance3D
+	var slow := false              ## BB de bot: um passo RK4 de 1/30 s, erro < 0,1 mm
+	var phase := 0
+	var near_to: Array = []
+	var draw_pos := Vector3.ZERO
 	var prev := Vector3.ZERO
 	var muzzle := Vector3.ZERO
 	var v0 := 0.0
 	var e0 := 0.0
 	var spin0 := 0.0
 	var bounces := 0
-	var near := false
 	var rest := 0.0
 
 func _ready() -> void:
@@ -50,11 +56,19 @@ func _ready() -> void:
 	_trail.material_override = tm
 	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_trail)
+	_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_mm.mesh = _mesh
+	_mm.instance_count = MAX
+	_mm.visible_instance_count = 0
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = _mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-200, -50, -200), Vector3(400, 200, 400))
+	add_child(mi)
 
 func clear() -> void:
-	for s in shots:
-		s.node.queue_free()
 	shots.clear()
+	units = []
 	leaves.clear()
 	_trail_pts.clear()
 	_im.clear_surfaces()
@@ -81,15 +95,38 @@ func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool
 	s.v0 = b.vel.length()
 	s.e0 = b.energy()
 	s.spin0 = b.omega.length()
-	s.node = MeshInstance3D.new()
-	s.node.mesh = _mesh
-	s.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(s.node)
-	s.node.global_position = muzzle
+	s.draw_pos = muzzle
+	s.slow = not player
+	s.phase = _tick % 2
+	if not units.is_empty():
+		_mark_near(s)
 	shots.append(s)
 	if player:
 		_trail_pts = PackedVector3Array([muzzle])
 	return s
+
+## Quem está perto da linha de tiro: só esses são testados durante o voo.
+func _mark_near(s: Shot) -> void:
+	var a := Vector2(s.muzzle.x, s.muzzle.z)
+	var d := Vector2(s.bb.vel.x, s.bb.vel.z).normalized()
+	for u in units:
+		if is_instance_valid(u) and u.alive and u != s.from and u.team != s.from.team:
+			var r: Vector2 = u.p2() - a
+			var x := r.dot(d)
+			if x > 2.0 and x < 85.0 and absf(r.dot(d.orthogonal())) < 1.6 + x * 0.03:
+				s.near_to.append(u)
+
+func _near_miss(s: Shot, p0: Vector3) -> void:
+	for i in range(s.near_to.size() - 1, -1, -1):
+		var u: Variant = s.near_to[i]
+		if not is_instance_valid(u) or not u.alive:
+			s.near_to.remove_at(i)
+			continue
+		var c: Vector3 = u.global_position + Vector3.UP * u.eye * 0.8
+		if Geometry3D.get_closest_point_to_segment(c, p0, s.bb.pos).distance_squared_to(c) < 2.0:
+			s.near_to.remove_at(i)
+			var from: Node3D = s.from if is_instance_valid(s.from) else null
+			u.suppress(0.2 if from and from.cls in ["sniper", "dmr"] else 0.085, from)
 
 func last_player_shot() -> Shot:
 	for i in range(shots.size() - 1, -1, -1):
@@ -99,19 +136,30 @@ func last_player_shot() -> Shot:
 
 func _physics_process(dt: float) -> void:
 	clock += dt
+	_tick += 1
 	var space := get_world_3d().direct_space_state
 	var newest := last_player_shot()
 	for i in range(shots.size() - 1, -1, -1):
 		var s: Shot = shots[i]
+		var h_t := dt
+		if s.slow:
+			if (_tick + s.phase) % 2 == 0:
+				continue
+			h_t = dt * 2.0
 		var b := s.bb
 		var p0 := b.pos
 		var v0 := b.vel
 		b.extra_wind = air.fluct(p0, clock)
-		for k in SUBSTEPS:
-			b.step(dt / SUBSTEPS)
+		if s.slow:
+			b.step(h_t)
+		else:
+			for k in SUBSTEPS:
+				b.step(dt / SUBSTEPS)
+		if not s.near_to.is_empty():
+			_near_miss(s, p0)
 		if not leaves.is_empty():
 			_foliage(s, p0)
-		var q := PhysicsRayQueryParameters3D.create(p0, b.pos)
+		var q := PhysicsRayQueryParameters3D.create(p0, b.pos, 3)
 		if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0:
 			q.exclude = [s.from.get_rid()]
 		var h := space.intersect_ray(q)
@@ -119,14 +167,13 @@ func _physics_process(dt: float) -> void:
 		if not h.is_empty():
 			var f := p0.distance_to(h.position) / maxf(p0.distance_to(b.pos), 1e-6)
 			b.vel = v0.lerp(b.vel, f)
-			b.time -= dt * (1.0 - f)
+			b.time -= h_t * (1.0 - f)
 			dead = _hit(s, h)
 		s.prev = p0
 		if s == newest and s.bounces < 2:
 			_trail_pts.append(b.pos)
-		s.rest = s.rest + dt if b.vel.length_squared() < 1.0 else 0.0
-		if dead or b.time > 12.0 or s.rest > 0.5 or b.pos.y < -60.0:
-			s.node.queue_free()
+		s.rest = s.rest + h_t if b.vel.length_squared() < 1.0 else 0.0
+		if dead or (s.slow and s.bounces > 0) or b.time > 12.0 or s.rest > 0.5 or b.pos.y < -60.0:
 			shots.remove_at(i)
 	_draw_trail()
 
@@ -198,10 +245,17 @@ func _process(_dt: float) -> void:
 	# Tamanho real (6 mm), mas nunca menor que ~2 px, para enxergar a BB como em jogo.
 	var px := 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / get_viewport().get_visible_rect().size.y
 	var frac := Engine.get_physics_interpolation_fraction()
-	for s in shots:
-		var p: Vector3 = s.prev.lerp(s.bb.pos, frac)
-		s.node.global_position = p
-		s.node.scale = Vector3.ONE * maxf(s.bb.r * 2.0, cam.global_position.distance_to(p) * px * 2.2)
+	var n := mini(shots.size(), MAX)
+	_mm.visible_instance_count = n
+	for i in shots.size():
+		var s: Shot = shots[i]
+		var f := frac
+		if s.slow:
+			f = (frac + (0.0 if (_tick + s.phase) % 2 == 1 else 1.0)) * 0.5
+		s.draw_pos = s.prev.lerp(s.bb.pos, f)
+		if i < n:
+			var k := maxf(s.bb.r * 2.0, cam.global_position.distance_to(s.draw_pos) * px * 2.2)
+			_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * k), s.draw_pos))
 
 func _draw_trail() -> void:
 	_im.clear_surfaces()
