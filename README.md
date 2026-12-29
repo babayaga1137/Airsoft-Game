@@ -1,4 +1,4 @@
-# AirsoftSim 0.10
+# AirsoftSim 0.11
 
 Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, não por animação.
 

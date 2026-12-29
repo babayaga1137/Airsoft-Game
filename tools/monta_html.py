@@ -15,15 +15,17 @@ html='''<!DOCTYPE html>
 html,body,canvas{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}canvas{display:block;outline:none}#vira{position:fixed;inset:0;display:none;place-content:center;text-align:center;background:#14181c;padding:24px;font-size:20px}body.toque #vira{}@media (orientation:portrait){body.toque #vira{display:grid}}#st button{font:inherit;font-size:18px;padding:12px 22px;border:0;border-radius:6px;background:#c4601a;color:#fff}#st{position:fixed;inset:0;display:grid;place-content:center;gap:14px;text-align:center;background:#14181c;padding:20px}
 #st b{font-size:34px;color:#22c3e6}#st p{margin:0;max-width:46ch}progress{width:260px;margin:auto;accent-color:#22c3e6}</style></head><body>
 <canvas id="canvas" tabindex="0">Este navegador não mostra gráficos 3D.</canvas>
-<div id="st"><b>AirsoftSim</b><progress id="pg"></progress><p id="tx">Preparando o simulador.</p></div>
+<div id="st"><b>AirsoftSim</b><progress id="pg" hidden></progress><p id="tx">Simulador de airsoft com física de BB.</p><button id="ir">Jogar</button></div>
 <div id="vira">Vire o aparelho na horizontal para jogar.</div>
 <script>{
 // Celular e tablet têm pouca memória de vídeo: resolução limitada e modo leve. Cada queda dos gráficos reduz mais um nível.
-const g=k=>{try{return +localStorage.getItem(k)||0}catch(e){return 0}},touch=matchMedia('(pointer: coarse)').matches||(navigator.maxTouchPoints>1&&/Mac|iP/.test(navigator.platform||''));
+const g=k=>{try{return +sessionStorage.getItem(k)||0}catch(e){return 0}},touch=matchMedia('(pointer: coarse)').matches||(navigator.maxTouchPoints>1&&/Mac|iP/.test(navigator.platform||''));
 let lv=+(location.hash.match(/leve([0-9])/)||[])[1]||g('airsoft-leve');
 window.airsoftTouch=touch;window.airsoftLight=touch||lv>0;window.airsoftLevel=lv;
 if(touch)document.body.classList.add('toque');
-if(window.airsoftLight){const real=window.devicePixelRatio||1,px=[1280,1000,760][Math.min(lv,2)],k=Math.min(real,px/Math.max(screen.width,screen.height,innerWidth));try{Object.defineProperty(window,'devicePixelRatio',{get:()=>k,configurable:true})}catch(e){}}
+// no computador, até 1,5x: em tela Retina a diferença quase não se vê e a memória cai à metade
+const real=window.devicePixelRatio||1,k=window.airsoftLight?Math.min(real,[1280,1000,760][Math.min(lv,2)]/Math.max(screen.width,screen.height,innerWidth)):Math.min(real,1.5);
+try{Object.defineProperty(window,'devicePixelRatio',{get:()=>k,configurable:true})}catch(e){}
 document.addEventListener('gesturestart',e=>e.preventDefault());
 }</script>
 <script type="text/plain" id="d-index.pck">%s</script>
@@ -41,16 +43,25 @@ if(window.AudioWorklet){const add=AudioWorklet.prototype.addModule;AudioWorklet.
 const cv=document.getElementById('canvas');
 cv.addEventListener('pointerdown',()=>{if(window.airsoftActive&&!document.pointerLockElement&&cv.requestPointerLock){try{const r=cv.requestPointerLock();r&&r.catch&&r.catch(()=>{})}catch(e){}}});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
+// Tela final com um motivo e um botão. Serve para queda dos gráficos e para jogo aberto em outro lugar.
+let on=false,freed=false;
+const over=(t,extra,lv)=>{const d=document.createElement('div');d.id='st';const h=document.createElement('b');h.textContent='AirsoftSim';const q=document.createElement('p');q.textContent=t;d.append(h,q);
+const b=document.createElement('button');b.textContent=lv===undefined?'Jogar aqui':'Reabrir';b.onclick=()=>{try{location.hash='ja'+(lv?'-leve'+lv:'')}catch(x){}location.reload()};d.append(b);
+if(extra){const e=document.createElement('p');e.style.cssText='font-size:12px;opacity:.6';e.textContent=extra;d.append(e)}document.getElementById('st')?.remove();document.body.append(d)};
 cv.addEventListener('webglcontextlost',e=>{                  // vem antes do aviso do motor, que só pediria para recarregar
-e.preventDefault();e.stopImmediatePropagation();
-const lv=Math.min(2,(window.airsoftLevel||0)+1);try{localStorage.setItem('airsoft-leve',lv)}catch(x){}
-const d=document.createElement('div');d.id='st';d.innerHTML='<b>AirsoftSim</b><p>O sistema fechou os gráficos do jogo, em geral por falta de memória. Feche outras abas e reabra com gráficos mais leves.</p>';
-const b=document.createElement('button');b.textContent='Reabrir';b.onclick=()=>{try{location.hash='leve'+lv}catch(x){}location.reload()};d.append(b);document.getElementById('st')?.remove();document.body.append(d)},true);
+e.preventDefault();e.stopImmediatePropagation();on=false;if(freed)return;
+const lv=Math.min(2,(window.airsoftLevel||0)+1);try{sessionStorage.setItem('airsoft-leve',lv)}catch(x){}
+over('A placa de vídeo derrubou o jogo. Feche outras abas ou cópias do jogo abertas e reabra; ele volta com gráficos mais leves.','Detalhe: '+(e.statusMessage||'sem mensagem')+' | nível '+(window.airsoftLevel||0)+' | '+cv.width+'x'+cv.height+' | '+Math.round(performance.now()/1000)+' s | '+(window.airsoftGpu||''),lv)},true);
+// Só um jogo ligado por vez: ao abrir outro, este devolve a memória de vídeo (menos quem está numa sala).
+let bus=null;try{bus=new BroadcastChannel('airsoftsim');bus.onmessage=()=>{if(!on||window.airsoftNet&&window.airsoftNet.busy())return;freed=true;on=false;
+try{cv.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()}catch(x){}over('O jogo foi aberto em outra janela.')}}catch(x){}
 const st=document.getElementById('st'),tx=document.getElementById('tx'),pg=document.getElementById('pg');
-const fail=e=>{console.error(e);pg.remove();tx.textContent='Não consegui abrir o jogo neste navegador. Tente o Chrome ou o Edge atualizado. Detalhe: '+(e&&e.message||e)};
+const fail=e=>{console.error(e);pg.hidden=true;tx.textContent='Não consegui abrir o jogo neste navegador. Tente o Chrome ou o Edge atualizado. Detalhe: '+(e&&e.message||e)};
 const miss=Engine.getMissingFeatures({threads:false});
-if(miss.length)fail(miss.join(', '));
-else new Engine(%s).startGame({onProgress:(a,b)=>{if(b>0){pg.max=b;pg.value=a}}}).then(()=>st.remove(),fail);
+const go=()=>{document.getElementById('ir').remove();pg.hidden=false;tx.textContent='Preparando o simulador.';bus&&bus.postMessage(1);on=true;
+new Engine(%s).startGame({onProgress:(a,b)=>{if(b>0){pg.max=b;pg.value=a}}}).then(()=>{st.remove();try{const g=cv.getContext('webgl2'),x=g.getExtension('WEBGL_debug_renderer_info');window.airsoftGpu=g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER)}catch(e){}},fail)};
+if(miss.length){document.getElementById('ir').remove();fail(miss.join(', '))}
+else if(/ja/.test(location.hash))go();else document.getElementById('ir').onclick=go;   // nada pesado liga antes do clique
 }</script></body></html>'''
 j=lambda o:json.dumps(o,ensure_ascii=False).replace('</','<\\/')
 parts=html.split('%s')

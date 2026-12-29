@@ -11,7 +11,7 @@
   const roomId = c => 'airsoftsim-' + c.toLowerCase();
   let ws = null, beat = 0, role = '', gen = 0, timer = 0, retry = 0;
   const peers = new Map();
-  const net = { on: null, host, join, send, close };
+  const net = { on: null, host, join, send, close, busy: () => role !== '' };
   const emit = (k, p = '', d = '') => { try { net.on && net.on(k, p, d); } catch (e) { console.error(e); } };
 
   function broker(id, token, onOpen) {

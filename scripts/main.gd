@@ -94,8 +94,8 @@ func _device() -> void:
 		touch = w.airsoftTouch == true
 		World.light = w.airsoftLight == true
 		if not World.light:
-			get_viewport().msaa_3d = Viewport.MSAA_4X
-			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			get_viewport().msaa_3d = Viewport.MSAA_2X
+			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 	if touch:
 		pad = TouchPad.new()
 		pad.act.connect(_pad_act)
