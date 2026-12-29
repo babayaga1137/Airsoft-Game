@@ -20,6 +20,7 @@ class Cell:
 	var flag := -1                ## bandeira que cuida; -1 = nenhuma
 	var focus := Vector2.INF      ## onde está o inimigo que o grupo combate
 	var focus_t := -99.0
+	var focus_y := 0.0            ## altura do piso em que ele foi visto
 	var side := 1.0
 	var side_t := -99.0
 	var last_supp := -99.0        ## último instante em que alguém suprimiu o foco
@@ -37,7 +38,7 @@ func report(who: Node3D, pos: Vector2, err: float) -> void:
 	var c: Variant = contacts.get(who)
 	if c != null and err > 1.0 and now() - c.t < 2.5 and c.err < err:
 		return                       # já temos coisa melhor e recente
-	contacts[who] = {"pos": pos + Vector2(randfn(0, 1), randfn(0, 1)) * err * 0.5, "t": now(), "err": err}
+	contacts[who] = {"pos": pos + Vector2(randfn(0, 1), randfn(0, 1)) * err * 0.5, "t": now(), "err": err, "y": who.global_position.y}
 
 func forget(who: Node3D) -> void:
 	contacts.erase(who)
@@ -234,6 +235,7 @@ func _engage(q: Cell, c: Vector2, cs: Array) -> void:
 			best = s
 			q.focus = k.pos
 			q.focus_t = k.t
+			q.focus_y = k.y
 	var focus := q.focus
 	var d := (focus - c).normalized()
 	var n := bots.size()

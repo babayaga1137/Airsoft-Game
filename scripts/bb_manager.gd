@@ -330,6 +330,8 @@ func _hit(s: Shot, h: Dictionary) -> bool:
 	match kind:
 		"aco": e = 0.55; fr = 0.15
 		"madeira": e = 0.45; fr = 0.35
+		"parede": e = 0.5; fr = 0.4
+		"metal": e = 0.5; fr = 0.2
 		"corpo": e = 0.12; fr = 0.6
 		"chao": e = 0.22; fr = 0.6
 	# velocidade maior = mais deformação plástica = menos quique

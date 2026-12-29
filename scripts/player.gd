@@ -81,6 +81,7 @@ func _ready() -> void:
 	set_meta("kind", "corpo")
 	collision_layer = 2
 	collision_mask = 1
+	floor_snap_length = 0.35             # desce escada e rampa sem sair do chão
 	shape.radius = 0.28
 	shape.height = 1.75
 	col.shape = shape
@@ -503,7 +504,11 @@ func _level() -> Basis:
 	return (cam.global_basis * Basis(Vector3.BACK, -cam.rotation.z)).orthonormalized()
 
 func muzzle() -> Vector3:
-	return cam.global_position - cam.global_basis.z * 0.45 - _level().y * load_.sight_height
+	var o := cam.global_position
+	var m := o - cam.global_basis.z * 0.45 - _level().y * load_.sight_height
+	# encostado numa parede fina, o cano não passa para o outro lado
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, m, 1))
+	return m if h.is_empty() else o.lerp(h.position, 0.8)
 
 func shoot() -> void:
 	ammo -= 1

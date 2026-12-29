@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 11
+const VERSION := 13
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -439,6 +439,7 @@ func _send_pose() -> void:
 	b.put_float(game.clock)
 	b.put_16(roundi(u.global_position.x * PX))
 	b.put_16(roundi(u.global_position.z * PX))
+	b.put_16(clampi(roundi(u.global_position.y * PX), -32767, 32767))
 	b.put_16(roundi(wrapf(u.yaw, -PI, PI) * 10000.0))
 	b.put_16(roundi(u.pitch * 10000.0))
 	b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
@@ -461,17 +462,18 @@ func _read_client(peer: String, b: StreamPeerBuffer) -> void:
 	var u: Node3D = game.peers[peer]
 	match b.get_u8():
 		2:
-			if b.get_size() < 17:
+			if b.get_size() < 19:
 				return
 			var t := b.get_float()
 			var p := Vector2(b.get_16(), b.get_16()) / PX
+			var h := b.get_16() / PX
 			var y := b.get_16() / 10000.0
 			var pt := b.get_16() / 10000.0
 			var v := Vector2(b.get_8(), b.get_8()) / 15.0
 			var f := b.get_u8()
 			var ln := clampf(b.get_8() / 100.0, -1.0, 1.0)
 			if u.alive and f & 4 and maxf(absf(p.x), absf(p.y)) < Nav.LIM + 2 and is_finite(t):
-				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v, ln)
+				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
 				u.hold_pistol(f & 8 != 0)
 		3:
 			var n := b.get_u8()
@@ -497,6 +499,7 @@ func _snap(team: int) -> PackedByteArray:
 		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0))
 		b.put_16(roundi(u.global_position.x * PX))
 		b.put_16(roundi(u.global_position.z * PX))
+		b.put_16(clampi(roundi(u.global_position.y * PX), -32767, 32767))
 		b.put_16(roundi(wrapf(u.yaw, -PI, PI) * 10000.0))
 		b.put_8(clampi(roundi(u.pitch * 80.0), -127, 127))
 		b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
@@ -541,6 +544,7 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	for u in game.units:
 		var f := b.get_u8()
 		var p := Vector2(b.get_16(), b.get_16()) / PX
+		var h := b.get_16() / PX
 		var y := b.get_16() / 10000.0
 		var pt := b.get_8() / 80.0
 		var v := Vector2(b.get_8(), b.get_8()) / 15.0
@@ -552,7 +556,7 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		u.kills = k
 		u.deaths = d
 		if u is Bot and u.alive and f & 4:
-			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln)
+			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
 			u.hold_pistol(f & 8 != 0)
 	var q := game.player.squad
 	var c := {}

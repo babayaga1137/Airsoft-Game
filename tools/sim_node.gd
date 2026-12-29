@@ -6,6 +6,9 @@ var ev := []
 var tasks := {}
 var cov := 0
 var n := 0
+var post := 0                    ## amostras em janela, parapeito ou trincheira
+var high := 0                    ## amostras num andar ou plataforma
+var stuck := {}
 var ms := 0.0
 var msmax := 0.0
 var frames := 0
@@ -41,9 +44,20 @@ func _physics_process(_d: float) -> void:
 				trace[u].append([u.p2().x, u.p2().y, u.task, u.seen, u.supp > 0.3])
 				n += 1
 				tasks[u.task] = tasks.get(u.task, 0) + 1
-				if u._in_cover(): cov += 1
+				if u._in_cover():
+					cov += 1
+					if u.cov.has("post"): post += 1
+				var up: bool = u.global_position.y > g.world.height(u.p2().x, u.p2().y) + 1.5
+				if up: high += 1
+				# parado há 12 s com destino marcado e fora do abrigo: preso
+				var q: Array = stuck.get(u, [u.p2(), 0, 0])
+				if u.p2().distance_to(q[0]) > 0.5 or u._in_cover() or u.dest == Vector2.INF: q = [u.p2(), 0, q[2]]
+				else: q[1] += 1
+				if q[1] == 24: q[2] += 1; ev.append("PRESO %s em %s destino %s tarefa %s caminho %s/%d perch %s" % [u.nick, u.global_position, u.dest, u.task, u._pi, u.path.size(), u._perch])
+				stuck[u] = q
 	if g.over or g.clock > float(a[3]):
 		for e in ev: print(e)
+		print("em posto de construção %.1f%%, no alto %.1f%%, presos %d" % [100.0 * post / maxi(n, 1), 100.0 * high / maxi(n, 1), stuck.values().reduce(func(x, q): return x + q[2], 0)])
 		print("tarefas ", tasks, "  em abrigo %d%%" % (100 * cov / maxi(n, 1)))
 		for q in g.squads: print(Match.TEAMS[q.id], " ", q.stats, " pontos ", g.points[q.id])
 		var k := {}

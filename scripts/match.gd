@@ -88,7 +88,10 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	if mode == "dominio":
 		for f in world.flags:
 			flags.append({"id": f.id, "name": f.name, "pos": f.pos, "owner": -1, "prog": 0.0})
-	nav.build(world.obstacles)
+	var shut := []
+	for q: Build in world.builds:
+		shut.append_array(q.solid)
+	nav.build(world.obstacles, world.posts, shut, world.builds.map(func(q: Build) -> Rect2i: return Rect2i(Vector2i(q.c.round()) - Vector2i.ONE * 13, Vector2i.ONE * 27)))
 	for i in 2:
 		var q := Squad.new()
 		q.id = i

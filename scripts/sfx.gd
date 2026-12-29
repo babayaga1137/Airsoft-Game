@@ -147,7 +147,9 @@ static func cut(d: float) -> float:
 func blocked(a: Vector3, b: Vector3) -> int:
 	if not _wall(a, b):
 		return 0
-	return 2 if _wall(a + Vector3.UP * 1.5, b + Vector3.UP * 1.5) else 1
+	var up := Vector3.UP * 1.5
+	# laje ou telhado sobre um dos dois: não há como contornar por cima
+	return 2 if _wall(a, a + up) or _wall(b, b + up) or _wall(a + up, b + up) else 1
 
 func _wall(a: Vector3, b: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(a, b, 1)

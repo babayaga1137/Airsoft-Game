@@ -470,7 +470,7 @@ func _on_impact(i: Dictionary) -> void:
 		if s.is_player:
 			last_hit = "BB tocou folhagem a %.1f m e desviou" % d
 		return
-	sfx.play({"aco": "aco", "papel": "papel", "corpo": "corpo", "madeira": "madeira"}.get(i.kind, "papel"), i.pos, -14.0 if i.kind == "chao" else 0.0)
+	sfx.play({"aco": "aco", "papel": "papel", "corpo": "corpo", "madeira": "madeira", "metal": "aco"}.get(i.kind, "papel"), i.pos, {"chao": -14.0, "metal": -8.0}.get(i.kind, 0.0))
 	if i.kind == "aco":
 		world.swing(i.node, i.energy)
 	if i.kind == "corpo":
@@ -480,7 +480,7 @@ func _on_impact(i: Dictionary) -> void:
 		return
 	if s.bounces > 0:
 		return
-	var what: String = {"aco": i.node.get_meta("nome", "aço"), "papel": "papel", "corpo": "HIT", "madeira": "madeira", "chao": "solo"}.get(i.kind, i.kind)
+	var what: String = {"aco": i.node.get_meta("nome", "aço"), "papel": "papel", "corpo": "HIT", "madeira": "madeira", "chao": "solo", "parede": "parede", "metal": "metal"}.get(i.kind, i.kind)
 	last_hit = "Impacto: %s   %.1f m   %.2f s   %.0f m/s   %.2f J" % [what, d, i.time, i.speed, i.energy]
 	if i.kind == "papel":
 		world.hole(i.pos)

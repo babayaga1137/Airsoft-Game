@@ -339,6 +339,14 @@ func _minimap(font: Font) -> void:
 		if o.has("half") and o.c.distance_to(me) < 70.0:
 			var e: Vector2 = o.n.orthogonal() * o.half.x
 			draw_line(to.call(o.c + e), to.call(o.c - e), Color(1, 1, 1, 0.28), 2.0)
+	for o in game.nav.walls:
+		if o.c.distance_to(me) < 70.0:
+			var v: Vector2 = o.n.orthogonal() * o.half.x if o.half.x > o.half.y else o.n * o.half.y
+			draw_line(to.call(o.c + v), to.call(o.c - v), Color(1, 1, 1, 0.5), 2.0)
+	for b: Build in game.world.builds:
+		if b.c.distance_to(me) < 70.0:
+			for i in b.path.size() - 1:
+				draw_line(to.call(b.to_world(b.path[i])), to.call(b.to_world(b.path[i + 1])), Color(0.78, 0.6, 0.38, 0.6), 4.0)
 	if game.mode == "dominio":
 		for f in game.flags:
 			_flag_box(font, to.call(f.pos), f, 8.0)
