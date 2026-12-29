@@ -64,6 +64,7 @@ const WIND_TIME := 300.0         ## o vento muda a cada 5 min
 const WIND_TURN := 10.0          ## s para passar de um vento ao outro
 const WIND_GUST := 0.10          ## rajada máxima na partida: entre as mudanças o vento fica estável
 const BLEED := 30.0              ## s até o abatido ser eliminado
+const CRY_EVERY := 11.0          ## s entre dois gritos do mesmo abatido, mais até 4: uns três em 30 s
 const TQ := 3                    ## torniquetes por jogador, por vida
 const TQ_TIME := 5.0             ## s para aplicar; enquanto isso a contagem para
 const CARE_R := 2.2              ## m: alcance de quem socorre
@@ -406,7 +407,7 @@ func _cry(d: Node3D, k: Dictionary, dt: float, helped: bool) -> void:
 	var n: int = _cries.get(d, 0)
 	_cries[d] = n + 1
 	var r := hash([d.id, n])
-	k.say = 3.0 + (r >> 8) % 20 * 0.1
+	k.say = CRY_EVERY + (r >> 8) % 40 * 0.1
 	sfx.cry(d.id, r, d.global_position + Vector3.UP * 0.95)
 
 ## Torniquete posto: o abatido volta a jogar ali mesmo, com o que tinha.
@@ -451,7 +452,7 @@ func _wind() -> void:
 ## Efeito do hit; roda igual em todas as máquinas.
 func apply_hit(who: Node3D, by: Node3D, dist: float, _energy: float, weapon := "") -> void:
 	who.fall(by)
-	downed[who] = {"left": BLEED, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "trail": [], "puller": null, "say": 0.7}
+	downed[who] = {"left": BLEED, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "from": by.p2(), "from_y": by.global_position.y, "at": clock, "trail": [], "puller": null, "say": 0.7}
 	squads[1 - who.team].forget(who)
 	feed.emit("%s caiu na própria granada" % who.nick if who == by else "%s  >  %s%s" % [by.nick, who.nick, "  (granada)" if weapon == "granada" else ""], by.team)
 	if who == player:

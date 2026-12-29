@@ -283,6 +283,7 @@ func bots():
 		if b[0].p2().distance_to(from) > 1.0:
 			hauled += 1
 	ok(done >= 5, "bot socorreu bot em %d de 6 casos; puxou antes em %d" % [done, hauled])
+	await risk()
 	await begin()
 	var g = m.game
 	var p = m.player
@@ -312,6 +313,55 @@ func bots():
 			if c.alive:
 				break
 		ok(c.alive and absf(c.global_position.y - best.y) < 0.3, "bot sobe a escada e socorre no andar de cima")
+
+## O adversário vê o abatido e ninguém dá cobertura: o bot espera. Fora de perigo, vai. Sob fogo no caminho, desiste.
+func risk():
+	var wait = 0; var went = 0; var quit = 0; var cries = 0; var cases = 0
+	for s in 5:
+		await begin()
+		var g = m.game
+		var b = g.squads[0].units.filter(func(u): return u is Bot)
+		m.player.place(g.base(0))
+		for u in g.squads[1].units:
+			u.global_position = Vector3(0, -50, 0)
+			u.alive = false
+		var foe = g.squads[1].units[0]
+		var at = Vector2.INF; var from = Vector2.INF
+		for t in 400:                        # um lugar com 25 m de visão limpa
+			var c = g.nav.free_near(Vector2(randf_range(-40, 40), randf_range(-40, 40)))
+			var e = g.nav.free_near(c + Vector2.from_angle(randf() * TAU) * 25.0)
+			if b[1].aid_seen(b[0]._w3(c, 0.8), [b[0]._w3(e, 1.4)]) == 1 and g.nav.path(c, c + Vector2(0, 12)).size() > 1:
+				at = c; from = e; break
+		if at == Vector2.INF: continue
+		cases += 1
+		b[0].global_position = b[0]._w3(at, 0)
+		b[1].global_position = b[1]._w3(g.nav.free_near(at + (at - from).normalized() * 14.0), 0)
+		foe.alive = true; foe.collision_layer = 0
+		foe.global_position = foe._w3(from, 0)
+		await w(2)
+		g.apply_hit(b[0], foe, 25.0, 1.0, "assault")
+		b[1].set_physics_process(true)
+		var tried = false
+		for i in 60 * 6:
+			await w(1)
+			tried = tried or b[1].rescue != null
+		wait += int(not tried)
+		foe.alive = false
+		foe.global_position.y = -50
+		for i in 60 * 5:
+			await w(1)
+			if b[1].rescue == b[0]: break
+		went += int(b[1].rescue == b[0])
+		b[1].supp = 1.0
+		await w(20)
+		quit += int(b[1].rescue == null)
+		b[1].set_physics_process(false)
+		await w(60 * 17)
+		cries = maxi(cries, g._cries.get(b[0], 0))
+	ok(cases >= 4 and wait == cases, "abatido na mira do adversário, sem cobertura: esperou em %d de %d" % [wait, cases])
+	ok(went == cases, "adversário fora: foi socorrer em %d de %d" % [went, cases])
+	ok(quit == cases, "sob fogo no caminho: desistiu em %d de %d" % [quit, cases])
+	ok(cries >= 1 and cries <= 3, "no máximo %d gritos em 30 s" % cries)
 
 func make():
 	var v = SubViewport.new()
