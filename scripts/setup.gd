@@ -166,7 +166,7 @@ func _view(parent: Node, vp: SubViewport, at: Vector3, fov: float) -> void:
 	box.custom_minimum_size.y = 200
 	parent.add_child(box)
 	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_4X
+	vp.msaa_3d = Viewport.MSAA_DISABLED if World.light else Viewport.MSAA_4X
 	box.add_child(vp)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR

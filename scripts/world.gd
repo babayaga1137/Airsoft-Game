@@ -17,6 +17,7 @@ const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Cabana", "serraria": "Serraria", "clareira": "Clareira", "trincheira": "Trincheira", "ruina": "Ruína"}
 const ZONE_R := 30.0            ## área do spawn onde o adversário não pode ficar, m
 
+static var light := false       ## celular e tablet: menos geometria e sem sombras; o mapa é o mesmo
 var half := 85.0
 var map_seed := 0
 var bases: Array = [Vector2(0, 70), Vector2(0, -70)]
@@ -104,7 +105,7 @@ func _light() -> void:
 	sun.rotation_degrees = Vector3(-48, 35, 0)
 	sun.light_energy = 1.1 if mode == "estande" else 0.85
 	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.shadow_enabled = true
+	sun.shadow_enabled = not light
 	sun.directional_shadow_max_distance = 55.0
 	add_child(sun)
 	var env := Environment.new()
@@ -116,7 +117,7 @@ func _light() -> void:
 	if mode == "mata":
 		env.fog_enabled = true
 		env.fog_light_color = Color(0.66, 0.74, 0.76)
-		env.fog_density = 0.0085
+		env.fog_density = 0.016 if light else 0.0085
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -319,6 +320,8 @@ func _multi(mesh: Mesh, color: Color, xf: Array[Transform3D], vary := 0.12, two_
 		mi.multimesh = mm
 		mi.material_override = m
 		mi.position = o
+		if far > 0.0 and light:
+			far = minf(far, 85.0) if not two_sided else 50.0
 		if far > 0.0:
 			mi.visibility_range_end = far + CHUNK      # além disso a neblina já esconde
 		add_child(mi)
@@ -474,7 +477,9 @@ func _place(x: float, z: float, half: float, h: float, yaw: float, kind: int) ->
 			else:
 				for q in 4:
 					k.box(Vector3(half * 2.0 + 0.04, 0.05, thick + 0.05), Vector3(0, top - 0.3 - q * 0.55, 0), w.darkened(0.3))
-			k.node(b)
+			var mi := k.node(b)
+			if light:
+				mi.visibility_range_end = 110.0
 			b.position = Vector3(c.x, y + h * 0.5 - 0.4, c.y)
 			add_child(b)
 		b.rotation.y = yaw
@@ -591,6 +596,8 @@ func _leaf_cluster() -> ArrayMesh:
 		var s := randf_range(0.18, 0.34)
 		var q := [p + a * s, p + b * s * 0.45, p - a * s, p - b * s * 0.45]
 		var shade := Color.WHITE * randf_range(0.75, 1.15)
+		if light and i >= 36:              # mesmos sorteios, menos folhas desenhadas
+			continue
 		for tri in [[0, 1, 2], [0, 2, 3]]:
 			for k in tri:
 				st.set_color(Color(shade.r, shade.g, shade.b))

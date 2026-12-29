@@ -1,4 +1,4 @@
-# AirsoftSim 0.9
+# AirsoftSim 0.10
 
 Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, não por animação.
 
@@ -14,6 +14,9 @@ No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, F3 abre o ho
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
 Todos usam o mesmo `AirsoftSim.html`. Quem cria deve manter a janela visível.
 O microfone é obrigatório e fica aberto no saguão e na partida. Na partida, a voz perde volume com a distância e some a 45 m, para os dois times.
+
+## Celular e tablet
+Na horizontal, com controles de toque: o polegar esquerdo anda (até o fim, corre), o direito olha. O jogo entra sozinho no modo leve: resolução limitada, sem sombras e com neblina mais próxima. O mapa e a física são os mesmos.
 
 ## Versão para navegador
 `AirsoftSim.html` abre com dois cliques no Chrome ou Edge, sem instalar nada. Para gerar de novo:
@@ -63,5 +66,6 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação
 - Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados com o modelo de voz Chatterbox (Resemble AI, licença MIT) por `tools/gritos.py` e `tools/abafa.py` (versão distante): para usar gravações próprias, troque os WAV mantendo os nomes.
 - Sons das réplicas: `tools/tiros.py`, a partir de `tools/fontes/`. Autores e licenças em `CREDITOS.md`
+- Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

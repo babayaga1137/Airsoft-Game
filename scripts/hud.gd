@@ -14,6 +14,7 @@ var game: Match
 var feed: Array = []             ## [texto, time, segundos restantes]
 var top := Label.new()
 var perf := Label.new()
+var touch := false               ## tela de toque: mapa no alto, embaixo ficam os botões
 var _help_t := 0.0
 var _wind_v := Vector2.ZERO
 var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem sala
@@ -62,7 +63,7 @@ func _ready() -> void:
 	set_help(false)
 
 func set_help(in_match: bool) -> void:
-	help.visible = true
+	help.visible = not touch
 	_help_t = 14.0 if in_match else 1e9
 	help.text = """WASD mover   Shift correr
 C agachar   Z deitar
@@ -218,7 +219,7 @@ func _match_draw() -> void:
 		var a := player.cam.global_position
 		var h := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, a - player.cam.global_basis.z * player.load_.med, 3, [player.get_rid()]))
 		if not h.is_empty() and h.collider is Bot and h.collider.team != player.team:
-			var t := "Perto demais. Pistola na tecla 2"
+			var t := "Perto demais. Use a pistola (botão ARMA)" if touch else "Perto demais. Pistola na tecla 2"
 			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))
 			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
 	# bandeiras: estado no alto e direção no terreno
@@ -260,6 +261,8 @@ func _match_draw() -> void:
 				draw_string(font, s + Vector2(-60, -12), u.nick, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, col.lightened(0.45))
 	# avisos de hit
 	var y := size.y - 250.0
+	if touch:
+		y = 330.0
 	for f in feed:
 		var c := Match.COLORS[f[1]].lightened(0.35)
 		c.a = minf(1.0, f[2])
@@ -269,7 +272,7 @@ func _match_draw() -> void:
 		y -= 21.0
 	_minimap(font)
 	if mic >= 0.0:
-		var c := Vector2(size.x - 234, size.y - 30)
+		var c := Vector2(size.x - 24, 212) if touch else Vector2(size.x - 234, size.y - 30)
 		draw_circle(c, 6.0 + minf(mic, 0.5) * 16.0, Color(0.9, 0.2, 0.15, 0.35))
 		draw_circle(c, 6.0, Color("e8402f"))
 		draw_string_outline(font, c + Vector2(-140, 5), "Microfone aberto", HORIZONTAL_ALIGNMENT_RIGHT, 126, 14, 4, Color(0, 0, 0, 0.8))
@@ -310,6 +313,9 @@ func _flag_box(font: Font, at: Vector2, f: Dictionary, h: float) -> void:
 func _minimap(font: Font) -> void:
 	var r := 104.0
 	var c := size - Vector2(r + 18, r + 18)
+	if touch:
+		r = 88.0
+		c = Vector2(size.x - r - 14, r + 14)
 	var k := r / 75.0
 	draw_circle(c, r, Color(0.08, 0.10, 0.09, 0.72))
 	draw_arc(c, r, 0, TAU, 60, Color(1, 1, 1, 0.25), 1.5, true)

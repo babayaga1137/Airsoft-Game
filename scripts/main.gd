@@ -19,6 +19,7 @@ var setup := SetupPanel.new()
 var net := Net.new()
 var room := RoomPanel.new()
 var hop := HopPanel.new()
+var pad: TouchPad               ## só em tela de toque
 var _air_keep: Air               ## ar do estande, devolvido depois da partida
 var fired := 0
 var t0 := 0.0
@@ -35,6 +36,7 @@ var _unlocked := 0.0
 var group := ""
 
 func _ready() -> void:
+	_device()
 	add_child(bbs)
 	add_child(sfx)
 	add_child(chase)
@@ -59,6 +61,11 @@ func _ready() -> void:
 	add_child(net)
 	setup.visible = false
 	ui.add_child(setup)
+	if pad:
+		ui.add_child(pad)
+		ui.move_child(pad, hud.get_index() + 1)
+		setup._ctl.allies.call(5)
+		setup._ctl.foes.call(6)
 	setup.play.connect(func(c: Dictionary) -> void:
 		if net.role == "host":
 			_begin_net(net.launch(c, air))
@@ -78,6 +85,39 @@ func _ready() -> void:
 		var h: Node = load("res://tests/webhook.gd").new()
 		h.set("m", self)
 		add_child(h)
+
+## Celular e tablet: modo leve e controles de toque. No computador, qualidade normal.
+func _device() -> void:
+	var touch := false
+	if OS.has_feature("web"):
+		var w: Variant = JavaScriptBridge.get_interface("window")
+		touch = w.airsoftTouch == true
+		World.light = w.airsoftLight == true
+		if not World.light:
+			get_viewport().msaa_3d = Viewport.MSAA_4X
+			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	if touch:
+		pad = TouchPad.new()
+		pad.act.connect(_pad_act)
+		get_window().size_changed.connect(_scale_ui)
+
+func _pad_act(id: String) -> void:
+	match id:
+		"menu":
+			menu_title.text = "AirsoftSim"
+			_show_menu(true)
+		"tag": _tag()
+		"hop": _toggle_hop()
+		"placar": hud.board.visible = not hud.board.visible
+
+## Em tela pequena a interface cresce; as telas cheias (configuração, laboratório) ficam no tamanho em que cabem.
+func _scale_ui() -> void:
+	if pad == null:
+		return
+	var w: Variant = JavaScriptBridge.get_interface("window")
+	var k := float(w.innerHeight) / 810.0
+	var full := setup.visible or panel.visible or lab and lab.visible
+	get_window().content_scale_factor = 1.0 if full else clampf(0.64 / maxf(k, 0.1), 1.0, 1.36)
 
 func _build_menu() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -123,6 +163,7 @@ func _build_menu() -> void:
 		cf.save("user://controles.cfg")
 		hud.set_help(game != null))
 	v.add_child(sw)
+	sw.visible = pad == null
 	var cr := Label.new()               # atribuição exigida pela licença CC BY
 	cr.text = "Sons de réplica: Wrim e Cloud-10 (CC0), CosmicEmbers (CC BY 3.0), via Freesound, editados"
 	cr.add_theme_font_size_override("font_size", 11)
@@ -201,7 +242,10 @@ func _toggle_panel() -> void:
 func _update_active() -> void:
 	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible and not hop.visible
 	player.active = free and not over and player.alive
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
+	if pad == null:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
+	else:
+		_scale_ui()
 	get_tree().paused = not free and not hop.visible and mode == "mata" and not over and net.role == ""      # em rede o jogo não para
 	for n: Node in [ui, self]:
 		n.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -260,7 +304,14 @@ func start(m: String, cfg := {}) -> void:
 	player.cam.make_current()
 	player.fired.connect(_on_fired)
 	hud.player = player
+	hud.touch = pad != null
+	player.touch = pad != null
 	hud.world = world
+	if pad:
+		pad.release()
+		pad.player = player
+		pad.game = null
+		hud.help.visible = false
 	if m == "mata":
 		game = Match.new()
 		game.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -270,6 +321,8 @@ func start(m: String, cfg := {}) -> void:
 			world.add_flags()
 		bbs.units = game.units
 		hud.game = game
+		if pad:
+			pad.game = game
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
 		game.ended.connect(_end)
@@ -580,7 +633,7 @@ func _web_mouse(dt: float) -> void:
 func _process(_dt: float) -> void:
 	if game and player.alive and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
 		_update_active()
-	if OS.has_feature("web"):
+	if OS.has_feature("web") and pad == null:
 		_web_mouse(_dt)
 	var w := air.mean(player.global_position, 2.0) + air.fluct(player.global_position, bbs.clock)
 	if mode == "estande":

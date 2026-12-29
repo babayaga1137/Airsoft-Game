@@ -63,6 +63,11 @@ var lens_vp := SubViewport.new()        ## imagem ampliada, só dentro da lente
 var lens_cam := Camera3D.new()
 var _burst := 0
 static var swap_buttons := false        ## true: esquerdo mira, direito atira
+var touch := false          ## tela de toque: scripts/touch.gd preenche os campos t_
+var t_move := Vector2.ZERO
+var t_fire := false
+var t_breath := false
+var t_lean := 0.0
 var free_look := false      ## navegador sem captura do mouse: mira pela posição do cursor
 var _clicked := false        ## clique mais curto que um quadro também dispara
 var _trigger_used := false
@@ -85,8 +90,8 @@ func _ready() -> void:
 	cam.far = 400.0
 	add_child(cam)
 	cam.add_child(gun)
-	lens_vp.size = Vector2i(512, 512)
-	lens_vp.msaa_3d = Viewport.MSAA_2X
+	lens_vp.size = Vector2i(320, 320) if World.light else Vector2i(512, 512)
+	lens_vp.msaa_3d = Viewport.MSAA_DISABLED if World.light else Viewport.MSAA_2X
 	lens_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	lens_vp.add_child(lens_cam)
 	lens_cam.cull_mask = 1               # não desenha a própria arma
@@ -230,7 +235,7 @@ func _lean_tick(dt: float, run: bool) -> void:
 	_lean_prev = lean
 	var want := 0.0
 	if active and not run:
-		want = float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+		want = clampf(float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q)) + t_lean, -1.0, 1.0)
 	if want != 0.0:
 		var q := PhysicsShapeQueryParameters3D.new()
 		var ball := SphereShape3D.new()
@@ -257,6 +262,7 @@ func suppress(k: float, _from: Node3D) -> void:
 func hit(_by: Node3D) -> void:
 	alive = false
 	lean = 0.0
+	t_lean = 0.0
 	deaths += 1
 	scoped = false
 	collision_layer = 0
@@ -293,6 +299,8 @@ func set_stance(s: String) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if not active:
 		return
+	if touch and ev is InputEventMouse:      # o navegador também manda o toque como mouse
+		return
 	if ev is InputEventMouseMotion and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
 		_inside = 2.0
 		var k := 0.0022 / (zoom if scoped else 1.0)
@@ -320,6 +328,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_C: if not ev.echo: set_stance("agachado")
 			KEY_Z: if not ev.echo: set_stance("deitado")
 			KEY_R: if not ev.echo: _reload()
+
+func look(d: Vector2) -> void:
+	var k := 0.0022 / (zoom if scoped else 1.0)
+	yaw -= d.x * k
+	pitch = clampf(pitch - d.y * k, -1.4, 1.4)
 
 func _fire_btn() -> MouseButton:
 	return MOUSE_BUTTON_RIGHT if swap_buttons else MOUSE_BUTTON_LEFT
@@ -366,8 +379,8 @@ func _physics_process(dt: float) -> void:
 	if active:
 		var f := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
 		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
-		dir = (Basis(Vector3.UP, yaw) * Vector3(s, 0, -f)).normalized()
-		run = Input.is_physical_key_pressed(KEY_SHIFT) and not scoped and stance == "em pé"
+		dir = (Basis(Vector3.UP, yaw) * Vector3(s + t_move.x, 0, -f + t_move.y)).limit_length(1.0)
+		run = (Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -0.5) and not scoped and stance == "em pé"
 	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0) * Roster.CLASSES[cls].speed
 	_lean_tick(dt, run)
 	sp *= 1.0 - 0.4 * absf(lean)
@@ -385,7 +398,7 @@ func _physics_process(dt: float) -> void:
 	speed = move_speed
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
 	# respiração
-	holding = active and scoped and Input.is_physical_key_pressed(KEY_SHIFT) and breath > 0.0
+	holding = active and scoped and (Input.is_physical_key_pressed(KEY_SHIFT) or t_breath) and breath > 0.0
 	breath = clampf(breath + (-dt if holding else dt * 0.7), 0.0, 5.0)
 	# ciclo de tiro
 	cooldown = maxf(-0.05, cooldown - dt)
@@ -401,7 +414,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			sfx.play("vazio_aeg" if load_.type == "AEG" else "vazio", muzzle())
 			cooldown = 0.18
-	var trig := active and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and (_clicked or Input.is_mouse_button_pressed(_fire_btn()))
+	var trig := active and (touch and (_clicked or t_fire) or not touch and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and (_clicked or Input.is_mouse_button_pressed(_fire_btn())))
 	if _clicked:
 		_clicked = false
 		_trigger_used = false

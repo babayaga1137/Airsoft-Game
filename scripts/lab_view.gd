@@ -51,7 +51,7 @@ func setup(l: Lab) -> void:
 	size_flags_vertical = SIZE_EXPAND_FILL
 	custom_minimum_size = Vector2(300, 180)
 	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_4X
+	vp.msaa_3d = Viewport.MSAA_DISABLED if World.light else Viewport.MSAA_4X
 	add_child(vp)
 	vp.add_child(root)
 	for n in [cam, tracks, grid, windn, ball]:
