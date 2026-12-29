@@ -22,6 +22,10 @@ var supp := 0.0
 var kills := 0
 var deaths := 0
 var speed := 0.0
+var unrest := 0.0          ## velocidade recente, m/s: abre a dispersão (Roster.move_spread)
+var nades := Nade.PER_LIFE
+var thrown := 0
+var _throw_t := 0.0         ## s até a mão voltar à arma depois do arremesso
 var spare := -1             ## carregadores extras; -1 = sem limite (estande)
 var optic := "scope"
 var wep := "sniper"         ## arma na mão: a classe ou "pistol"
@@ -275,6 +279,9 @@ func hit(_by: Node3D) -> void:
 func revive(p: Vector2) -> void:
 	alive = true
 	supp = 0.0
+	unrest = 0.0
+	nades = Nade.PER_LIFE
+	_throw_t = 0.0
 	collision_layer = 2
 	stance = "agachado"
 	set_stance("em pé")
@@ -330,6 +337,19 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_C: if not ev.echo: set_stance("agachado")
 			KEY_Z: if not ev.echo: set_stance("deitado")
 			KEY_R: if not ev.echo: _reload()
+			KEY_G: if not ev.echo: throw_nade()
+
+## Granada: sai na direção da mira, um pouco para cima.
+func throw_nade() -> void:
+	if squad == null or not alive or nades <= 0 or _throw_t > 0.0 or reload_t > 0.0:
+		return
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, minf(pitch + Nade.LOFT, 1.4))
+	var a := cam.global_position
+	var p := a - b.z * 0.45 + b.x * 0.18
+	if not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, p - b.z * 0.1, 1)).is_empty():
+		p = a                            # encostado numa parede
+	_throw_t = 0.8
+	squad.game.throw_nade(self, p, -b.z * Nade.THROW + Vector3(velocity.x, 0, velocity.z) * 0.5)
 
 func look(d: Vector2) -> void:
 	var k := 0.0022 / (zoom if scoped else 1.0)
@@ -398,6 +418,8 @@ func _physics_process(dt: float) -> void:
 		col.transform = Transform3D(Basis(Quaternion(Vector3.UP, ax)), ax * shape.height * 0.5)
 	move_speed = Vector2(velocity.x, velocity.z).length()
 	speed = move_speed
+	unrest = maxf(speed, unrest - Roster.SETTLE * dt)
+	_throw_t = maxf(0.0, _throw_t - dt)
 	_steps.tick(self, bbs, world, sfx, dt)
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
 	# respiração
@@ -421,6 +443,9 @@ func _physics_process(dt: float) -> void:
 	if _clicked:
 		_clicked = false
 		_trigger_used = false
+	if _throw_t > 0.0:
+		trig = false
+		_burst = 0
 	if load_.fire_mode == "burst":
 		# cada acionamento solta o burst inteiro; segurar repete depois da pausa
 		if reload_t > 0.0 or ammo <= 0 or not active:
@@ -477,6 +502,8 @@ func _gun_pose(dt: float) -> void:
 	elif move_speed > 4.0:
 		to = HIP + Vector3(0.02, -0.05, 0.03)
 	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if scoped else 0.004) * _agit, 0), minf(1.0, dt * 14.0))
+	if _throw_t > 0.0:                   # a arma baixa enquanto a outra mão arremessa
+		gun.position.y -= 0.9 * dt * smoothstep(0.2, 0.6, _throw_t)
 	var tilt := 0.0
 	var mag := model.get_node_or_null("mag") as Node3D
 	if reload_t > 0.0:

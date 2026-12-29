@@ -21,6 +21,8 @@ var _wind_v := Vector2.ZERO
 var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem sala ou sem microfone
 var talking := {}                ## unidade -> nível da voz
 var board := RichTextLabel.new()
+var killcam := {}                ## {who, title, how}: quem acertou, para a câmera de eliminado
+var _open := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -75,6 +77,7 @@ Setas torre 0.1 mrad   0 zera torre
 R recarregar   F3 hop-up
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q e E inclinam o corpo
+G granada
 F tag no adversário   Botão do meio: indicar local
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
@@ -111,6 +114,7 @@ func _process(dt: float) -> void:
 	if game:
 		# na partida o jogador não sabe quantas BBs restam nem a que distância está
 		s = "%s   %s%s" % [Roster.info(player.wep).gun, player.stance, "   recarregando..." if player.reload_t > 0 else ""]
+		s += "   Granadas %d%s" % [player.nades, " (G)" if not touch and player.nades > 0 else ""]
 		if player.click_e != 0.0 or player.click_w != 0.0:
 			s += "   Torre %+.1f / %+.1f mrad" % [player.click_e, player.click_w]
 	else:
@@ -163,8 +167,11 @@ func _draw() -> void:
 		return
 	var c := size * 0.5
 	if not player.scoped:
+		# a cruz abre com a dispersão de atirar em movimento
+		var open := tan(1.5 * Roster.move_spread(player.wep, player.unrest)) * size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5)
+		_open = lerpf(_open, open, 0.35)
 		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			draw_line(c + d * 6, c + d * 14, Color(1, 1, 1, 0.6), 1.5)
+			draw_line(c + d * (6 + _open), c + d * (14 + _open), Color(1, 1, 1, 0.6), 1.5)
 		return
 	if player.optic == "holo":
 		# retículo colimado: fica no eixo da mira. Anel de 65 MOA e ponto central, em tamanho real
@@ -224,6 +231,10 @@ func _match_draw() -> void:
 			var t := "Perto demais. Use a pistola (botão ARMA)" if touch else "Perto demais. Pistola na tecla 2"
 			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))
 			draw_string(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("ff8a2a"))
+	if player.alive:
+		_nade_marks(font, cam)
+	elif not killcam.is_empty() and is_instance_valid(killcam.who):
+		_killcam(font, cam)
 	# bandeiras: estado no alto e direção no terreno
 	_wind(font)
 	if player.alive and game.zone.has(player):
@@ -279,6 +290,47 @@ func _match_draw() -> void:
 		draw_circle(c, 6.0, Color("e8402f"))
 		draw_string_outline(font, c + Vector2(-140, 5), "Microfone aberto", HORIZONTAL_ALIGNMENT_RIGHT, 126, 14, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, c + Vector2(-140, 5), "Microfone aberto", HORIZONTAL_ALIGNMENT_RIGHT, 126, 14, Color.WHITE)
+
+func _text(font: Font, at: Vector2, s: String, fs: int, col: Color, w: float) -> void:
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 6, Color(0, 0, 0, 0.85))
+	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, col)
+
+## Quem acertou: faixa com nome, classe e réplica, e um marcador sobre a pessoa.
+func _killcam(font: Font, cam: Camera3D) -> void:
+	var u: Node3D = killcam.who
+	var col: Color = Match.COLORS[u.team]
+	var r := Rect2(size.x * 0.5 - 240, size.y - 130.0, 480, 84)
+	draw_rect(r, Color(0.06, 0.07, 0.08, 0.80))
+	draw_rect(Rect2(r.position, Vector2(6, r.size.y)), col)
+	_text(font, r.position + Vector2(0, 22), "ELIMINADO POR", 13, Color("b9c3cb"), r.size.x)
+	_text(font, r.position + Vector2(0, 50), u.nick, 25, col.lightened(0.35), r.size.x)
+	_text(font, r.position + Vector2(0, 73), "%s   %s%s" % [killcam.title, killcam.how, "" if u.alive else "   (já eliminado)"], 14, Color.WHITE, r.size.x)
+	if cam == null or not u.visible:
+		return
+	var p: Vector3 = u.global_position + Vector3.UP * (u.eye + 0.4)
+	if cam.is_position_behind(p):
+		return
+	var s := cam.unproject_position(p)
+	draw_colored_polygon(PackedVector2Array([s, s + Vector2(-9, -14), s + Vector2(9, -14)]), Color(1.0, 0.25, 0.18))
+	_text(font, s + Vector2(-90, -20), u.nick, 15, Color.WHITE, 180.0)
+
+## Granada a menos de 8 m: aviso no lugar dela, ou na borda se estiver fora da vista.
+func _nade_marks(font: Font, cam: Camera3D) -> void:
+	if cam == null:
+		return
+	for n: Nade in game.nades.values():
+		var d := n.at().distance_to(player.global_position)
+		if d > 8.0 or n.from == player and n.time < 0.5:
+			continue
+		var v := cam.global_basis.inverse() * (n.at() - cam.global_position)
+		var s := cam.unproject_position(n.at()) if v.z < -0.1 else Vector2(-999, -999)
+		if not Rect2(Vector2.ZERO, size).grow(-60.0).has_point(s):
+			var o := Vector2(v.x, -v.y if v.z < 0.0 else absf(v.z) + absf(v.y)).normalized()
+			s = size * 0.5 + o * minf(size.x, size.y) * 0.34
+		draw_circle(s, 17.0, Color(0.75, 0.10, 0.05, 0.75))
+		draw_arc(s, 17.0, 0, TAU, 28, Color.WHITE, 2.0, true)
+		_text(font, s + Vector2(-17, 7), "!", 20, Color.WHITE, 34.0)
+		_text(font, s + Vector2(-60, 36), "Granada %d m" % roundi(d), 14, Color("ffb08a"), 120.0)
 
 ## Vento em relação a quem joga: a seta aponta para onde ele sopra (cima = em frente).
 func _wind(font: Font) -> void:

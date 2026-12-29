@@ -96,6 +96,10 @@ func add_leaf(c: Vector3, radius: float) -> void:
 
 ## Dispara uma BB. `barrel`: base cuja frente (-Z) é o eixo do cano.
 func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool, ground: float) -> Shot:
+	if from and "unrest" in from:        # atirar andando abre o grupo; vale igual para pessoas e bots
+		var sd := Roster.move_spread(Roster.of(l.name), from.unrest)
+		if sd > 0.0:
+			barrel = barrel * Basis(Vector3.UP, _rng.randfn(0.0, sd)) * Basis(Vector3.RIGHT, _rng.randfn(0.0, sd))
 	var b := l.launch(air, muzzle, barrel, _rng)
 	b.ground_ref = ground
 	var s := _add(b, l, muzzle, from, player)
@@ -205,7 +209,7 @@ func _physics_process(dt: float) -> void:
 			var to := a.lerp(b.pos, leaf[0]) if not leaf.is_empty() else b.pos
 			if a.distance_squared_to(to) > 1e-10:
 				var q := PhysicsRayQueryParameters3D.create(a, to, 3)
-				if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0:
+				if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0 and s.weapon != "granada":
 					q.exclude = [s.from.get_rid()]
 				var h := space.intersect_ray(q)
 				if not h.is_empty():

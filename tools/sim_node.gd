@@ -14,6 +14,7 @@ var msmax := 0.0
 var frames := 0
 var w0: World
 var peak := 0
+var booms := 0
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
 	seed(int(a[4]))
@@ -26,8 +27,9 @@ func _ready() -> void:
 	if g.mode == "dominio": w.add_flags()
 	bbs.units = g.units
 	bbs.impact.connect(func(i):
-		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy))
+		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy, i.shot.med, i.shot.weapon))
 	g.feed.connect(func(t, k): ev.append("%5.0fs %s: %s" % [g.clock, Match.TEAMS[k], t]))
+	g.nade_burst.connect(func(_n, _p, _s): booms += 1)
 	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
 	for u in g.units: trace[u] = []
 	set_meta("bbs", bbs)
@@ -63,6 +65,7 @@ func _physics_process(_d: float) -> void:
 		var k := {}
 		for u in g.units: k[u.cls] = k.get(u.cls, 0) + u.kills
 		print("hits por classe ", k)
+		print("granadas %d, hits de granada %d" % [booms, ev.filter(func(x): return "granada" in x).size()])
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])

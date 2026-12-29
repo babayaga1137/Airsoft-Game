@@ -31,6 +31,10 @@ var alive := true
 var stance := "em pé"
 var eye := 1.6
 var speed := 0.0
+var unrest := 0.0               ## velocidade recente, m/s: abre a dispersão (Roster.move_spread)
+var nades := Nade.PER_LIFE
+var thrown := 0
+var _nade_cd := 0.0
 var lean := 0.0
 var supp := 0.0                 ## supressão 0..1
 var kills := 0
@@ -299,6 +303,9 @@ func _decide(dt: float) -> void:
 		_leave_cover()
 		_go(squad.legal(p2()), true)
 		return
+	if _flee_nade():
+		return
+	_try_nade(dt, t)
 	if cov_k != null:
 		var ref := t if t != Vector2.INF else face
 		var s := Nav.spot(cov_k, ref)
@@ -379,6 +386,45 @@ func _decide(dt: float) -> void:
 						_go(post, false)
 			elif p2().distance_to(post) < 2.0 or dest == Vector2.INF:
 				_set_stance("deitado" if cls == "sniper" and t != Vector2.INF and p2().distance_to(t) > 30.0 else "agachado")
+
+## Granada perto: larga tudo e corre para longe dela.
+func _flee_nade() -> bool:
+	for n: Nade in game.nades.values():
+		var away := p2() - Vector2(n.at().x, n.at().z)
+		if n.time > 0.3 + _s(1) and away.length() < 6.0 and absf(n.at().y - global_position.y) < 3.0:
+			_leave_cover()
+			_go(p2() + (away.normalized() if away.length() > 0.1 else Vector2.RIGHT.rotated(yaw)) * 8.0, true)
+			return true
+	return false
+
+## Adversário atrás de abrigo a distância de arremesso: às vezes, uma granada.
+func _try_nade(dt: float, t: Vector2) -> void:
+	_nade_cd -= dt
+	if nades <= 0 or _nade_cd > 0.0 or reload_t > 0.0 or seen or t == Vector2.INF:
+		return
+	var d := p2().distance_to(t)
+	if d < 9.0 or d > 24.0:
+		return
+	_nade_cd = randf_range(3.0, 6.0)
+	if randf() > 0.45:
+		return
+	var o := global_position + Vector3.UP * (eye + 0.15)
+	var f := (t - p2()) / d
+	var v := sqrt(9.81 * d * 0.85) * 0.7071      # arco de 45 graus; o resto do caminho é quique
+	var vel := Vector3(f.x * v, v, f.y * v)
+	var e := Nade.landing(get_world_3d().direct_space_state, o, vel)
+	var at := Vector2(e.x, e.z)
+	var ty := world.height(t.x, t.y)
+	for c in squad.recent(9.0):
+		if c.pos == t:
+			ty = c.y
+	if at.distance_to(t) > 4.0 or absf(e.y - ty) > 1.5:      # tronco ou parede no caminho, ou outro andar
+		return
+	for u in squad.units:
+		if is_instance_valid(u) and u.alive and u.p2().distance_to(at) < 7.0:
+			return
+	game.throw_nade(self, o, vel)
+	_cool = maxf(_cool, 0.8)
 
 func _adjust_post(t: Vector2) -> void:
 	# abrigo ficou longe do posto, ou não dá para ver nada dele: procurar outro
@@ -728,6 +774,7 @@ func _physics_process(dt: float) -> void:
 	if _in_cover() and reload_t <= 0.0 or _in_cover():
 		_cover_tick(dt)
 	_move(dt)
+	unrest = maxf(speed, unrest - Roster.SETTLE * dt)
 	_aim(dt)
 	_animate(dt)
 
@@ -816,6 +863,8 @@ func hit(_by: Node3D) -> void:
 
 func revive(p: Vector2) -> void:
 	alive = true
+	unrest = 0.0
+	nades = Nade.PER_LIFE
 	collision_layer = 2
 	supp = 0.0
 	aware.clear()

@@ -211,6 +211,13 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				var i := int(d.get("i", -1))
 				if i >= 0 and i < game.units.size() and game.units[i].alive and game.units[i].team != game.peers[peer].team:
 					game.peers[peer].squad.tag(game.units[i])
+		"nade":
+			if game and game.peers.has(peer) and game.peers[peer].alive:
+				var u: Node3D = game.peers[peer]
+				var p := _v3(d.get("p"))
+				var v := _v3(d.get("v"))
+				if p.is_finite() and v.is_finite() and v.length() < 25.0 and p.distance_to(u.global_position) < 5.0:
+					game.throw_nade(u, p, v, game.clock - float(d.get("c", 0.0)), u.id * 1000 + posmod(int(d.get("k", 0)), 1000))
 		"mark":
 			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
 				_mark(game.peers[peer].squad, Vector2(d.x, d.y))
@@ -248,7 +255,7 @@ func _from_host(d: Dictionary) -> void:
 				var by: Node3D = game.units[int(d.b)]
 				if game.mode == "dominio":
 					game.respawn[who] = float(d.r)
-				game.apply_hit(who, by, float(d.d), float(d.e))
+				game.apply_hit(who, by, float(d.d), float(d.e), str(d.get("w", "")))
 		"out":
 			if game:
 				var u: Node3D = game.units[int(d.a)]
@@ -263,6 +270,15 @@ func _from_host(d: Dictionary) -> void:
 		"uav":
 			if game:
 				game.uav()
+		"nade":
+			if game:
+				var u: Node3D = game.units[int(d.a)]
+				if u != game.player:             # a própria já está no ar
+					u.nades = maxi(u.nades, 1)
+					game.throw_nade(u, _v3(d.p), _v3(d.v), game.clock - float(d.c), int(d.k))
+		"boom":
+			if game:
+				game.burst(int(d.k), game.units[int(d.a)], _v3(d.p), int(d.s), maxf(0.0, game.clock - float(d.c)))
 		"near":
 			if game:
 				game.too_close.emit(game.player, float(d.m))
@@ -272,6 +288,22 @@ func _from_host(d: Dictionary) -> void:
 			var o: float = float(d.c) + rtt * 0.5 - now
 			_off = o if not _synced else lerpf(_off, o, 0.25)
 			_synced = true
+
+## Três números vindos da rede; INF se não forem.
+static func _v3(a: Variant) -> Vector3:
+	if not a is Array or a.size() != 3 or not a.all(func(x: Variant) -> bool: return x is float or x is int):
+		return Vector3.INF
+	return Vector3(a[0], a[1], a[2])
+
+static func _a3(v: Vector3) -> Array:
+	return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]
+
+func _nade(n: Nade) -> void:
+	var d := {"t": "nade", "a": n.from.id, "k": n.key, "p": _a3(n.p0), "v": _a3(n.v0), "c": snappedf(n.t0, 0.001)}
+	if role == "host":
+		_all(d)
+	elif n.from == game.player:
+		_json("host", d)
 
 func _mark(q: Squad, p: Vector2) -> void:
 	q.ping = p
@@ -309,9 +341,12 @@ func attach(g: Match, bbs: BBManager) -> void:
 	_shots.clear()
 	if not bbs.launched.is_connected(_launched):
 		bbs.launched.connect(_launched)
+	g.nade_thrown.connect(_nade)
 	if role == "host":
-		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float) -> void:
-			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "r": snappedf(g.back_time(who.team, who.p2()), 0.1)}))
+		g.nade_burst.connect(func(n: Nade, p: Vector3, s: int) -> void:
+			_all({"t": "boom", "k": n.key, "a": n.from.id, "p": _a3(p), "s": s, "c": snappedf(g.clock, 0.001)}))
+		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float, wp: String) -> void:
+			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "w": wp, "r": snappedf(g.back_time(who.team, who.p2()), 0.1)}))
 		g.out_called.connect(func(u: Node3D) -> void: _all({"t": "out", "a": u.id, "r": snappedf(g.back_time(u.team, u.p2()), 0.1)}))
 		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y}))
 		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
@@ -329,6 +364,8 @@ func to_lobby() -> void:
 		_lobby()
 
 func _launched(s: BBManager.Shot, origin: String) -> void:
+	if s.weapon == "granada":              # cada máquina gera as suas a partir da semente
+		return
 	if game == null or role == "" or (role == "client" and not s.is_player):
 		return
 	_shots.append([s, origin, game.clock - s.lag, s.bb.vel, s.bb.omega])
