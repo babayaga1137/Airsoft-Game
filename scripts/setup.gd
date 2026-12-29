@@ -108,10 +108,18 @@ func _ready() -> void:
 	_stats.scroll_active = false
 	l.add_child(_stats)
 	# opções
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 10)
+	h.add_child(side)
+	var roll := ScrollContainer.new()          # com sala cheia a lista não cabe: rola, e os botões ficam sempre à vista
+	roll.custom_minimum_size.x = 442
+	roll.size_flags_vertical = SIZE_EXPAND_FILL
+	roll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side.add_child(roll)
 	var r := VBoxContainer.new()
-	r.custom_minimum_size.x = 430
+	r.size_flags_horizontal = SIZE_EXPAND_FILL
 	r.add_theme_constant_override("separation", 10)
-	h.add_child(r)
+	roll.add_child(r)
 	r.add_child(_box)
 	_build_room()
 	_head(r, "Regras", 20)
@@ -135,12 +143,9 @@ func _ready() -> void:
 	_comp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp.add_theme_color_override("font_color", Color("9aa7b2"))
 	r.add_child(_comp)
-	var sp := Control.new()
-	sp.size_flags_vertical = SIZE_EXPAND_FILL
-	r.add_child(sp)
 	var bt := HBoxContainer.new()
 	bt.add_theme_constant_override("separation", 10)
-	r.add_child(bt)
+	side.add_child(bt)
 	for q in [["Voltar", func() -> void: back.emit()], ["Jogar", func() -> void: play.emit(cfg.duplicate())]]:
 		var b := Button.new()
 		b.text = q[0]

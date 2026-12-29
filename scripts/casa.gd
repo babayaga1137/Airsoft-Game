@@ -226,7 +226,7 @@ func _rim_cap(y: float, gates := []) -> void:
 
 ## Pontas de vigas de madeira na fachada.
 func _beams(y: float) -> void:
-	if World.light or _rng.randf() < 0.35:
+	if _rng.randf() < 0.35 or World.light:      # o sorteio vem antes: o mapa tem de ser igual no celular
 		return
 	for i in hw * 2 - 1:
 		for s: float in [-1.0, 1.0]:

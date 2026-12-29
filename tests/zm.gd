@@ -49,6 +49,12 @@ func _ready():
 	ok(asym == 0, "malha espelhada (%d diferenças)" % asym); ok(lost == 0, "%d pontos abertos sem acesso" % lost); ok(far == 0, "os três pontos têm caminho"); ok(shut == 0, "%d postos de tiro, %d sem caminho" % [npost, shut])
 	ok(high <= 5.4, "no máximo 2 andares; construções %s; %.0f veículos por mapa" % [types, float(cars) / maxi(total, 1)]); ok(stuck == 0, "%d lugares de abrigo, %d dentro de parede" % [hides, stuck]); print("       montagem do mapa: até %d ms" % ms)
 	if part == "1": print("FIM, falhas: ", bad); get_tree().quit(); return
+	# salas: a mesma semente dá o mesmo mapa e as mesmas colisões, também no modo leve
+	for s in [3, 8]:
+		var sig = []
+		for lt in [false, true, false]:
+			World.light = lt; await open(s, "medio"); var l = m.world.find_children("*", "CollisionShape3D", true, false).filter(func(q): return q.get_parent().get_meta("kind", "") != "corpo").map(func(q): return "%s %s" % [q.global_transform.origin.snapped(Vector3.ONE * 0.01), q.shape.get_class()]); l.sort(); sig.append(hash([l, m.world.obstacles.map(func(o): return [o.c, o.get("half", 0)]), m.world.posts.map(func(q): return [q.c, q.y])]))
+		World.light = false; ok(sig[0] == sig[1] and sig[0] == sig[2], "semente %d: mapa igual em todas as máquinas, no computador e no modo leve" % s)
 	# jogador: atravessa a casa, sobe ao andar e ao terraço
 	for t in ["casa", "sobrado", "loja"]:
 		for s in range(1, 30):
