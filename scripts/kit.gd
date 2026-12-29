@@ -26,8 +26,8 @@ static func mat() -> StandardMaterial3D:
 
 func tri(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
 	var n := (c - a).cross(b - a).normalized()
+	st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a))
 	for v in [a, b, c]:
-		st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a))
 		st.set_normal(n)
 		st.add_vertex(v)
 

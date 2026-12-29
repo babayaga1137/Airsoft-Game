@@ -1,0 +1,707 @@
+class_name City
+extends RefCounted
+## Cenário "cidade": bairro do Oriente Médio, plano, de ruas estreitas e casas de até dois andares.
+## Quadras em faixas paralelas a X, separadas por ruas; a metade z < 0 é a outra girada 180 graus.
+## Um cenário novo segue o mesmo contrato: plan() preenche half, bases, flags e builds do World; raise() desenha o resto.
+
+const BLOCKS := {"pequeno": 2, "medio": 3, "grande": 4, "enorme": 5}      ## faixas de casas entre o centro e o spawn
+const ROW := 10                  ## profundidade da quadra, m
+const MID := 9                   ## meia largura da faixa do meio, m
+const YARD := 14                 ## faixa do spawn, m
+const ZONE := 20.0               ## área do spawn onde o adversário não pode ficar, m
+const TALL_EVERY := [18.0, 28.0]  ## a cada tantos metros de rua, algo alto corta a linha de visão
+const SITES := {"mercado": "Mercado", "praca": "Praça", "oficina": "Oficina"}
+const GROUND := {"terra": Color("c8aa7c"), "concreto": Color("8f897d"), "brita": Color("a5977f")}
+const PAVE := {"mercado": "terra", "praca": "concreto", "oficina": "brita"}
+const RUST := Color("6b3f2a")
+const SAND := Color("b9a678")
+const CELL := 30.0
+const PAINT: Array[Color] = [Color("d8d5cc"), Color("7f8d94"), Color("a8483a"), Color("3f6078"), Color("c2a65a"), Color("5d6b55"), Color("36393b")]
+const CLOTHS: Array[Color] = [Color("b5402f"), Color("2f6f8c"), Color("d29a3c"), Color("e2d8c0"), Color("5b7f4b"), Color("7c3f63")]
+## Meio comprimento, meia largura, alto (tapa a visão de quem está em pé) e tipo de material.
+const PROPS := {"sedan": [2.1, 0.88, false, "metal"], "picape": [2.5, 0.92, false, "metal"], "queimado": [2.1, 0.88, false, "metal"], "van": [2.4, 0.98, true, "metal"],
+	"caminhao": [3.2, 1.15, true, "metal"], "conteiner": [3.0, 1.2, true, "metal"], "muro": [1.25, 0.14, true, "parede"], "jersey": [1.2, 0.3, false, "parede"],
+	"sacos": [1.4, 0.32, false, "chao"], "tambores": [0.95, 0.32, false, "metal"], "caixotes": [0.95, 0.6, false, "madeira"], "banca": [1.3, 0.5, false, "madeira"],
+	"entulho": [1.2, 0.8, false, "parede"], "pneus": [1.0, 0.36, false, "chao"], "fonte": [1.6, 1.6, false, "parede"], "poste": [0.09, 0.09, true, "madeira"], "palmeira": [0.15, 0.15, true, "madeira"]}
+
+static var _mat: StandardMaterial3D
+var world: World
+var lim := 80                    ## muro da cidade, m
+var streets: Array = []          ## [z0, largura], só z > 0
+var gaps: Array = []             ## passagens entre casas: [x0, x1, z0, profundidade]
+var rects: Array[Rect2] = []     ## tudo o que é construído, para nada nascer dentro
+var plazas: Array = []           ## [Rect2, tipo]
+var _fill: Array = []            ## miolos entre casas: [Rect2, altura, cor]
+var _doors: Array[Vector2] = []
+var _props: Array = []           ## {kind, p, yaw, col, n}
+var _solid := {}                 ## pontos da malha tomados por objetos
+var _kits := {}
+var _bodies := {}
+
+func _init(w: World) -> void:
+	world = w
+
+## Reboco e areia: a cor vem do vértice; o ruído, igual em todo o mapa, tira o aspecto de plástico.
+static func mat() -> StandardMaterial3D:
+	if _mat == null:
+		_mat = StandardMaterial3D.new()
+		_mat.vertex_color_use_as_albedo = true
+		_mat.roughness = 0.95
+		if not World.light:
+			var n := FastNoiseLite.new()
+			n.seed = 3
+			n.frequency = 0.03
+			n.fractal_octaves = 5
+			n.fractal_gain = 0.65
+			var a := n.get_seamless_image(256, 256)
+			var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+			var g := RandomNumberGenerator.new()
+			g.seed = 5
+			for y in 256:
+				for x in 256:
+					var v := 0.76 + 0.24 * smoothstep(0.15, 0.85, a.get_pixel(x, y).r) - g.randf() * 0.05
+					img.set_pixel(x, y, Color(v, v, v * 0.985))
+			img.generate_mipmaps()
+			_mat.albedo_texture = ImageTexture.create_from_image(img)
+			_mat.uv1_triplanar = true
+			_mat.uv1_world_triplanar = true
+			_mat.uv1_scale = Vector3.ONE * 0.27
+	return _mat
+
+# ---------- traçado ----------
+func plan(opt: Dictionary) -> void:
+	var size: String = opt.get("map", "")
+	var n: int = BLOCKS[size if BLOCKS.has(size) else ["pequeno", "medio", "grande"].pick_random()]
+	var rows: Array[int] = []
+	var z := MID
+	for i in n + 1:
+		var w := randi_range(5, 6)
+		streets.append([z, w])
+		z += w
+		rows.append(z)
+		z += ROW
+	lim = rows[n] + YARD
+	world.half = lim + 4.0
+	world.relief = 0.0
+	world.axis = Vector2(0, 1)
+	world.spread = 12.0
+	World.ZONE_R = ZONE
+	var bx := roundi(randf_range(-0.42, 0.42) * lim)
+	var b := Vector2(bx, rows[n] + 6)
+	world.bases = [b, -b]
+	# pontos: um no centro e um para cada lado, na faixa do meio ou na primeira quadra
+	var ax := mini(roundi(randf_range(0.5, 0.68) * lim), lim - 12) * (1 if randf() < 0.5 else -1)
+	var mid := randf() < 0.5
+	var a := Vector2(ax, 0 if mid else rows[0] + ROW / 2)
+	var kinds := SITES.keys()
+	kinds.shuffle()
+	world.flags = [{"id": "A", "name": SITES[kinds[0]], "kind": kinds[0], "pos": a}, {"id": "B", "name": SITES[kinds[1]], "kind": kinds[1], "pos": Vector2.ZERO},
+		{"id": "C", "name": SITES[kinds[0]], "kind": kinds[0], "pos": -a}]
+	for f in world.flags:
+		f.turn = 0.0
+		f.pole = f.pos + Vector2(0, -2.4 if f.kind == "praca" else -1.3) * (-1.0 if f.id == "C" else 1.0)
+		var deep := MID if f.pos.y == 0.0 else ROW / 2
+		plazas.append([Rect2(f.pos - Vector2(10, deep), Vector2(20, deep * 2)), f.kind])
+	# quadras
+	_row(1, MID - 1, [[-10, 10], [ax - 10, ax + 10], [-ax - 10, -ax + 10]] if mid else [[-10, 10]])
+	for i in n:
+		_row(rows[i], ROW, [[ax - 10, ax + 10]] if i == 0 and not mid else [])
+	_row(rows[n], ROW, [[bx - 13, bx + 13]])
+	plazas.append([Rect2(bx - 13, rows[n], 26, YARD), "spawn"])
+	plazas.append([Rect2(-bx - 13, -rows[n] - YARD, 26, YARD), "spawn"])
+	for q in world.builds:
+		if q is Casa:
+			_doors.append_array(q.doors())
+		else:
+			for p in [Vector2(-3, -5.9), Vector2(3, 5.9)]:
+				_doors.append(q.to_world(p))
+	_sites()
+	_spawn(b)
+	_streets()
+
+## Preenche uma faixa de casas, menos os trechos abertos.
+func _row(z0: int, deep: int, holes: Array) -> void:
+	holes = holes.duplicate()
+	holes.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var x := -lim
+	for h: Array in holes + [[lim, lim]]:
+		if h[0] > x:
+			_houses(x, h[0], z0, deep)
+		x = maxi(x, h[1])
+
+func _houses(x0: int, x1: int, z0: int, deep: int) -> void:
+	var x := x0
+	var run := 0
+	var last: Array = []             # as duas cópias da última casa
+	if randf() < 0.4 and x1 - x0 > 14:
+		x += _gap(x, 3, z0, deep)
+	while x1 - x >= 8:
+		var w: int = [8, 10, 10, 12].filter(func(k: int) -> bool: return k <= x1 - x).pick_random()
+		var joined := run > 0
+		last = _house(x, w, z0, deep, joined or x == -lim)
+		x += w
+		run += 1
+		if x1 - x >= 9 and run < 2 and randf() < 0.5:
+			_wedge(x, 1, z0, deep, last)
+			x += 1
+			continue
+		run = 0
+		if x1 - x > 0:
+			var g := mini([3, 3, 4, 5].pick_random(), x1 - x)
+			if g < 3:
+				_wedge(x, g, z0, deep, last)
+				x += g
+			else:
+				x += _gap(x, g, z0, deep)
+		elif x == lim:
+			_side(last)
+	if x1 - x > 0 and run == 0:
+		gaps.append([x, x1, z0, deep])
+
+func _gap(x: int, w: int, z0: int, deep: int) -> int:
+	gaps.append([x, x + w, z0, deep])
+	return w
+
+func _house(x: int, w: int, z0: int, deep: int, shut: bool) -> Array:
+	var r := randf()
+	var type := "casa" if r < 0.27 else ("sobrado" if r < 0.52 else ("loja" if r < 0.68 else ("fechada" if r < 0.90 else "patio")))
+	var d := deep
+	var z := z0
+	if deep == ROW and w == 12 and randf() < 0.25:
+		type = "ruina"
+	elif deep == ROW and randf() < 0.6:          # recuo de 2 m: a fachada da rua fica irregular
+		d = 8
+		z += 2 * (randi() % 2)
+	var at := Vector2(x + w / 2, z + d / 2)
+	var turn := 2 * (randi() % 2)
+	var s := randi()
+	var o := []
+	for m: int in [1, -1]:
+		var b: Build
+		if type == "ruina":
+			b = Build.new(world, "ruina", at * m, posmod(turn + 1 - m, 4))
+		else:
+			b = Casa.new(world, type, at * m, posmod(turn + 1 - m, 4), w, d, s)
+			b.shut_l = shut and turn == 0
+			b.shut_r = shut and turn == 2
+		world.register(b)
+		rects.append(Rect2(at * m - Vector2(w, d) * 0.5, Vector2(w, d)))
+		o.append(b)
+	return o
+
+## A casa ganhou vizinha à direita (na metade z > 0).
+func _side(pair: Array) -> void:
+	for b in pair:
+		if b is Casa:
+			if pair[0].yaw < 0.1:
+				b.shut_r = true
+			else:
+				b.shut_l = true
+
+func _wedge(x: int, w: int, z0: int, deep: int, last: Array) -> void:
+	_side(last)
+	var r := Rect2(x, z0 + 2.5, w, deep - 5) if deep == ROW else Rect2(x, z0 + 0.6, w, deep - 1.2)
+	var h := randf_range(2.3, 3.2)
+	var col: Color = Casa.TONES.pick_random().darkened(0.12)
+	for m in 2:
+		_fill.append([r, h, col])
+		rects.append(r)
+		r = Rect2(-r.end, r.size)
+
+# ---------- objetos ----------
+func _sites() -> void:
+	for f in world.flags.slice(0, 2):
+		var deep: bool = f.pos.y == 0.0
+		var h := []
+		match f.kind:
+			"mercado":
+				h = [["banca", Vector2(0, 0), 0.0], ["banca", Vector2(3.6, -2.6), 0.0], ["banca", Vector2(-3.6, -2.6), 0.0], ["caixotes", Vector2(7.4, -0.6), PI / 2], ["poste", Vector2(1.9, -4.3), 0.0]]
+				if deep:
+					h.append_array([["banca", Vector2(2.0, -6.2), 0.0], ["picape", Vector2(-5.5, -6.6), 0.0]])
+			"praca":
+				h = [["fonte", Vector2(0, 0), 0.0], ["palmeira", Vector2(5.5, -3.8), 0.0], ["palmeira", Vector2(-5.5, -3.8), 0.0], ["sacos", Vector2(5.4, 0.4), PI / 2]]
+				if deep:
+					h.append_array([["jersey", Vector2(0.5, -5.2), 0.0], ["sedan", Vector2(6.0, -6.6), 0.15]])
+				else:
+					h.append(["jersey", Vector2(1.5, -4.3), 0.0])
+			_:
+				h = [["tambores", Vector2(0, 0), 0.0], ["sedan", Vector2(3.6, -2.6), 0.35], ["conteiner", Vector2(-5.6, -3.2), 0.0], ["pneus", Vector2(6.8, 1.2), PI / 2]]
+				if deep:
+					h.append_array([["queimado", Vector2(1.5, -6.6), 0.1], ["jersey", Vector2(-7.5, 0.0), PI / 2]])
+		for q in h:
+			_put(q[0], f.pos + q[1], q[2])
+			if f.pos != Vector2.ZERO and q[1] != Vector2.ZERO:
+				_put(q[0], f.pos - q[1], q[2] + PI)
+
+## Pátio do spawn: barreiras altas viradas para a rua, com três saídas.
+func _spawn(b: Vector2) -> void:
+	for x: float in [-9.5, 0.0, 9.5]:
+		_put("conteiner" if x == 0.0 else "muro", b + Vector2(x, -4.6), 0.0)
+		if x != 0.0:
+			_put("muro", b + Vector2(x + 2.4, -4.6), 0.0)
+	_put("van", b + Vector2(-10.6, 3.0), PI / 2)
+	_put("picape", b + Vector2(10.6, 3.0), PI / 2)
+	_put("palmeira", b + Vector2(6.0, 6.6), 0.0)
+
+func _streets() -> void:
+	for s: Array in streets:
+		var x := -lim + randf_range(1.0, 5.0)
+		var next_tall := x + randf_range(4.0, 14.0)
+		var side := 1.0 if randf() < 0.5 else -1.0
+		while x < lim - 2.0:
+			var tall := x > next_tall
+			var kind: String = ["muro", "muro", "van", "caminhao"].pick_random() if tall else \
+				["sedan", "sedan", "sedan", "picape", "queimado", "jersey", "jersey", "sacos", "tambores", "caixotes", "pneus", "entulho", "banca"].pick_random()
+			var i: Array = PROPS[kind]
+			var turn := kind in ["muro", "jersey", "sacos", "tambores", "pneus"]       # atravessado: tapa quem vem pela rua
+			var hx: float = i[1] if turn else i[0]
+			var hz: float = i[0] if turn else i[1]
+			var edge: float = 0.05 if kind == "muro" else 0.3
+			var z: float = s[0] + edge + hz if side < 0.0 else s[0] + s[1] - edge - hz
+			var yaw := (PI / 2 if turn else 0.0) + (0.0 if kind == "muro" else randf_range(-0.07, 0.07))
+			if randf() < 0.5 and not turn:
+				yaw += PI
+			if _fits(kind, Vector2(x + hx, z), yaw, s[0] + 1, s[0] + s[1] - 1):
+				_put(kind, Vector2(x + hx, z), yaw)
+				if tall:
+					next_tall = x + randf_range(TALL_EVERY[0], TALL_EVERY[1])
+				x += hx * 2.0 + randf_range(2.5, 6.5)
+				side = -side if randf() < 0.75 else side
+			else:
+				x += 1.3
+				side = -side
+	for g: Array in gaps:
+		var w: int = g[1] - g[0]
+		if w < 4 or w > 7 or randf() < 0.3:
+			continue
+		var kind: String = "sedan" if w >= 5 and randf() < 0.35 else ["tambores", "pneus", "tambores"].pick_random()
+		var hx: float = PROPS[kind][1]
+		var x: float = g[0] + 0.3 + hx if randf() < 0.5 else g[1] - 0.3 - hx
+		var p := Vector2(x, g[2] + randf_range(3.0, g[3] - 3.0))
+		if _clear(kind, p, PI / 2):
+			_put(kind, p, PI / 2)
+
+## Longe de portas, casas e outros objetos?
+func _clear(kind: String, p: Vector2, yaw: float) -> bool:
+	var o := _shape(kind, p, yaw)
+	for d in _doors:
+		if Nav._inside(o, d, 0.9):
+			return false
+	for r in rects:
+		if r.grow(-0.05).intersects(Rect2(p - Vector2.ONE * 0.2, Vector2.ONE * 0.4)):
+			return false
+	for q in _props:
+		if q.p.distance_to(p) < PROPS[kind][0] + PROPS[q.kind][0] + 1.2:
+			return false
+	return true
+
+## Cabe na rua deixando passagem de pelo menos dois pontos da malha em toda a sua extensão?
+func _fits(kind: String, p: Vector2, yaw: float, za: int, zb: int) -> bool:
+	if not _clear(kind, p, yaw):
+		return false
+	var o := _shape(kind, p, yaw)
+	var r: float = o.half.length() + 0.4
+	for x in range(floori(p.x - r), ceili(p.x + r) + 1):
+		var run := 0
+		var best := 0
+		for z in range(za, zb + 1):
+			run = 0 if _solid.has(Vector2i(x, z)) or Nav._inside(o, Vector2(x, z), 0.3) else run + 1
+			best = maxi(best, run)
+		if best < 2:
+			return false
+	return true
+
+func _shape(kind: String, p: Vector2, yaw: float) -> Dictionary:
+	return {"c": p, "half": Vector2(PROPS[kind][0], PROPS[kind][1]), "n": Vector2(sin(yaw), cos(yaw))}
+
+## Reserva o lugar do objeto e da cópia girada do outro lado do mapa.
+func _put(kind: String, p: Vector2, yaw: float) -> void:
+	var col: Color = PAINT.pick_random()
+	var n := randi()
+	for s: float in ([1.0, -1.0] if p != Vector2.ZERO else [1.0]):
+		var q := {"kind": kind, "p": p * s, "yaw": yaw + (0.0 if s > 0.0 else PI), "col": col, "n": n}
+		_props.append(q)
+		var o := _shape(kind, q.p, q.yaw)
+		var r: float = o.half.length() + 0.4
+		for i in range(floori(q.p.x - r), ceili(q.p.x + r) + 1):
+			for j in range(floori(q.p.y - r), ceili(q.p.y + r) + 1):
+				if Nav._inside(o, Vector2(i, j), 0.3):
+					_solid[Vector2i(i, j)] = true
+
+# ---------- desenho ----------
+func kind_at(p: Vector2) -> String:
+	for q in plazas:
+		if q[0].has_point(p):
+			return PAVE.get(q[1], "terra")
+	for s in streets:
+		if absf(p.y) >= s[0] and absf(p.y) < s[0] + s[1]:
+			return "concreto"
+	return "terra"
+
+func _kit(p: Vector2) -> Kit:
+	var k := Vector2i((p / CELL).floor())
+	if not _kits.has(k):
+		_kits[k] = Kit.new()
+	return _kits[k]
+
+func _hull(shape: Shape3D, at: Transform3D, kind: String, thick: bool) -> void:
+	var k := [Vector2i(floori(at.origin.x / CELL), floori(at.origin.z / CELL)), kind, thick]
+	if not _bodies.has(k):
+		var b := StaticBody3D.new()
+		b.set_meta("kind", kind)
+		if thick:
+			b.set_meta("tapa", true)
+		world.add_child(b)
+		_bodies[k] = b
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.transform = at
+	_bodies[k].add_child(cs)
+
+func _solid_box(size: Vector3, at: Transform3D, kind: String, thick := false) -> void:
+	var sh := BoxShape3D.new()
+	sh.size = size
+	_hull(sh, at, kind, thick)
+
+func raise() -> void:
+	_ground()
+	for b: Build in world.builds:
+		b.raise()
+	for f in _fill:
+		var r: Rect2 = f[0]
+		var m := r.get_center()
+		var at := Vector3(m.x, f[1] * 0.5, m.y)
+		_kit(m).box(Vector3(r.size.x, f[1], r.size.y), at, f[2])
+		_solid_box(Vector3(r.size.x, f[1], r.size.y), Transform3D(Basis(), at), "parede", true)
+		world.obstacles.append({"c": m, "half": r.size * 0.5, "n": Vector2(0, 1), "low": false, "wall": true})
+	for q in _props:
+		_draw(q)
+	_covers()
+	_border()
+	_above()
+	for k: Vector2i in _kits:
+		var mi: MeshInstance3D = _kits[k].node(world)
+		mi.material_override = mat()
+		if World.light:
+			mi.visibility_range_end = 95.0
+
+func _ground() -> void:
+	var k := Kit.new()
+	var l := lim + 4.0
+	var put := func(x0: float, x1: float, z0: float, z1: float, kind: String) -> void:
+		var nx := maxi(1, roundi((x1 - x0) / 8.0))
+		for i in nx:
+			var a := lerpf(x0, x1, float(i) / nx)
+			var b := lerpf(x0, x1, float(i + 1) / nx)
+			var col: Color = GROUND[kind].darkened(randf() * 0.06)
+			k.quad(Vector3(a, 0, z0), Vector3(b, 0, z0), Vector3(b, 0, z1), Vector3(a, 0, z1), col)
+	# em faixas: nada fica sobreposto, para não piscar de longe
+	var cuts := [-l, -MID, MID, l]
+	for s in streets:
+		cuts.append_array([s[0], s[0] + s[1], -s[0], -s[0] - s[1]])
+	for q in plazas:
+		cuts.append_array([q[0].position.y, q[0].end.y])
+	cuts = cuts.map(func(v: Variant) -> float: return float(v))
+	cuts.sort()
+	for i in cuts.size() - 1:
+		var za: float = cuts[i]
+		var zb: float = cuts[i + 1]
+		if zb - za < 0.01:
+			continue
+		var m := (za + zb) * 0.5
+		var xs := [-l, l]
+		for q in plazas:
+			if m > q[0].position.y and m < q[0].end.y:
+				xs.append_array([q[0].position.x, q[0].end.x])
+		xs = xs.map(func(v: Variant) -> float: return float(v))
+		xs.sort()
+		for j in xs.size() - 1:
+			if xs[j + 1] - xs[j] > 0.01:
+				put.call(xs[j], xs[j + 1], za, zb, kind_at(Vector2((xs[j] + xs[j + 1]) * 0.5, m)))
+	# deserto em volta
+	for q: Array in [[-300.0, 300.0, -300.0, -l], [-300.0, 300.0, l, 300.0], [-300.0, -l, -l, l], [l, 300.0, -l, l]]:
+		put.call(q[0], q[1], q[2], q[3], "terra")
+	var mi := k.node(world, "", false)
+	mi.material_override = mat()
+	_solid_box(Vector3(l * 2.0, 2.0, l * 2.0), Transform3D(Basis(), Vector3(0, -1, 0)), "chao")
+
+## Muro da cidade e, atrás dele, casas só de cenário.
+func _border() -> void:
+	var g := RandomNumberGenerator.new()
+	g.seed = world.map_seed
+	var w := lim + 0.4
+	for s: float in [-1.0, 1.0]:
+		for ax in 2:
+			var spin := Basis() if ax == 0 else Basis(Vector3.UP, PI / 2)
+			var n := ceili(w * 2.0 / 10.0)
+			for i in n:
+				var u := -w + (i + 0.5) * w * 2.0 / n
+				var p := spin * Vector3(u, 1.6, w * s)
+				var k := _kit(Vector2(p.x, p.z))
+				k.box(Vector3(w * 2.0 / n, 3.2, 0.6), p, Color("c4a97d").darkened(g.randf() * 0.1), spin)
+				k.box(Vector3(w * 2.0 / n, 0.12, 0.8), p + Vector3.UP * 1.62, Color("d8c29a"), spin)
+				if g.randf() < 0.85:
+					var h := g.randf_range(3.2, 6.2)
+					var q := spin * Vector3(u + g.randf_range(-1, 1), h * 0.5, (w + g.randf_range(5.0, 8.0)) * s)
+					k.box(Vector3(g.randf_range(7, 9.5), h, 7), q, Casa.TONES[g.randi() % Casa.TONES.size()].darkened(0.08), spin)
+					for e: float in [-2.2, 1.8]:
+						if h > 4.6:
+							k.box(Vector3(1.0, 1.1, 7.1), q + spin * Vector3(e, h * 0.5 - 1.3, 0), Color("4a4038"), spin)
+			var wall := spin * Vector3(0, 30, w * s)
+			_solid_box(Vector3(w * 2.0 + 1.0, 60, 0.6), Transform3D(spin, wall), "parede", true)
+
+## Panos e fios atravessando a rua, acima da cabeça: sombra e cor, sem colisão. E a linha do spawn no chão.
+func _above() -> void:
+	var g := RandomNumberGenerator.new()
+	g.seed = world.map_seed + 9
+	var built := func(p: Vector2) -> bool:
+		return rects.any(func(r: Rect2) -> bool: return r.grow(0.1).has_point(p))
+	for s: Array in streets:
+		for m: float in [1.0, -1.0]:
+			var x := -lim + 4.0
+			while x < lim - 4.0:
+				var za: float = s[0] * m
+				var zb: float = (s[0] + s[1]) * m
+				if built.call(Vector2(x, za - 0.05 * m)) and built.call(Vector2(x, zb + 0.05 * m)) and built.call(Vector2(x + 2.6, za - 0.05 * m)) and built.call(Vector2(x + 2.6, zb + 0.05 * m)):
+					var k := _kit(Vector2(x, za))
+					if g.randf() < 0.45:
+						var col := CLOTHS[g.randi() % CLOTHS.size()]
+						var last := 0.0
+						for i in 5:
+							var t := (i + 1) / 5.0
+							var a := Vector3(x, 2.95 - 0.5 * sin(PI * last), lerpf(za, zb, last))
+							var b := Vector3(x, 2.95 - 0.5 * sin(PI * t), lerpf(za, zb, t))
+							var e := Vector3(2.4, 0.0, 0)
+							k.quad(a, a + e, b + e, b, col)
+							k.quad(b, b + e, a + e, a, col.darkened(0.2))
+							last = t
+					elif not World.light:
+						for i in 2:
+							k.box(Vector3(0.02, 0.02, absf(zb - za)), Vector3(x + i * 0.4, 2.9 + i * 0.25, (za + zb) * 0.5), Color("2a2a2a"))
+				x += g.randf_range(5.0, 9.0)
+	for t in 2:
+		var n := 80
+		for i in n:
+			var a: Vector2 = world.bases[t] + Vector2.from_angle(i * TAU / n) * ZONE
+			var b: Vector2 = world.bases[t] + Vector2.from_angle((i + 1) * TAU / n) * ZONE
+			var m := (a + b) * 0.5
+			if absf(m.x) > lim or absf(m.y) > lim or built.call(a) or built.call(b):
+				continue
+			_kit(m).box(Vector3(a.distance_to(b), 0.04, 0.16), Vector3(m.x, 0.02, m.y), Color("e0241c") if i % 2 else Color("f2f2ee"), Basis(Vector3.UP, -(b - a).angle()))
+
+## Abrigos: de cada lado do objeto só vale se houver espaço para alguém ficar.
+func _covers() -> void:
+	var list := world.obstacles.filter(func(o: Dictionary) -> bool: return o.has("half") and not o.has("wall"))
+	for o in list:
+		var bad: Array[Vector2] = []
+		for s: float in [1.0, -1.0]:
+			var h: Vector2 = o.c + o.n * s * (o.half.y + 0.42)
+			var no := absf(h.x) > lim - 0.3 or absf(h.y) > lim - 0.3
+			for r in rects:
+				no = no or r.grow(0.3).has_point(h)
+			for q in list:
+				no = no or q.c != o.c and q.c.distance_squared_to(h) < 16.0 and Nav._inside(q, h, 0.2)
+			if no:
+				bad.append(o.n * s)
+		o.bad = bad
+
+func _draw(q: Dictionary) -> void:
+	var p: Vector2 = q.p
+	var i: Array = PROPS[q.kind]
+	var k := _kit(p)
+	var bs := Basis(Vector3.UP, q.yaw)
+	var o := Vector3(p.x, 0, p.y)
+	var g := RandomNumberGenerator.new()
+	g.seed = q.n
+	var col: Color = q.col
+	var box := func(size: Vector3, at: Vector3, c: Color, tilt := Basis()) -> void: k.box(size, o + bs * at, c, bs * tilt)
+	var hull := func(size: Vector3, at: Vector3) -> void: _solid_box(size, Transform3D(bs, o + bs * at), i[3], i[2] and q.kind != "poste" and q.kind != "palmeira")
+	var n := Vector2(sin(q.yaw), cos(q.yaw))
+	if q.kind == "poste" or q.kind == "palmeira":
+		world.obstacles.append({"c": p, "r": i[0]})
+	else:
+		world.obstacles.append({"c": p, "half": Vector2(i[0], i[1]), "n": n, "low": not i[2]})
+		if i[1] > 0.45:                      # carro ou caixa: também se abriga atrás da ponta
+			world.obstacles.append({"c": p, "half": Vector2(i[1], i[0]), "n": n.orthogonal(), "low": not i[2]})
+	var glass := Color("26323a")
+	var wheel := func(x: float, z: float, r := 0.32) -> void:
+		k.cyl(r, r, o + bs * Vector3(x, r, z - 0.1), o + bs * Vector3(x, r, z + 0.1), Color("1d1e1f"), 8 if World.light else 12)
+		if not World.light:
+			k.cyl(r * 0.55, r * 0.55, o + bs * Vector3(x, r, z - 0.115), o + bs * Vector3(x, r, z + 0.115), Color("9a9c9c"), 8)
+	match q.kind:
+		"sedan", "queimado":
+			var burnt: bool = q.kind == "queimado"
+			var y := -0.12 if burnt else 0.0
+			if burnt:
+				col = RUST.darkened(g.randf() * 0.3)
+				glass = Color("15110f")
+			box.call(Vector3(4.2, 0.5, 1.74), Vector3(0, 0.52 + y, 0), col)
+			box.call(Vector3(1.1, 0.08, 1.6), Vector3(1.5, 0.80 + y, 0), col.lightened(0.05))
+			box.call(Vector3(0.8, 0.08, 1.6), Vector3(-1.65, 0.80 + y, 0), col.lightened(0.05))
+			box.call(Vector3(2.0, 0.46, 1.5), Vector3(-0.2, 1.0 + y, 0), glass)
+			box.call(Vector3(1.6, 0.06, 1.46), Vector3(-0.25, 1.26 + y, 0), col)
+			for x: float in [-1.18, -0.25, 0.78]:
+				for z: float in [-0.755, 0.755]:
+					box.call(Vector3(0.09, 0.46, 0.03), Vector3(x, 1.0 + y, z), col)
+			if not burnt:
+				for z: float in [-0.62, 0.62]:
+					box.call(Vector3(0.04, 0.14, 0.34), Vector3(2.1, 0.6, z), Color("f0ecd8"))
+					box.call(Vector3(0.04, 0.12, 0.34), Vector3(-2.1, 0.6, z), Color("9c1f1a"))
+				box.call(Vector3(0.1, 0.12, 1.76), Vector3(2.1, 0.36, 0), Color("3a3c3d"))
+				box.call(Vector3(0.1, 0.12, 1.76), Vector3(-2.1, 0.36, 0), Color("3a3c3d"))
+				for x: float in [-1.3, 1.3]:
+					for z: float in [-0.8, 0.8]:
+						wheel.call(x, z)
+			hull.call(Vector3(4.2, 0.62, 1.74), Vector3(0, 0.53 + y, 0))
+			hull.call(Vector3(2.0, 0.5, 1.5), Vector3(-0.2, 1.04 + y, 0))
+		"picape":
+			box.call(Vector3(5.0, 0.36, 1.8), Vector3(0, 0.55, 0), col)
+			box.call(Vector3(1.3, 0.3, 1.74), Vector3(1.8, 0.86, 0), col)
+			box.call(Vector3(1.5, 0.5, 1.6), Vector3(0.45, 1.15, 0), glass)
+			box.call(Vector3(1.3, 0.07, 1.6), Vector3(0.4, 1.42, 0), col)
+			box.call(Vector3(1.6, 0.3, 1.78), Vector3(0.45, 0.86, 0), col)
+			for z: float in [-0.86, 0.86]:
+				box.call(Vector3(2.1, 0.42, 0.08), Vector3(-1.42, 0.92, z), col)
+				box.call(Vector3(0.04, 0.16, 0.3), Vector3(2.5, 0.72, z * 0.75), Color("f0ecd8"))
+				for x: float in [-1.55, 1.6]:
+					wheel.call(x, z * 0.96, 0.36)
+			box.call(Vector3(0.08, 0.42, 1.76), Vector3(-2.44, 0.92, 0), col)
+			box.call(Vector3(0.8, 0.4, 0.7), Vector3(-1.5, 0.93, g.randf_range(-0.4, 0.4)), Color("8a6a45"))
+			hull.call(Vector3(5.0, 0.8, 1.8), Vector3(0, 0.64, 0))
+			hull.call(Vector3(1.5, 0.45, 1.6), Vector3(0.45, 1.24, 0))
+		"van":
+			box.call(Vector3(4.0, 1.75, 1.9), Vector3(-0.4, 1.3, 0), col)
+			box.call(Vector3(0.9, 0.75, 1.86), Vector3(1.95, 0.8, 0), col)
+			box.call(Vector3(0.5, 0.7, 1.7), Vector3(1.6, 1.55, 0), glass)
+			for z: float in [-0.96, 0.96]:
+				box.call(Vector3(0.9, 0.55, 0.02), Vector3(0.95, 1.6, z), glass)
+				box.call(Vector3(2.4, 0.1, 0.02), Vector3(-1.0, 1.1, z), col.darkened(0.3))
+				for x: float in [-1.5, 1.45]:
+					wheel.call(x, z * 0.92, 0.34)
+			hull.call(Vector3(4.0, 1.9, 1.9), Vector3(-0.4, 1.22, 0))
+			hull.call(Vector3(0.9, 0.9, 1.86), Vector3(1.95, 0.72, 0))
+		"caminhao":
+			box.call(Vector3(6.2, 0.25, 1.5), Vector3(0, 0.75, 0), Color("2e3031"))
+			box.call(Vector3(1.5, 1.7, 2.2), Vector3(2.4, 1.55, 0), col)
+			box.call(Vector3(0.05, 0.65, 1.9), Vector3(3.16, 1.95, 0), glass)
+			box.call(Vector3(4.5, 0.75, 2.3), Vector3(-0.95, 1.2, 0), WOOD_BED)
+			box.call(Vector3(4.4, 1.15, 2.2), Vector3(-0.95, 2.1, 0), Color("7d7a5a"))
+			for x: float in [-2.5, -0.95, 0.6]:
+				box.call(Vector3(0.07, 1.2, 2.26), Vector3(x, 2.12, 0), Color("66634a"))
+			for z: float in [-0.95, 0.95]:
+				for x: float in [-2.3, -1.4, 2.3]:
+					wheel.call(x, z, 0.45)
+			hull.call(Vector3(6.3, 2.2, 2.25), Vector3(0, 1.6, 0))
+		"conteiner":
+			var c: Color = [Color("8c4a33"), Color("3f6078"), Color("6d7a4a")][g.randi() % 3]
+			box.call(Vector3(6.0, 2.5, 2.4), Vector3(0, 1.27, 0), c)
+			for x in 11:
+				box.call(Vector3(0.22, 2.2, 2.46), Vector3(-2.75 + x * 0.55, 1.27, 0), c.darkened(0.12))
+			hull.call(Vector3(6.0, 2.55, 2.42), Vector3(0, 1.27, 0))
+		"muro":
+			box.call(Vector3(2.5, 2.3, 0.26), Vector3(0, 1.15, 0), col.lerp(Color("cdb083"), 0.92))
+			box.call(Vector3(2.56, 0.1, 0.36), Vector3(0, 2.33, 0), Color("dcc7a8"))
+			box.call(Vector3(2.52, 0.3, 0.30), Vector3(0, 0.15, 0), Color("8f7a58"))
+			hull.call(Vector3(2.5, 2.35, 0.26), Vector3(0, 1.17, 0))
+		"jersey":
+			box.call(Vector3(2.4, 0.3, 0.6), Vector3(0, 0.15, 0), Color("a39c8e"))
+			box.call(Vector3(2.4, 0.8, 0.3), Vector3(0, 0.65, 0), Color("aea799"))
+			box.call(Vector3(0.5, 0.18, 0.32), Vector3(-0.6, 0.8, 0), Color("c4962f"))
+			hull.call(Vector3(2.4, 1.05, 0.34), Vector3(0, 0.52, 0))
+		"sacos":
+			for y in 5:
+				for x in 5:
+					box.call(Vector3(0.52, 0.2, 0.56 - y * 0.02), Vector3(-1.12 + x * 0.56 + (0.14 if y % 2 else -0.02), 0.11 + y * 0.21, 0), SAND.darkened(g.randf() * 0.22))
+			hull.call(Vector3(2.8, 1.08, 0.56), Vector3(0, 0.54, 0))
+		"tambores":
+			for x in 3:
+				var c: Color = [Color("2f6f8c"), RUST, Color("b5852f"), Color("4c5a4a")][g.randi() % 4]
+				var a := o + bs * Vector3(-0.63 + x * 0.63, 0, 0)
+				k.cyl(0.29, 0.29, a, a + Vector3.UP * 0.9, c, 8 if World.light else 12)
+				k.cyl(0.305, 0.305, a + Vector3.UP * 0.3, a + Vector3.UP * 0.34, c.darkened(0.25), 8 if World.light else 12)
+				k.cyl(0.305, 0.305, a + Vector3.UP * 0.6, a + Vector3.UP * 0.64, c.darkened(0.25), 8 if World.light else 12)
+				var sh := CylinderShape3D.new()
+				sh.radius = 0.3
+				sh.height = 0.9
+				_hull(sh, Transform3D(Basis(), a + Vector3.UP * 0.45), "metal", false)
+			box.call(Vector3(1.8, 0.05, 0.5), Vector3(0, 0.93, 0), Color("8a6a45"))
+		"caixotes":
+			for c in [[Vector3(1.0, 1.0, 1.0), Vector3(-0.42, 0.5, 0.05)], [Vector3(0.8, 0.8, 0.8), Vector3(0.52, 0.4, -0.1)], [Vector3(0.6, 0.35, 0.6), Vector3(-0.4, 1.17, 0)]]:
+				box.call(c[0], c[1], Color("9a7a52").darkened(g.randf() * 0.2))
+				for y: float in [-0.42, 0.42]:
+					box.call(Vector3(c[0].x + 0.04, 0.09, c[0].z + 0.04), c[1] + Vector3.UP * c[0].y * y, Color("6f5436"))
+				hull.call(c[0], c[1])
+		"banca":
+			var c := CLOTHS[g.randi() % CLOTHS.size()]
+			box.call(Vector3(2.5, 0.9, 0.9), Vector3(0, 0.45, 0), Color("86683f"))
+			box.call(Vector3(2.6, 0.06, 1.0), Vector3(0, 0.93, 0), Color("a98757"))
+			for x in 5:                              # frutas e especiarias
+				box.call(Vector3(0.42, 0.14, 0.7), Vector3(-1.0 + x * 0.5, 1.02, 0), [Color("c8622c"), Color("d9a531"), Color("7f9a3c"), Color("9c2f2a"), Color("caa36a")][(x + q.n) % 5])
+			for x: float in [-1.25, 1.25]:
+				for z: float in [-0.8, 0.8]:
+					box.call(Vector3(0.05, 2.2, 0.05), Vector3(x, 1.1, z * 0.6), Color("6f5436"))
+			for x in 5:
+				var a := -1.45 + x * 0.58
+				var cc := c if x % 2 == 0 else Color("e6dcc4")
+				for z: float in [-1.0, 1.0]:
+					var v := [Vector3(a, 2.45, 0), Vector3(a + 0.58, 2.45, 0), Vector3(a + 0.58, 2.1, 0.95 * z), Vector3(a, 2.1, 0.95 * z)].map(func(w: Vector3) -> Vector3: return o + bs * w)
+					k.quad(v[0], v[1], v[2], v[3], cc)
+					k.quad(v[3], v[2], v[1], v[0], cc.darkened(0.15))
+			hull.call(Vector3(2.5, 1.08, 0.94), Vector3(0, 0.54, 0))
+		"entulho":
+			for x in 9 if World.light else 18:
+				var z := g.randf_range(0.25, 0.7)
+				var r := Vector3(g.randf_range(-1.0, 1.0), 0, g.randf_range(-0.6, 0.6))
+				r.y = g.randf() * (1.0 - r.length() * 0.7)
+				box.call(Vector3(z, z * 0.5, z * 0.8), Vector3(r.x, maxf(0.08, r.y), r.z), Color("b7a88c").darkened(g.randf() * 0.35), Basis(Vector3(g.randf(), 1, g.randf()).normalized(), g.randf() * TAU))
+			box.call(Vector3(1.7, 0.7, 1.0), Vector3(0, 0.35, 0), Color("a3957b"))
+			hull.call(Vector3(2.0, 0.75, 1.3), Vector3(0, 0.37, 0))
+			hull.call(Vector3(1.2, 0.35, 0.8), Vector3(0, 0.9, 0))
+		"pneus":
+			for x in 3:
+				for y in 4 if x < 2 else 5:
+					var a := o + bs * Vector3(-0.68 + x * 0.68 + g.randf_range(-0.03, 0.03), 0.02 + y * 0.22, 0)
+					k.cyl(0.34, 0.34, a, a + Vector3.UP * 0.2, Color("232425").lightened(g.randf() * 0.06), 8 if World.light else 12)
+			hull.call(Vector3(2.0, 0.95, 0.62), Vector3(0, 0.47, 0))
+		"fonte":
+			k.cyl(1.6, 1.6, o, o + Vector3.UP * 0.75, Color("d6c5a0"), 8)
+			k.cyl(1.68, 1.68, o + Vector3.UP * 0.75, o + Vector3.UP * 0.85, Color("e8dcc0"), 8)
+			k.cyl(1.35, 1.35, o + Vector3.UP * 0.85, o + Vector3.UP * 0.86, Color("3d8a93"), 8)
+			k.cyl(0.3, 0.22, o + Vector3.UP * 0.8, o + Vector3.UP * 1.3, Color("d6c5a0"), 8)
+			k.cyl(0.3, 0.7, o + Vector3.UP * 1.2, o + Vector3.UP * 1.38, Color("e8dcc0"), 8)
+			var sh := CylinderShape3D.new()
+			sh.radius = 1.6
+			sh.height = 0.85
+			_hull(sh, Transform3D(Basis(), o + Vector3.UP * 0.42), "parede", false)
+			hull.call(Vector3(0.6, 0.55, 0.6), Vector3(0, 1.1, 0))
+		"poste":
+			k.cyl(0.09, 0.07, o, o + Vector3.UP * 6.0, Color("6f5436"), 6)
+			box.call(Vector3(1.3, 0.08, 0.08), Vector3(0, 5.6, 0), Color("6f5436"))
+			hull.call(Vector3(0.16, 6.0, 0.16), Vector3(0, 3.0, 0))
+		"palmeira":
+			palm(k, o, 5.6, g)
+			hull.call(Vector3(0.28, 5.4, 0.28), Vector3(0, 2.7, 0))
+
+const WOOD_BED := Color("7a5a38")
+
+static func palm(k: Kit, o: Vector3, h: float, g: RandomNumberGenerator) -> void:
+	var lean := Vector3(g.randf_range(-0.12, 0.12), 0, g.randf_range(-0.12, 0.12))
+	var n := 5
+	for i in n:
+		var a := o + Vector3.UP * h * i / n + lean * i
+		k.cyl(0.18, 0.13, a, o + Vector3.UP * h * (i + 1) / n + lean * (i + 1), Color("7d6344").darkened(0.12 * (i % 2)), 7)
+	var top := o + Vector3.UP * h + lean * n
+	for i in 7 if World.light else 11:
+		var d := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 11.0 * (1.0 if not World.light else 11.0 / 7.0) + g.randf() * 0.3)
+		var side := d.cross(Vector3.UP) * 0.26
+		var rise := g.randf_range(0.1, 0.7)
+		var col := Color("5d7a35").darkened(g.randf() * 0.3)
+		var p := top
+		for s in 3:
+			var t := (s + 1) / 3.0
+			var q := top + d * 2.3 * t + Vector3.UP * (rise * t - 1.7 * t * t)
+			var wa: Vector3 = side * [0.5, 1.0, 0.8][s]
+			var wb: Vector3 = side * [1.0, 0.8, 0.05][s]
+			k.quad(p - wa, p + wa, q + wb, q - wb, col)
+			k.quad(q - wb, q + wb, p + wa, p - wa, col.darkened(0.2))
+			p = q

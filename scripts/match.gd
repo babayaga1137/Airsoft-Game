@@ -94,7 +94,9 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	var shut := []
 	for q: Build in world.builds:
 		shut.append_array(q.solid)
-	nav.build(world.obstacles, world.posts, shut, world.builds.map(func(q: Build) -> Rect2i: return Rect2i(Vector2i(q.c.round()) - Vector2i.ONE * 13, Vector2i.ONE * 27)))
+	nav.build(world.obstacles, world.posts, shut, [] if world.city else world.builds.map(func(q: Build) -> Rect2i: return Rect2i(Vector2i(q.c.round()) - Vector2i.ONE * 13, Vector2i.ONE * 27)))
+	if world.city:
+		nav.only_from(base(0))
 	for i in 2:
 		var q := Squad.new()
 		q.id = i
@@ -203,14 +205,14 @@ func facing(t: int) -> float:
 func spawn(t: int, i: int) -> Vector2:
 	var b := base(t)
 	var a := b.normalized()
-	return nav.free_near(b + a.orthogonal() * (((i + 1) / 2) * (3.5 if i % 2 else -3.5)) + a * (i % 3) * 2.0)
+	return nav.free_near(b + a.orthogonal() * (((i + 1) / 2) * (world.spread / 6.0 if i % 2 else -world.spread / 6.0)) + a * (i % 3) * 2.0)
 
 ## Volta longe dos adversários: escolhe o ponto mais seguro da área do spawn.
 func safe_spawn(t: int) -> Vector2:
 	var best := -1.0
 	var b := base(t)
 	var o := b
-	for x: float in [0.0, -11.0, 11.0, -21.0, 21.0]:
+	for x: float in [0.0, -11.0 / 21.0 * world.spread, 11.0 / 21.0 * world.spread, -world.spread, world.spread]:
 		var p := b + b.normalized().orthogonal() * (x + randf_range(-3, 3))
 		if maxf(absf(p.x), absf(p.y)) > Nav.LIM - 5:
 			continue

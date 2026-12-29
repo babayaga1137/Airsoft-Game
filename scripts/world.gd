@@ -1,6 +1,7 @@
 class_name World
 extends Node3D
-## Cenários: "estande" (plano, alvos medidos) e "mata" (relevo, araucárias, sub-bosque).
+## Modos: "estande" (plano, alvos medidos) e "mata" (partida). A partida tem dois cenários (place):
+## "mata" (relevo, araucárias, sub-bosque), montado aqui, e "cidade", montado em city.gd.
 
 ## Parâmetros do gerador. Cada partida sorteia um mapa a partir da semente; tudo é
 ## espelhado em relação ao centro, então os dois times jogam no mesmo terreno.
@@ -15,7 +16,8 @@ const SITE_SIDE := [0.54, 0.70] ## afastamento lateral de A e C, fração da mei
 const SITE_SHIFT := 26.0        ## A e C podem ficar até isto mais perto de um dos times, m
 const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Casarão", "serraria": "Serraria", "clareira": "Torres", "trincheira": "Trincheira", "ruina": "Ruína"}
-const ZONE_R := 30.0            ## área do spawn onde o adversário não pode ficar, m
+const PLACES := {"mata": "Mata", "cidade": "Cidade do Oriente Médio"}
+static var ZONE_R := 30.0       ## área do spawn onde o adversário não pode ficar, m
 
 ## Pisos com som próprio (Sfx). Os quatro primeiros também são chão da mata; os outros, só construídos.
 const SURFACES := ["folhas", "grama", "terra", "brita", "madeira", "metal", "concreto"]
@@ -37,6 +39,9 @@ var relief := 6.5
 var wood := 1.0
 const CHUNK := 45.0             ## a mata é desenhada em blocos, para descartar o que está fora da tela
 var mode := "estande"
+var place := "mata"
+var city: City
+var spread := 21.0               ## o time nasce até isto para cada lado do centro do spawn, m
 var paper: StaticBody3D
 var paper_dist := 50.0
 var flag: Node3D
@@ -53,7 +58,7 @@ var _mats := {}
 
 ## Terreno, sem as trincheiras.
 func land(x: float, z: float) -> float:
-	if mode == "estande":
+	if mode == "estande" or city:
 		return 0.0
 	# plano junto aos pontos e aos spawns
 	var k := 1.0
@@ -96,6 +101,8 @@ func surface(p: Vector2, y := -1000.0) -> String:
 	for b: Build in _zone.get(Vector2i(floori(p.x / 24.0), floori(p.y / 24.0)), []):
 		if not b.near(p):
 			continue
+		if b is Casa and b.open() and b.holds(p, -0.2) and y < 1.0 and b.type != "patio":
+			return "concreto"
 		var d := b.deck(p, y)
 		if d[0] > y - 0.5:
 			return d[1]
@@ -112,6 +119,8 @@ func surface(p: Vector2, y := -1000.0) -> String:
 func ground_kind(p: Vector2) -> String:
 	if mode == "estande":
 		return "grama"
+	if city:
+		return city.kind_at(p)
 	for f in flags:
 		if p.distance_squared_to(f.pos) < 144.0:
 			return SITE_GROUND[f.kind]
@@ -173,10 +182,20 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 	_hills.frequency = 0.012
 	_cover.seed = rng_seed + 1
 	_cover.frequency = 0.022
+	ZONE_R = 30.0
 	if mode == "mata":
-		_plan(opt)
+		if opt.get("place", "") == "cidade":
+			place = "cidade"
+			city = City.new(self)
+			city.plan(opt)
+		else:
+			_plan(opt)
 		Nav.LIM = int(half) - 1
 	_light()
+	if city:
+		city.raise()
+		randomize()
+		return
 	_ground()
 	if mode == "estande":
 		_range(bbs)
@@ -242,8 +261,12 @@ func _raise(kind: String, at: Vector2, turn: int, f: Dictionary) -> void:
 		return
 	var b := Build.new(self, kind, at, posmod(turn, 4))
 	b.y0 = land(at.x, at.y)
+	register(b)
+
+func register(b: Build) -> void:
 	builds.append(b)
-	var r: float = Build.PAD[kind] + 10.0
+	var at := b.c
+	var r: float = Build.PAD[b.kind] + 10.0
 	for i in range(floori((at.x - r) / 24.0), floori((at.x + r) / 24.0) + 1):
 		for j in range(floori((at.y - r) / 24.0), floori((at.y + r) / 24.0) + 1):
 			_zone[Vector2i(i, j)] = _zone.get(Vector2i(i, j), []) + [b]
@@ -266,6 +289,15 @@ func _light() -> void:
 		env.fog_enabled = true
 		env.fog_light_color = Color(0.66, 0.74, 0.76)
 		env.fog_density = 0.016 if light else 0.0085
+	if city:                             # sol alto e céu claro de poeira
+		sun.rotation_degrees = Vector3(-56, 35, 0)
+		sun.light_energy = 1.15
+		sun.light_color = Color(1.0, 0.94, 0.82)
+		env.background_color = Color(0.74, 0.81, 0.86)
+		env.ambient_light_color = Color(0.80, 0.78, 0.74)
+		env.ambient_light_energy = 0.6
+		env.fog_light_color = Color(0.80, 0.78, 0.71)
+		env.fog_density = 0.013 if light else 0.005
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)

@@ -394,6 +394,12 @@ func _minimap(font: Font) -> void:
 			draw_line(to.call(o.c + e), to.call(o.c - e), Color(1, 1, 1, 0.28), 2.0)
 	for o in game.nav.walls:
 		if o.c.distance_to(me) < 70.0:
+			if minf(o.half.x, o.half.y) > 0.6:       # casa fechada
+				var x: Vector2 = o.n.orthogonal() * o.half.x
+				var y: Vector2 = o.n * o.half.y
+				if o.c.distance_to(me) < span * 0.85:
+					draw_colored_polygon(PackedVector2Array([to.call(o.c + x + y), to.call(o.c + x - y), to.call(o.c - x - y), to.call(o.c - x + y)]), Color(1, 1, 1, 0.3))
+				continue
 			var v: Vector2 = o.n.orthogonal() * o.half.x if o.half.x > o.half.y else o.n * o.half.y
 			draw_line(to.call(o.c + v), to.call(o.c - v), Color(1, 1, 1, 0.5), 2.0)
 	for b: Build in game.world.builds:

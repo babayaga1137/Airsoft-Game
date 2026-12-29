@@ -35,6 +35,8 @@ func build(obst: Array, posts: Array = [], shut: Array = [], boxes: Array = []) 
 			if o.has("half"):
 				k.half = o.half
 				k.n = o.n
+				if o.has("bad"):
+					k.bad = o.bad
 			_keep(k)
 	for q in shut:
 		if grid.is_in_boundsv(q):
@@ -72,6 +74,23 @@ func _seal(b: Rect2i) -> void:
 				open.append(q)
 	for i in range(b.position.x, b.end.x):
 		for j in range(b.position.y, b.end.y):
+			if not seen.has(Vector2i(i, j)):
+				grid.set_point_solid(Vector2i(i, j))
+
+## Fecha tudo o que não se alcança a pé a partir de p.
+func only_from(p: Vector2) -> void:
+	var a := Vector2i(free_near(p))
+	var seen := {a: true}
+	var open: Array[Vector2i] = [a]
+	while not open.is_empty():
+		var c: Vector2i = open.pop_back()
+		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var q := c + d
+			if not seen.has(q) and grid.is_in_boundsv(q) and not grid.is_point_solid(q):
+				seen[q] = true
+				open.append(q)
+	for i in range(-LIM, LIM + 1):
+		for j in range(-LIM, LIM + 1):
 			if not seen.has(Vector2i(i, j)):
 				grid.set_point_solid(Vector2i(i, j))
 
@@ -156,6 +175,9 @@ static func spot(k: Dictionary, t: Vector2) -> Dictionary:
 			return {}
 		if n.dot(d) < 0.0:
 			n = -n
+		for b: Vector2 in k.get("bad", []):     # desse lado não cabe ninguém (parede, outro objeto)
+			if b.dot(n) > 0.9:
+				return {}
 		var hide: Vector2 = k.c + n * (k.half.y + 0.42)
 		var e: Vector2 = n.orthogonal() * (k.half.x - 0.14)
 		return {"hide": hide, "peeks": [hide] if k.low else [hide + e, hide - e], "low": k.low}

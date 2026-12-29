@@ -139,7 +139,7 @@ func _build_menu() -> void:
 	v.add_child(menu_title)
 	for d in [["Continuar", func() -> void: _show_menu(false)],
 			["Estande de tiro", func() -> void: start("estande"); _show_menu(false)],
-			["Partida na mata", _open_setup],
+			["Partida", _open_setup],
 			["Jogar com amigos (sala com código)", _open_room],
 			["Laboratório de balística", _open_lab],
 			["Escolher arma, hop e ar do estande", func() -> void: _show_menu(false); _toggle_panel()],

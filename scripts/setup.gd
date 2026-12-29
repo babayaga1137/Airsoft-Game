@@ -7,7 +7,7 @@ signal back
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 
-var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 15, "map": "", "wood": ""}
+var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": ""}
 var _cards := {}
 var _name := Label.new()
 var _text := Label.new()
@@ -26,6 +26,7 @@ var _title := Label.new()
 var _ctl := {}
 var _rules: Array[Control] = []
 var _go: Button
+var _wood: Control               ## densidade da mata: só vale nesse cenário
 var _box := VBoxContainer.new()
 var _code := Label.new()
 var _people := RichTextLabel.new()
@@ -42,7 +43,7 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	add_child(v)
-	_title.text = "Partida na mata"
+	_title.text = "Partida"
 	_title.add_theme_font_size_override("font_size", 28)
 	_title.add_theme_color_override("font_color", Color("ff8a2a"))
 	v.add_child(_title)
@@ -117,8 +118,9 @@ func _ready() -> void:
 	_opts(r, "Modo", "mode", [["dominio", "Domínio (3 pontos)"], ["eliminacao", "Eliminação"]])
 	_num(r, "Bots no time azul", "allies", 0, 11, 1)
 	_num(r, "Bots no time amarelo", "foes", 0, 12, 1)
+	_opts(r, "Cenário", "place", World.PLACES.keys().map(func(k: String) -> Array: return [k, World.PLACES[k]]))
 	_opts(r, "Tamanho do mapa", "map", [["", "Sorteado"], ["pequeno", "Pequeno"], ["medio", "Médio"], ["grande", "Grande"], ["enorme", "Enorme"]])
-	_opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
+	_wood = _opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
 	_opts(r, "Nível da IA", "skill", [["Recruta", "Recruta"], ["Veterano", "Veterano"], ["Elite", "Elite"]])
 	_num(r, "Tempo (min)", "minutes", 3, 40, 1)
 	var ff := CheckButton.new()
@@ -234,7 +236,7 @@ func _num(p: Node, t: String, k: String, a: int, b: int, st: int) -> void:
 	_rules.append(s)
 	_ctl[k] = func(x: Variant) -> void: s.value = float(x)
 
-func _opts(p: Node, t: String, k: String, list: Array) -> void:
+func _opts(p: Node, t: String, k: String, list: Array) -> Control:
 	var h := _row(p, t)
 	var o := OptionButton.new()
 	o.focus_mode = FOCUS_NONE
@@ -246,13 +248,16 @@ func _opts(p: Node, t: String, k: String, list: Array) -> void:
 			o.select(o.item_count - 1)
 	o.item_selected.connect(func(i: int) -> void:
 		cfg[k] = o.get_item_metadata(i)
+		_wood.visible = cfg.place == "mata"
 		_cfg())
 	_rules.append(o)
 	_ctl[k] = func(x: Variant) -> void:
 		for i in o.item_count:
 			if o.get_item_metadata(i) == x:
 				o.select(i)
+		_wood.visible = cfg.place == "mata"
 	h.add_child(o)
+	return h
 
 func pick(c: String) -> void:
 	cfg.cls = c
@@ -313,7 +318,7 @@ func set_room(on: bool, is_host := true, code := "") -> void:
 	host = is_host
 	_box.visible = on
 	_code.text = code
-	_title.text = "Sala com amigos" if on else "Partida na mata"
+	_title.text = "Sala com amigos" if on else "Partida"
 	for c in _rules:
 		if c is HSlider:
 			c.editable = not on or is_host
