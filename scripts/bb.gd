@@ -2,7 +2,6 @@ class_name BB
 extends RefCounted
 ## Uma BB em voo: esfera rígida com translação e rotação, integrada por RK4.
 
-const G := 9.80665
 const RE_LO := 1000.0
 const RE_1 := 27500.0
 const RE_2 := 41300.0
@@ -29,6 +28,23 @@ var time := 0.0
 var ground_ref := 0.0        ## altura do solo no ponto do disparo (perfil do vento)
 var air: Air
 var extra_wind := Vector3.ZERO
+var rng: RandomNumberGenerator
+# calibração (1 = valor da literatura)
+var k_cd := 1.0
+var k_cl := 1.0
+var k_decay := 1.0
+var cd_const := 0.0          ## > 0: ignora a curva e usa este Cd
+var re_crit := 3.0e5         ## Reynolds da crise do arrasto
+
+# registro para telemetria (última avaliação das forças)
+var rec := false
+var o_re := 0.0
+var o_a := 0.0
+var o_cl := 0.0
+var o_cd := 0.0
+var o_drag := Vector3.ZERO   ## N
+var o_lift := Vector3.ZERO   ## N
+var o_wind := Vector3.ZERO
 
 # saídas de _deriv
 var _dv := Vector3.ZERO
@@ -40,6 +56,11 @@ func setup(mass: float, diameter: float, a: Air) -> void:
 	area = PI * r * r
 	inertia = 0.4 * m * r * r
 	air = a
+
+## [estimado] Reynolds crítico de esfera rugosa: ajuste aproximado à tendência de Achenbach (1974).
+## e = rugosidade / diâmetro.
+static func critical_re(e: float) -> float:
+	return minf(3.0e5, 4.6e3 * pow(maxf(e, 1e-6), -0.6))
 
 func energy() -> float:
 	return 0.5 * m * vel.length_squared()
@@ -79,28 +100,57 @@ static func coeffs(re: float, a: float) -> Vector2:
 
 func _deriv(p: Vector3, v: Vector3, w: Vector3) -> void:
 	var rho := air.rho
-	var u := v - air.wind_mean(p.y - ground_ref) - extra_wind
+	var wind := air.mean(p, p.y - ground_ref) + extra_wind
+	var u := v - wind
 	var s := u.length()
 	# gravidade com empuxo do ar
-	_dv = Vector3(0.0, -G * (1.0 - rho * (4.0 / 3.0) * area * r / m), 0.0)
+	_dv = Vector3(0.0, -air.gravity * (1.0 - rho * (4.0 / 3.0) * area * r / m), 0.0)
 	_dw = Vector3.ZERO
-	if s < 1e-4:
+	if rec:
+		o_re = 0.0; o_a = 0.0; o_cl = 0.0; o_cd = 0.0
+		o_drag = Vector3.ZERO
+		o_lift = Vector3.ZERO
+		o_wind = wind
+	if s < 1e-4 or rho < 1e-9:      # parada em relação ao ar, ou vácuo
 		return
 	var re := rho * s * 2.0 * r / air.mu
 	var mag := w.cross(u)
 	var ml := mag.length()
-	var c := coeffs(re, r * ml / (s * s))
+	var a := r * ml / (s * s)
+	var c := coeffs(re, a)
+	if cd_const > 0.0:
+		c.y = cd_const
+	elif re_crit < 2.9e5:
+		# crise do arrasto antecipada pela rugosidade (queda para ~55% do Cd)
+		c.y *= 1.0 - 0.45 / (1.0 + exp(-(log(re) - log(re_crit)) / 0.12))
+	c.x *= k_cl
+	c.y *= k_cd
 	var q := 0.5 * rho * area * s / m
 	_dv -= u * (q * c.y)                                # arrasto
 	if ml > 1e-6:
 		_dv += mag * (q * s * c.x / ml)                 # Magnus
+	if rec:
+		o_re = re
+		o_a = a
+		o_cl = c.x
+		o_cd = c.y
+		o_drag = -u * (q * c.y * m)
+		o_lift = mag * (q * s * c.x / ml * m) if ml > 1e-6 else Vector3.ZERO
+		o_wind = wind
 	var wl := w.length()
 	if wl > 1e-3:
 		# Decaimento da rotação: camada limite laminar da translação + rotação própria.
 		var re_w := rho * wl * r * r / air.mu
 		var m_trans := 0.5 * rho * s * (wl * r) * (1.328 / sqrt(re)) * (8.0 * PI / 3.0) * r * r * r
 		var m_rot := 0.5 * rho * wl * wl * pow(r, 5) * (6.45 / sqrt(re_w) + 32.1 / re_w)
-		_dw = w * (-(m_trans + m_rot) / (inertia * wl))
+		_dw = w * (-k_decay * (m_trans + m_rot) / (inertia * wl))
+
+## Forças no estado atual, para telemetria.
+func probe() -> Vector3:
+	rec = true
+	_deriv(pos, vel, omega)
+	rec = false
+	return _dv
 
 ## Um passo RK4.
 func step(dt: float) -> void:
@@ -119,7 +169,7 @@ func step(dt: float) -> void:
 	vel += (a1 + 2.0 * a2 + 2.0 * a3 + _dv) * (dt / 6.0)
 	omega += (b1 + 2.0 * b2 + 2.0 * b3 + _dw) * (dt / 6.0)
 	time += dt
-	if wake > 0.0:
+	if wake > 0.0 and rng:
 		_wake_kick(dt)
 
 ## Força lateral irregular da esteira (desprendimento de vórtices), como ruído branco
@@ -135,7 +185,7 @@ func _wake_kick(dt: float) -> void:
 	if side.length_squared() < 1e-6:
 		return
 	side = side.normalized()
-	vel += side * randfn(0.0, sd) + side.cross(f) * randfn(0.0, sd)
+	vel += side * rng.randfn(0.0, sd) + side.cross(f) * rng.randfn(0.0, sd)
 
 ## Colisão de esfera rígida com superfície: restituição normal + atrito de Coulomb,
 ## acoplando deslizamento e rotação. Devolve a energia transferida (J).

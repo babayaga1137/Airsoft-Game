@@ -11,12 +11,10 @@ class Traj:
 	var peak := 0.0                   ## subida máxima em relação ao eixo do cano na saída (m)
 
 static func make(l: Loadout, air: Air, elev_mrad: float, wind_mrad := 0.0, hop := -1.0) -> BB:
-	var b := BB.new()
-	b.setup(l.mass(), l.diameter_mm * 1e-3, air)
-	var el := elev_mrad * 1e-3
-	var az := wind_mrad * 1e-3
-	b.vel = Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)) * l.muzzle_speed()
-	b.omega = Vector3(l.spin(hop), 0, 0)      # +X = backspin para quem atira em -Z
+	var bar := Basis(Vector3.UP, -wind_mrad * 1e-3) * Basis(Vector3.RIGHT, elev_mrad * 1e-3)
+	var b := l.launch(air, Vector3.ZERO, bar, null, hop)
+	# posição relativa ao cano: as zonas de vento contam a partir daqui
+	b.pos.z = air.origin_z
 	return b
 
 ## Simula com o olho a `eye` m do chão, até `dist` m ou até tocar o solo.
@@ -29,8 +27,8 @@ static func run(l: Loadout, air: Air, elev: float, dist := 120.0, eye := 1.6, wi
 	while b.time < 8.0:
 		var p := b.pos; var v0 := b.vel; var t0 := b.time
 		b.step(dt)
-		var d0 := -p.z
-		var d1 := -b.pos.z
+		var d0 := air.origin_z - p.z
+		var d1 := air.origin_z - b.pos.z
 		if d1 <= d0:
 			break
 		while next <= d1 and next <= dist:
@@ -42,7 +40,7 @@ static func run(l: Loadout, air: Air, elev: float, dist := 120.0, eye := 1.6, wi
 			o.t.append(lerpf(t0, b.time, f))
 			o.spin.append(b.omega.length())
 			next += 1.0
-		o.peak = maxf(o.peak, b.pos.y + b.pos.z * axis.y / -axis.z * 1.0)
+		o.peak = maxf(o.peak, b.pos.y - d1 * axis.y / -axis.z)
 		if next > dist or b.pos.y < b.ground_ref:
 			break
 	return o

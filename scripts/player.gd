@@ -32,6 +32,8 @@ var yaw := 0.0
 var pitch := 0.0
 var eye := 1.6
 var move_speed := 0.0
+var free_look := false      ## navegador sem captura do mouse: mira pela posição do cursor
+var _clicked := false        ## clique mais curto que um quadro também dispara
 var _trigger_used := false
 var _t := 0.0
 var _noise := FastNoiseLite.new()
@@ -71,12 +73,13 @@ func set_stance(s: String) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if not active:
 		return
-	if ev is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if ev is InputEventMouseMotion and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
 		var k := 0.0022 / (zoom if scoped else 1.0)
 		yaw -= ev.relative.x * k
 		pitch = clampf(pitch - ev.relative.y * k, -1.4, 1.4)
 	elif ev is InputEventMouseButton and ev.pressed:
 		match ev.button_index:
+			MOUSE_BUTTON_LEFT: _clicked = free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 			MOUSE_BUTTON_RIGHT: scoped = not scoped
 			MOUSE_BUTTON_WHEEL_UP: zoom = minf(zoom * 1.15, 16.0)
 			MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(zoom / 1.15, 2.0)
@@ -93,8 +96,19 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_Z: if not ev.echo: set_stance("deitado")
 			KEY_R: if not ev.echo and reload_t <= 0.0 and ammo < load_.mag: reload_t = 2.4
 
+## Sem captura o cursor para na borda da tela; ali a visão continua girando.
+func _edge_turn(dt: float) -> void:
+	var sz := get_viewport().get_visible_rect().size
+	var p := get_viewport().get_mouse_position() / sz * 2.0 - Vector2.ONE
+	var push := func(v: float) -> float: return signf(v) * clampf((absf(v) - 0.8) / 0.2, 0.0, 1.0)
+	var k := dt * 2.4 / (zoom if scoped else 1.0)
+	yaw -= push.call(p.x) * k
+	pitch = clampf(pitch - push.call(p.y) * k * 0.6, -1.4, 1.4)
+
 func _physics_process(dt: float) -> void:
 	_t += dt
+	if active and free_look and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		_edge_turn(dt)
 	var dir := Vector3.ZERO
 	var run := false
 	if active:
@@ -118,7 +132,10 @@ func _physics_process(dt: float) -> void:
 		reload_t -= dt
 		if reload_t <= 0.0:
 			ammo = load_.mag
-	var trig := active and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var trig := active and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and (_clicked or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	if _clicked:
+		_clicked = false
+		_trigger_used = false
 	if trig and cooldown <= 0.0 and reload_t <= 0.0 and ammo > 0 and (load_.fire_mode == "auto" or not _trigger_used):
 		_trigger_used = true
 		shoot()

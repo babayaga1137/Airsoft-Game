@@ -23,7 +23,7 @@ func _ready() -> void:
 	info.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT, PRESET_MODE_MINSIZE, 18)
 	info.grow_vertical = GROW_DIRECTION_BEGIN
 	tele.set_anchors_and_offsets_preset(PRESET_TOP_LEFT, PRESET_MODE_MINSIZE, 18)
-	center.set_anchors_and_offsets_preset(PRESET_CENTER_TOP, PRESET_MODE_MINSIZE, 60)
+	center.set_anchors_and_offsets_preset(PRESET_CENTER_TOP, PRESET_MODE_MINSIZE, 150)
 	center.grow_horizontal = GROW_DIRECTION_BOTH
 	center.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center.add_theme_font_size_override("font_size", 26)

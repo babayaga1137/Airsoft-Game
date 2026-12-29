@@ -9,6 +9,7 @@ var sfx := Sfx.new()
 var hud := Hud.new()
 var panel := TunePanel.new()
 var ui := CanvasLayer.new()
+var lab: Lab
 var menu := PanelContainer.new()
 var menu_title := Label.new()
 var mode := ""
@@ -24,6 +25,9 @@ var follow := false
 var chase := Camera3D.new()
 var chrono := ""
 var last_hit := ""
+var _was_locked := false
+var _web_active := false
+var _unlocked := 0.0
 var group := ""
 
 func _ready() -> void:
@@ -68,8 +72,11 @@ func _build_menu() -> void:
 	for d in [["Continuar", func() -> void: _show_menu(false)],
 			["Estande de tiro", func() -> void: start("estande"); _show_menu(false)],
 			["Mata: 8 adversários, um hit elimina", func() -> void: start("mata"); _show_menu(false)],
+			["Laboratório de balística", _open_lab],
 			["Ajustar réplica, BB e ar", func() -> void: _show_menu(false); _toggle_panel()],
 			["Sair", func() -> void: _save(); get_tree().quit()]]:
+		if d[0] == "Sair" and OS.has_feature("web"):
+			continue
 		var b := Button.new()
 		b.text = d[0]
 		b.custom_minimum_size = Vector2(400, 44)
@@ -82,6 +89,39 @@ func _show_menu(on: bool) -> void:
 	menu.get_child(0).get_child(1).visible = not over
 	_update_active()
 
+func _open_lab() -> void:
+	if lab == null:
+		lab = Lab.new()
+		ui.add_child(lab)
+		lab.closed.connect(_close_lab)
+		lab.use_in_game.connect(_from_lab)
+	lab.visible = true
+	menu.visible = false
+	hud.visible = false
+	get_viewport().disable_3d = true      # o cenário do jogo não precisa ser desenhado por baixo
+	Engine.time_scale = 1.0
+	_update_active()
+
+func _close_lab() -> void:
+	lab.visible = false
+	hud.visible = true
+	get_viewport().disable_3d = false
+	_show_menu(true)
+
+func _from_lab(s: Scenario) -> void:
+	for k in Loadout.KEYS:
+		if not k in ["name", "fire_mode", "cycle", "mag", "sight_height", "zero_dist", "zero_elev"]:
+			gun.set(k, s.l.get(k))
+	for k in Air.KEYS:
+		var v: Variant = s.air.get(k)
+		air.set(k, v.duplicate(true) if v is Array else v)
+	air.refresh()
+	gun.zero_elev = Solver.elevation_for(gun, air.calm(), gun.zero_dist)
+	panel.sync()
+	_save()
+	_close_lab()
+	hud.say("Cenário \"%s\" em uso. Luneta zerada a %d m." % [s.name, gun.zero_dist], 5)
+
 func _toggle_panel() -> void:
 	panel.visible = not panel.visible
 	if panel.visible:
@@ -92,7 +132,7 @@ func _toggle_panel() -> void:
 	_update_active()
 
 func _update_active() -> void:
-	var free := not menu.visible and not panel.visible
+	var free := not menu.visible and not panel.visible and not (lab and lab.visible)
 	player.active = free and not over
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = not free and mode == "mata" and not over
@@ -124,6 +164,7 @@ func start(m: String) -> void:
 	group = ""
 	hud.range_m = -1
 	air.shelter = 1.0 if m == "estande" else 0.35
+	air.origin_z = 75.0 if m == "estande" else 70.0
 	world = World.new()
 	add_child(world)
 	world.build(m, bbs, randi() if m == "mata" else 1)
@@ -241,7 +282,7 @@ func _end(win: bool, t: String) -> void:
 		_show_menu(true)
 
 func _input(ev: InputEvent) -> void:
-	if not (ev is InputEventKey and ev.pressed and not ev.echo):
+	if (lab and lab.visible) or not (ev is InputEventKey and ev.pressed and not ev.echo):
 		return
 	match ev.physical_keycode:
 		KEY_TAB:
@@ -277,8 +318,31 @@ func _rangefinder() -> void:
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
 	hud.range_m = c.global_position.distance_to(h.position) if not h.is_empty() else -1.0
 
+## No navegador a captura do mouse pode ser negada (visualizador embutido, Safari) ou
+## desfeita com Esc. Sem ela, a mira segue o cursor; a página tenta capturar a cada clique.
+func _web_mouse(dt: float) -> void:
+	var locked := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if _was_locked and not locked and player.active:
+		menu_title.text = "AirsoftSim"
+		_show_menu(true)
+	_was_locked = locked
+	if player.active != _web_active:
+		_web_active = player.active
+		_unlocked = 0.0
+		JavaScriptBridge.get_interface("window").airsoftActive = _web_active
+	if not player.active or locked:
+		_unlocked = 0.0
+		player.free_look = false
+	elif not player.free_look:
+		_unlocked += dt / Engine.time_scale
+		if _unlocked > 0.4:
+			player.free_look = true
+			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+
 func _process(_dt: float) -> void:
-	var w := air.wind_mean(2.0) + air.gust_vector(bbs.clock)
+	if OS.has_feature("web"):
+		_web_mouse(_dt)
+	var w := air.mean(player.global_position, 2.0) + air.fluct(player.global_position, bbs.clock)
 	if mode == "estande":
 		world.update_flag(w)
 	var s := chrono + "\n" + last_hit
@@ -301,14 +365,11 @@ func _process(_dt: float) -> void:
 	elif not player.cam.current:
 		player.cam.make_current()
 
-const SAVE_L := ["name", "fire_mode", "cycle", "mag", "energy", "mass_g", "hop", "zero_dist", "zero_elev", "disp", "sd_speed", "sd_hop", "sd_axis_deg", "sd_bore"]
-const SAVE_A := ["temp_c", "altitude", "humidity", "wind_speed", "wind_from", "gust"]
-
 func _save() -> void:
 	var c := ConfigFile.new()
-	for k in SAVE_L:
+	for k in Loadout.KEYS:
 		c.set_value("replica", k, gun.get(k))
-	for k in SAVE_A:
+	for k in Air.KEYS:
 		c.set_value("ar", k, air.get(k))
 	c.save("user://ajustes.cfg")
 
@@ -316,9 +377,9 @@ func _load() -> bool:
 	var c := ConfigFile.new()
 	if c.load("user://ajustes.cfg") != OK:
 		return false
-	for k in SAVE_L:
+	for k in Loadout.KEYS:
 		gun.set(k, c.get_value("replica", k, gun.get(k)))
-	for k in SAVE_A:
+	for k in Air.KEYS:
 		air.set(k, c.get_value("ar", k, air.get(k)))
 	air.refresh()
 	return true

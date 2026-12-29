@@ -10,6 +10,7 @@ const LEAF_CELL := 4.0
 
 var air: Air
 var clock := 0.0
+var _rng := RandomNumberGenerator.new()
 var shots: Array = []
 var leaves := {}                 ## célula -> [Vector4(x,y,z,raio)]
 var show_trail := true
@@ -69,16 +70,7 @@ func add_leaf(c: Vector3, radius: float) -> void:
 
 ## Dispara uma BB. `barrel`: base cuja frente (-Z) é o eixo do cano.
 func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool, ground: float) -> Shot:
-	var b := BB.new()
-	b.setup(l.mass() * (1.0 + randfn(0.0, l.sd_mass * l.disp)), l.diameter_mm * 1e-3, air)
-	b.wake = l.wake * minf(l.disp, 1.0)
-	var right := barrel.x
-	var up := barrel.y
-	var dir := (-barrel.z + right * randfn(0.0, l.sd_bore * l.disp * 1e-3) + up * randfn(0.0, l.sd_bore * l.disp * 1e-3)).normalized()
-	b.pos = muzzle
-	b.vel = dir * (l.muzzle_speed() + randfn(0.0, l.sd_speed * l.disp))
-	var axis := right.rotated(-barrel.z, deg_to_rad(randfn(0.0, l.sd_axis_deg * l.disp)))
-	b.omega = axis * (l.spin() * (1.0 + randfn(0.0, l.sd_hop * l.disp)))
+	var b := l.launch(air, muzzle, barrel, _rng)
 	b.ground_ref = ground
 	var s := Shot.new()
 	s.bb = b
@@ -107,7 +99,6 @@ func last_player_shot() -> Shot:
 
 func _physics_process(dt: float) -> void:
 	clock += dt
-	var gust := air.gust_vector(clock)
 	var space := get_world_3d().direct_space_state
 	var newest := last_player_shot()
 	for i in range(shots.size() - 1, -1, -1):
@@ -115,7 +106,7 @@ func _physics_process(dt: float) -> void:
 		var b := s.bb
 		var p0 := b.pos
 		var v0 := b.vel
-		b.extra_wind = gust
+		b.extra_wind = air.fluct(p0, clock)
 		for k in SUBSTEPS:
 			b.step(dt / SUBSTEPS)
 		if not leaves.is_empty():

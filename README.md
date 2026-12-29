@@ -1,10 +1,14 @@
-# AirsoftSim 0.1
+# AirsoftSim 0.2
 
 Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, não por animação.
 
 ## Abrir
 1. Baixe o Godot 4.8 (versão padrão, sem .NET) em godotengine.org.
 2. Importar > escolha `project.godot` desta pasta > F5.
+
+## Versão para navegador
+`AirsoftSim.html` abre com dois cliques no Chrome ou Edge, sem instalar nada. Para gerar de novo:
+Projeto > Exportar > Navegador (o Godot pede para baixar os modelos de exportação) e sirva a pasta por HTTP.
 
 ## O que a física calcula
 Cada BB é uma esfera rígida com posição, velocidade e rotação, integrada por Runge-Kutta 4 a 240 Hz.
@@ -20,16 +24,31 @@ Cada BB é uma esfera rígida com posição, velocidade e rotação, integrada p
 | Folhagem | Chance de tocar folhas proporcional ao caminho dentro do arbusto | Valores arbitrados |
 | Esteira | Força lateral aleatória | Valor arbitrado |
 
+## Laboratório de balística
+Menu inicial > Laboratório de balística. Usa o mesmo motor das partidas.
+
+- Esquerda: parâmetros de lançador, projétil, ambiente e calibração. O "?" explica cada um, e a etiqueta diz se o valor é conhecido, medido ou estimado.
+- Centro: vista 3D (arrastar gira, botão direito move, roda aproxima, clique no traço vai àquele ponto), linha do tempo e gráficos.
+- Direita: telemetria, cenários (JSON e CSV), dispersão (Monte Carlo) e método com validação.
+- "Usar no jogo" leva o cenário para o estande e a mata.
+- Espaço reproduz ou pausa. Esc volta ao menu.
+
+O CSV usa ponto e vírgula e vírgula decimal, para abrir direto no Excel em português.
+
 ## Onde ainda não é medido
 - Cl e Cd foram lidos do gráfico, com erro de leitura estimado em 0,01 a 0,02. São de esfera lisa em canal de água, não de BB.
 - Entre Re 1.000 e 27.500 (BB abaixo de uns 70 m/s) os coeficientes são interpolados.
 - A escala "hop %" é uma convenção: o que vale fisicamente é a rotação em rpm mostrada no painel.
 - Dispersão, folhagem e quique têm valores plausíveis, não medidos.
 
-Para calibrar com a sua réplica: cronógrafo com a BB em uso e a queda em três distâncias
-(por exemplo 30, 50 e 65 m), sem vento. Os parâmetros ficam em `scripts/loadout.gd` e `scripts/bb.gd`.
+- Efeito Magnus inverso (Re perto de 100.000) e precessão de BB desbalanceada não são simulados.
+
+Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. Informe a altura do impacto em três distâncias
+(por exemplo 30, 50 e 65 m), sem vento, com a velocidade do cronógrafo já configurada.
 
 ## Código
 - `air.gd` atmosfera; `loadout.gd` réplica e munição; `bb.gd` física da BB; `solver.gd` previsão, zero e hop automático
 - `bb_manager.gd` BBs em voo e colisões; `world.gd` cenários; `player.gd`, `bot.gd`, `hud.gd`, `panel.gd`, `main.gd`
+- `lab.gd` interface do laboratório; `lab_view.gd` vista 3D; `chart.gd` gráficos; `params.gd` controles e explicações
+- `scenario.gd` cenário e JSON; `track.gd` telemetria; `monte_carlo.gd` séries; `fit.gd` calibração; `validation.gd` testes
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`
