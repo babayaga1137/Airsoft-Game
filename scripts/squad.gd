@@ -69,7 +69,33 @@ func tick(dt: float) -> void:
 	for w in contacts.keys():
 		if not is_instance_valid(w) or not w.alive or now() - contacts[w].t > 25.0:
 			contacts.erase(w)
+	_medics()
 	_plan()
+
+## Um bot por abatido: o mais próximo que chega a tempo. Até metade dos bots vivos socorre ao mesmo tempo.
+func _medics() -> void:
+	var free := alive().filter(func(u: Node) -> bool: return u is Bot and not u.puppet and u.tqs > 0 and (u.rescue == null or not is_instance_valid(u.rescue) or not u.rescue.down))
+	var busy := 0
+	for u in units:
+		if is_instance_valid(u) and u is Bot and u.alive and u.rescue != null and is_instance_valid(u.rescue) and u.rescue.down:
+			busy += 1
+	var most := maxi(1, alive().size() / 2)
+	for d in units:
+		if not is_instance_valid(d) or not d.down or busy >= most or free.is_empty():
+			continue
+		if units.any(func(u: Node3D) -> bool: return is_instance_valid(u) and u.alive and (u is Bot and u.rescue == d or u.act == 1 and u.act_on == d)):
+			continue
+		var best := INF
+		var pick: Bot = null
+		for b: Bot in free:
+			var l := b.p2().distance_to(d.p2())
+			if l < 45.0 and l / 3.2 + Match.TQ_TIME < game.downed[d].left and l + b.supp * 20.0 < best:
+				best = l + b.supp * 20.0
+				pick = b
+		if pick:
+			pick.rescue = d
+			free.erase(pick)
+			busy += 1
 
 func _center(a: Array) -> Vector2:
 	var c := Vector2.ZERO

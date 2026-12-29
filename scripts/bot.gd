@@ -28,6 +28,13 @@ var fit := ""                   ## roupa
 
 # estado comum a Player e Bot
 var alive := true
+var down := false               ## abatido: agachado, à espera de um torniquete
+var tqs := Match.TQ             ## torniquetes
+var act := 0                    ## 1 aplicando torniquete, 2 puxando
+var act_on: Node3D
+var rescue: Node3D              ## abatido que o time mandou socorrer (Squad._medics)
+var _haul := Vector2.INF        ## abrigo para onde puxa o abatido antes de socorrer
+var _haul_for: Node3D
 var stance := "em pé"
 var eye := 1.6
 var speed := 0.0
@@ -206,14 +213,17 @@ func flank(f: Vector2, d: Vector2, side: float, i: int) -> void:
 	legs_wp = [near, f + p * (21.0 + i * 4.0) - d * 2.0, f + p * 10.0 + d * (2.0 + i * 3.0)]
 
 # ---------- sentidos ----------
-func suppress(k: float, from: Node3D, _at := Vector3.ZERO) -> void:
+## k: força do raspão (0 a 1); `heavy`: tiro de Sniper ou DMR.
+func suppress(k: float, from: Node3D, _at := Vector3.ZERO, heavy := false) -> void:
 	if not alive:
 		return
-	supp = minf(1.0, supp + k)
+	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
 	if is_instance_valid(from) and from.team != team:
 		squad.report(from, from.p2(), 5.0)
 	if puppet:
 		return
+	# o susto também tira a mira do bot do lugar, na mesma medida que a do jogador
+	_err += Vector2(randfn(0, 1), randfn(0, 0.8)) * Roster.flinch(k, heavy) * 0.7
 	if target == null and is_instance_valid(from) and randf() < 0.3:
 		face = from.p2()
 	if cov_k != null and out and supp > 0.5:
@@ -305,6 +315,8 @@ func _decide(dt: float) -> void:
 		_go(squad.legal(p2()), true)
 		return
 	if _flee_nade():
+		return
+	if _help(t):
 		return
 	_try_nade(dt, t)
 	if cov_k != null:
@@ -426,6 +438,92 @@ func _try_nade(dt: float, t: Vector2) -> void:
 			return
 	game.throw_nade(self, o, vel)
 	_cool = maxf(_cool, 0.8)
+
+## Socorro: vai até o abatido, puxa para um abrigo próximo se ele está à vista do adversário e aplica o torniquete.
+func _help(t: Vector2) -> bool:
+	act = 0
+	act_on = null
+	var d := rescue
+	if d == null or not is_instance_valid(d) or not d.down or tqs <= 0:
+		rescue = null
+		return false
+	var k: Dictionary = game.downed.get(d, {})
+	if k.is_empty() or (supp > 0.6 or seen and p2().distance_to(t) < 30.0) and k.prog <= 0.0 and k.left > 8.0:
+		return false                         # primeiro se defende
+	if reload_t > 0.0:
+		return false
+	var to: Vector2 = d.p2()
+	if not game.can_care(self, d, 1.7 if _haul_for != d else Match.CARE_R):
+		_leave_cover()
+		var way := world_way(d)
+		if way.is_empty():
+			_go(to, true)
+		else:                                # está num andar de cima: sobe pela escada do posto mais próximo
+			cov_k = {"id": -1, "c": to}
+			cov = {"hide": to, "way": way}
+			_go(to, true)
+			cov_k = null
+			cov = {}
+		return true
+	if _haul_for != d:
+		_haul_for = d
+		_haul = _shelter(d, t) if k.left > 12.0 and way_flat(d) else Vector2.INF
+	face = to
+	if _haul != Vector2.INF:
+		if p2().distance_to(_haul) > 0.6 and k.left > 5.0:
+			_leave_cover()
+			_go(_haul, false)
+			_set_stance("em pé")
+			act = 2
+			act_on = d
+			return true
+		_haul = Vector2.INF
+	_leave_cover()
+	dest = Vector2.INF
+	path = PackedVector2Array()
+	_set_stance("agachado")
+	act = 1
+	act_on = d
+	return true
+
+func way_flat(d: Node3D) -> bool:
+	return absf(d.global_position.y - world.height(d.global_position.x, d.global_position.z)) < 0.3
+
+## Subida do posto mais próximo no mesmo andar; vazia se `d` está no chão.
+func world_way(d: Node3D) -> Array:
+	var p := d.global_position
+	if p.y < world.height(p.x, p.z) + 0.6:
+		return []
+	var best := 5.0
+	var o := []
+	for q in world.posts:
+		if not q.way.is_empty() and absf(q.y - p.y) < 0.6 and q.c.distance_to(d.p2()) < best:
+			best = q.c.distance_to(d.p2())
+			o = q.way
+	return o.slice(0, -1) + [p] if not o.is_empty() else []
+
+## Abrigo a até 8 m do abatido, se de onde está a ameaça dá para vê-lo; INF se não precisa ou não há.
+func _shelter(d: Node3D, t: Vector2) -> Vector2:
+	if t == Vector2.INF or t.distance_to(d.p2()) > 60.0:
+		return Vector2.INF
+	var eyes := Vector3(t.x, world.height(t.x, t.y) + 1.4, t.y)
+	var space := get_world_3d().direct_space_state
+	if not space.intersect_ray(PhysicsRayQueryParameters3D.create(eyes, d.global_position + Vector3.UP * 0.8, 1)).is_empty():
+		return Vector2.INF
+	var best := 8.0
+	var o := Vector2.INF
+	for q in nav.near(d.p2(), 8.0):
+		if q.has("post") or is_instance_valid(nav.claims.get(q.id)):
+			continue
+		var s := Nav.spot(q, t)
+		if s.is_empty() or not q.has("half") and q.r < 0.25:
+			continue
+		var h: Vector2 = s.hide + (s.hide - t).normalized() * 0.8
+		var l := h.distance_to(d.p2())
+		if l < best and nav.clear(d.p2(), h):
+			best = l
+			o = h
+	return o
 
 func _adjust_post(t: Vector2) -> void:
 	# abrigo ficou longe do posto, ou não dá para ver nada dele: procurar outro
@@ -694,7 +792,7 @@ func _aim(dt: float) -> void:
 	var turn := dt * (7.5 if skill == "Elite" else 5.5)
 	yaw = rotate_toward(yaw, ty, turn * clampf(absf(angle_difference(yaw, ty)) * 2.0 + 0.25, 0.25, 1.0))
 	pitch = move_toward(pitch, tp, turn * 0.5)
-	if not shoot or reload_t > 0.0 or ammo <= 0 or _cool > 0.0:
+	if not shoot or act != 0 or reload_t > 0.0 or ammo <= 0 or _cool > 0.0:
 		return
 	if cov_k != null and _in_cover() and not out:
 		return
@@ -753,7 +851,13 @@ func _aim(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	_snd -= dt
 	if not alive:
-		_walk_out(dt)
+		if down:
+			velocity = Vector3.ZERO
+			speed = 0.0
+			if game.client:
+				_follow(dt)
+		else:
+			_walk_out(dt)
 		_animate(dt)
 		return
 	if puppet:
@@ -827,7 +931,7 @@ func _move(dt: float) -> void:
 			if _pi >= path.size() and not _in_cover():
 				dest = Vector2.INF
 		else:
-			var sp: float = (4.4 if run else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed
+			var sp: float = (4.4 if run else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed * (Match.DRAG_PACE if act == 2 else 1.0)
 			v = to.normalized() * minf(sp, to.length() / dt)
 	var push := Vector2.ZERO
 	for u in squad.units:                      # não andar um por cima do outro
@@ -843,14 +947,61 @@ func _move(dt: float) -> void:
 	velocity = Vector3(v.x, 0, v.y)
 	speed = v.length()
 
-func hit(_by: Node3D) -> void:
-	alive = false
-	lean = 0.0
+## Levou o disparo: agacha, levanta a mão e espera.
+func fall(_by: Node3D) -> void:
 	deaths += 1
+	_drop_all()
+	down = true
+	buf.clear()
+	stance = "agachado"
+	_show_arm(true, false)
+	sfx.play("hit", global_position + Vector3.UP * 1.6)
+
+func _drop_all() -> void:
+	alive = false
+	act = 0
+	act_on = null
+	rescue = null
+	_haul_for = null
+	lean = 0.0
+	reload_t = 0.0
 	_leave_cover()
 	target = null
 	seen = false
+	dest = Vector2.INF
+	path = PackedVector2Array()
 	collision_layer = 0
+
+## Torniquete posto: segue de onde está, com o que tinha.
+func stand() -> void:
+	alive = true
+	down = false
+	supp = 0.0
+	unrest = 0.0
+	_cool = 0.6
+	_think = 0.3
+	buf.clear()
+	aware.clear()
+	task = ""
+	legs_wp.clear()
+	collision_layer = 2
+	_show_arm(false, false)
+	_perch = world_way(self)                 # num andar de cima, sabe por onde descer
+
+## Mão esquerda levantada; com o pano vermelho, já eliminado.
+func _show_arm(up: bool, rag: bool) -> void:
+	(_body.arm as Node3D).visible = not up
+	(_body.up as Node3D).visible = up
+	(_body.rag as Node3D).visible = rag
+
+func hit(_by: Node3D) -> void:
+	if alive:
+		deaths += 1
+	var fresh := alive
+	if down:
+		_perch = world_way(self)
+	down = false
+	_drop_all()
 	stance = "em pé"
 	_out_t = 0.0
 	var home := game.base(team) - p2()
@@ -858,14 +1009,17 @@ func hit(_by: Node3D) -> void:
 	var from := down[-1] if not down.is_empty() else p2()
 	_way_out = down + nav.path(from, nav.free_near(from + home.limit_length(24.0))).slice(1)
 	_perch = []
-	(_body.rag as Node3D).visible = true
-	sfx.play("hit", global_position + Vector3.UP * 1.6)
+	_show_arm(true, true)
+	if fresh:
+		sfx.play("hit", global_position + Vector3.UP * 1.6)
 	sfx.shout(global_position + Vector3.UP * 1.6)
 
 func revive(p: Vector2) -> void:
 	alive = true
+	down = false
 	unrest = 0.0
 	nades = Nade.count(cls)
+	tqs = Match.TQ
 	collision_layer = 2
 	supp = 0.0
 	aware.clear()
@@ -880,7 +1034,7 @@ func revive(p: Vector2) -> void:
 	dest = Vector2.INF
 	path = PackedVector2Array()
 	_perch = []
-	(_body.rag as Node3D).visible = false
+	_show_arm(false, false)
 	visible = true
 	global_position = _w3(p, 0.0)
 
@@ -919,9 +1073,9 @@ func _animate(dt: float) -> void:
 	b.position.x = off * 0.35
 	b.rotation.z = -atan2(off * 0.65, 0.75)
 	b.rotation.x = -_prone * 1.38
-	(_body.gun as Node3D).rotation.x = pitch + _prone * 1.38
+	(_body.gun as Node3D).rotation.x = -0.7 if down else pitch + _prone * 1.38
 	if _body.pistol:
-		(_body.pistol as Node3D).rotation.x = pitch + _prone * 1.38
+		(_body.pistol as Node3D).rotation.x = -0.7 if down else pitch + _prone * 1.38
 	_steps.tick(self, bbs, world, sfx, dt)
 	_step = (_steps.phase + 0.5) * PI          # a perna está toda à frente quando o pé toca o chão
 	for i in 2:
