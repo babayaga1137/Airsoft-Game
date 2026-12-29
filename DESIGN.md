@@ -62,13 +62,13 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 ## Cenário "Cidade do Oriente Médio" (`city.gd`, `casa.gd`)
 - Escolhido em Partida ou na sala, na opção Cenário. Cada partida sorteia um bairro novo, igual a si mesmo girado 180 graus.
-- Ruas nos dois sentidos formam quadras de 20 a 26 m de frente, com cruzamentos livres de objetos; num mapa médio são 10 ruas num sentido e 6 no outro. Ruas de 5 a 6 m e becos de 3 a 5 m. Muros atravessados, vans e caminhões, em lados alternados, cortam a rua: num mapa médio medido, a linha de visão ao longo dela tem mediana de 14 a 15 m, 90% até 36 m num sentido e 47 m no outro, e máximo de 69 m.
+- Ruas nos dois sentidos formam quadras de 20 a 26 m de frente, com cruzamentos livres de objetos; num mapa médio são 10 ruas num sentido e 6 no outro. Ruas de 4 m, com vielas de 3 m (cerca de uma em quatro), e becos de 3 a 4 m. Nas ruas estacionam carros; nas vielas, só banca, caixotes, tambores e meio muro. Sobra sempre passagem de pelo menos 1,3 m, e a boca dos becos fica livre. Muros atravessados, vans e caminhões, em lados alternados, cortam a rua: num mapa médio medido, a linha de visão ao longo dela tem mediana de 9 a 11 m, 90% até 21 m e máximo de 34 m.
 - Casas de um ou dois andares, nunca mais. Casa térrea e loja têm terraço com escada; sobrado tem janelas nos dois andares; pátio murado; prédio em ruína. Têm porta na frente e nos fundos. Cerca de 1 em 5 é trancada.
 - Abrigos: sedãs, picapes, carros queimados, vans, caminhões, barreiras de concreto, sacos de areia, tambores, caixotes, pneus, entulho e bancas. Passa BB por baixo dos carros.
 - Pontos: Mercado, Praça e Oficina, sorteados. Área do spawn de 26 m, com a linha pintada no chão.
 - Tamanhos (meia largura): pequeno cerca de 80 m, médio 95, grande 110, enorme 125.
-- Peso: de 100 a 300 mil triângulos por vista, contra 440 a 780 mil na mata.
-- Conferência em 12 partidas simuladas de 8 x 8: Azul 6, Amarelo 6. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 12% dos do vencedor, com duas partidas em 300 a 0; na mata, 73% em 8 partidas de 6 x 6). Reagrupar os bots e encurtar a volta não mudou isso.
+- Peso: até cerca de 370 mil triângulos por vista, contra 440 a 780 mil na mata.
+- Conferência em 12 partidas simuladas de 8 x 8: Azul 5, Amarelo 7. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 21% dos do vencedor; na mata, 73% em 8 partidas de 6 x 6). Reagrupar os bots e encurtar a volta não mudou isso.
 - Cenário novo: seguir o contrato de `City` (plan() e raise()) e entrar em `World.PLACES`.
 
 ## Modos

@@ -80,6 +80,20 @@ func _ready():
 			last = u.global_position
 		ok(thru == 0 and u.global_position.y < 0.05, "  e desce para a rua (%d)" % thru)
 	# linhas de visão na altura do olho, na rua
+	# bot atravessa o bairro inteiro sem cortar quina de parede, muro ou carro
+	var cut = 0; var walked = 0.0; var late = 0
+	for sd in [11, 12, 13, 14]:
+		await open(sd, "medio", {"allies": 1, "foes": 1}); var u = m.game.units.filter(func(q): return q is Bot)[0]
+		u.global_position = Vector3(m.world.bases[0].x, 0, m.world.bases[0].y)
+		for goal in m.world.flags.map(func(f): return f.pos + Vector2(2, 2)) + [m.world.bases[1]]:
+			u._leave_cover(); u._go(goal, true); var last = u.global_position; var hit = false; var done = false
+			for i in 4000:
+				u._move(1.0 / 60); var now = ray(last + Vector3.UP * 0.9, u.global_position + Vector3.UP * 0.9) != null and not ray(last + Vector3.UP * 0.9, u.global_position + Vector3.UP * 0.9).is_empty()
+				if now and not hit: cut += 1
+				hit = now; walked += last.distance_to(u.global_position); last = u.global_position
+				if u._pi >= u.path.size(): done = true; break
+			if not done: late += 1
+	ok(cut == 0 and late == 0, "bot atravessa 4 bairros, %.0f m: %d quinas cortadas, %d trajetos sem chegar" % [walked, cut, late])
 	await open(3, "medio"); var c = m.world.city
 	for down in [false, true]:
 		var len = []
@@ -106,7 +120,8 @@ func images():
 		for i in 2: var f = m.world.flags[i]; cam.position = Vector3(f.pos.x + 9, 4.5, f.pos.y + 8.5); cam.look_at(Vector3(f.pos.x - 1, 0.5, f.pos.y - 1)); await w(2); await shot("%d_%s" % [s, f.kind])
 		for i in 2:
 			var st = c.streets[i]; var x = -20.0 + i * 25
-			while m.game.nav.is_shut(Vector2(x, st[0] + st[1] / 2.0)): x += 1
+			var eye = func(): return Vector3(x, 1.65, st[0] + st[1] / 2.0)
+			while x < c.lim - 12 and (m.game.nav.is_shut(Vector2(x, st[0] + st[1] / 2.0)) or ray(eye.call(), eye.call() + Vector3(9, 0, 0))): x += 1
 			cam.position = Vector3(x, 1.65, st[0] + st[1] / 2.0); cam.look_at(cam.position + Vector3(10, -0.3, 0)); await w(2); await shot("%d_rua%d" % [s, i])
 		var b = m.world.builds.filter(func(q): return q is Casa and q.type == "sobrado")[0]; var e = at(b, b.hw - 2.6, b.hd - 1.2); var t = at(b, -b.hw + 1, -b.hd)
 		cam.position = Vector3(e.x, 1.6, e.y); cam.look_at(Vector3(t.x, 1.2, t.y)); await w(2); await shot("%d_dentro" % s)

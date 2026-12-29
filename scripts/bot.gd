@@ -926,7 +926,7 @@ func _move(dt: float) -> void:
 	var v := Vector2.ZERO
 	if _pi < path.size() and (dest != Vector2.INF or _in_cover()):
 		var to := path[_pi] - p2()
-		if to.length() < (0.12 if _pi == path.size() - 1 else (0.6 if _perch.is_empty() else 0.25)):
+		if to.length() < (0.12 if _pi == path.size() - 1 else (0.6 if _perch.is_empty() and world.city == null else (0.25 if world.city == null else 0.12))):
 			_pi += 1
 			if _pi >= path.size() and not _in_cover():
 				dest = Vector2.INF
