@@ -6,6 +6,7 @@ extends Node3D
 signal feed(text: String, team: int)
 signal too_close(by: Node3D, med: float)
 signal wind_changed
+signal uav_called                       ## 20 s sem confronto: o mapa mostra todos por 1 s
 signal ended(winner: int, why: String)
 signal hit_called(who: Node3D, by: Node3D, dist: float, energy: float)
 signal revived(who: Node3D, p: Vector2)
@@ -39,10 +40,14 @@ var _wind_rng := RandomNumberGenerator.new()
 var _wind_i := 0
 var _heard := {}
 var _hint := 0.0
+var uav_until := -1.0            ## até quando o mapa mostra todos
+var _quiet := 0.0                ## s desde o último tiro contra alguém ou hit
 var _warned := {}
 var guns := {}
 var tables := {}
 
+const UAV_QUIET := 20.0
+const UAV_SHOW := 1.0
 const FLAG_R := 9.0
 const GOAL := 300.0
 const RATE := 0.5                ## pontos por segundo, por bandeira
@@ -75,6 +80,7 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	mode = cfg.mode
 	client = cfg.get("client", false)
 	left = cfg.minutes * 60.0
+	bbs.launched.connect(_aimed)
 	_wind_rng.seed = world.map_seed
 	air.zones_on = false
 	air.gust = minf(air.gust, WIND_GUST)
@@ -135,6 +141,16 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 			peers[d.peer] = u
 		units.append(u)
 		squads[t].units.append(u)
+
+## Tiro na direção de um adversário (mesmo que erre, ou pare no mato) conta como confronto; tiro para o nada, não.
+func _aimed(s: BBManager.Shot, _origin: String) -> void:
+	if not s.near_to.is_empty():
+		_quiet = 0.0
+
+## Mapa com todos, para os dois times. Quem hospeda decide a hora (net.gd avisa os outros).
+func uav() -> void:
+	uav_until = clock + UAV_SHOW
+	uav_called.emit()
 
 ## Time de quem está jogando nesta máquina.
 func my_team() -> int:
@@ -252,6 +268,7 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0) -
 		return
 	if by.team == who.team and (not cfg.ff or by == who):
 		return
+	_quiet = 0.0
 	if dist < med and by.team != who.team:
 		if clock - _warned.get(by, -9.0) > 2.0:
 			_warned[by] = clock
@@ -309,6 +326,10 @@ func _physics_process(dt: float) -> void:
 		for u in respawn.keys():
 			respawn[u] = maxf(0.1, respawn[u] - dt)      # a ordem de voltar vem de quem hospeda
 		return
+	_quiet += dt
+	if _quiet >= UAV_QUIET:
+		_quiet = 0.0
+		uav()
 	for q in squads:
 		q.tick(dt)
 	if mode == "dominio":

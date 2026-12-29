@@ -102,6 +102,7 @@ var _body: Dictionary
 var _cap := CapsuleShape3D.new()
 var _col := CollisionShape3D.new()
 var _step := 0.0
+var _steps := Steps.new()
 var _crouch := 0.0
 var _prone := 0.0
 var _out_t := 0.0
@@ -198,7 +199,7 @@ func flank(f: Vector2, d: Vector2, side: float, i: int) -> void:
 	legs_wp = [near, f + p * (21.0 + i * 4.0) - d * 2.0, f + p * 10.0 + d * (2.0 + i * 3.0)]
 
 # ---------- sentidos ----------
-func suppress(k: float, from: Node3D) -> void:
+func suppress(k: float, from: Node3D, _at := Vector3.ZERO) -> void:
 	if not alive:
 		return
 	supp = minf(1.0, supp + k)
@@ -749,7 +750,7 @@ func hit(_by: Node3D) -> void:
 	stance = "em pé"
 	_out_t = 0.0
 	(_body.rag as Node3D).visible = true
-	sfx.play("hit", global_position + Vector3.UP * 1.6, -4.0)
+	sfx.play("hit", global_position + Vector3.UP * 1.6)
 	sfx.shout(global_position + Vector3.UP * 1.6)
 
 func revive(p: Vector2) -> void:
@@ -807,7 +808,8 @@ func _animate(dt: float) -> void:
 	(_body.gun as Node3D).rotation.x = pitch + _prone * 1.38
 	if _body.pistol:
 		(_body.pistol as Node3D).rotation.x = pitch + _prone * 1.38
-	_step += speed * dt * 3.6
+	_steps.tick(self, bbs, world, sfx, dt)
+	_step = (_steps.phase + 0.5) * PI          # a perna está toda à frente quando o pé toca o chão
 	for i in 2:
 		var sw := sin(_step + i * PI) * clampf(speed / 3.0, 0.0, 1.0) * 0.65
 		var hip: Node3D = _body.legs[i][0]

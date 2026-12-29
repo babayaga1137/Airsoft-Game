@@ -164,8 +164,34 @@ func _build_menu() -> void:
 		hud.set_help(game != null))
 	v.add_child(sw)
 	sw.visible = pad == null
+	sfx.set_volume(clampf(float(cf.get_value("som", "efeitos", 0.7)), 0.0, 1.0), clampf(float(cf.get_value("som", "vozes", 0.7)), 0.0, 1.0))
+	var vols := HBoxContainer.new()
+	vols.alignment = BoxContainer.ALIGNMENT_CENTER
+	vols.add_theme_constant_override("separation", 14)
+	for k: String in ["efeitos", "vozes"]:
+		if k == "vozes" and not OS.has_feature("web"):
+			continue
+		var tx := Label.new()
+		tx.text = "Volume dos sons" if k == "efeitos" else "das vozes"
+		vols.add_child(tx)
+		var sl := HSlider.new()
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.value = sfx.volume if k == "efeitos" else sfx.voice
+		sl.custom_minimum_size = Vector2(130, 28)
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sl.focus_mode = Control.FOCUS_NONE
+		sl.value_changed.connect(func(x: float) -> void:
+			sfx.set_volume(x if k == "efeitos" else sfx.volume, x if k == "vozes" else sfx.voice)
+			cf.set_value("som", k, x))
+		sl.drag_ended.connect(func(_c: bool) -> void:
+			cf.save("user://controles.cfg")
+			if k == "efeitos":
+				sfx.shot("assault", player.muzzle()))      # amostra do volume escolhido
+		vols.add_child(sl)
+	v.add_child(vols)
 	var cr := Label.new()               # atribuição exigida pela licença CC BY
-	cr.text = "Sons de réplica: Wrim e Cloud-10 (CC0), CosmicEmbers (CC BY 3.0), via Freesound, editados"
+	cr.text = "Sons de réplica: Wrim e Cloud-10 (CC0), CosmicEmbers (CC BY 3.0). Passos e folhagem: Mito551 (CC BY-SA 3.0), Erdie (CC BY 3.0),\nmypantsfelldown, Ryding e blukotek (CC0). Todos editados; detalhes em CREDITOS.md"
 	cr.add_theme_font_size_override("font_size", 11)
 	cr.add_theme_color_override("font_color", Color("7f8b94"))
 	cr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -327,6 +353,7 @@ func start(m: String, cfg := {}) -> void:
 		game.feed.connect(hud.add_feed)
 		game.player_out.connect(_player_out)
 		game.ended.connect(_end)
+		game.uav_called.connect(func() -> void: sfx.play("uav", get_viewport().get_camera_3d().global_position))
 		game.wind_changed.connect(func() -> void: hud.say("O vento está mudando", 4))
 		game.too_close.connect(func(by: Node3D, _med: float) -> void:
 			if by == player:
@@ -439,7 +466,9 @@ func _on_impact(i: Dictionary) -> void:
 	var s: BBManager.Shot = i.shot
 	var d := s.muzzle.distance_to(i.pos)
 	if i.kind == "folhagem":
-		last_hit = "BB tocou folhagem a %.1f m e desviou" % d
+		sfx.leaf(i.pos)
+		if s.is_player:
+			last_hit = "BB tocou folhagem a %.1f m e desviou" % d
 		return
 	sfx.play({"aco": "aco", "papel": "papel", "corpo": "corpo", "madeira": "madeira"}.get(i.kind, "papel"), i.pos, -14.0 if i.kind == "chao" else 0.0)
 	if i.kind == "aco":

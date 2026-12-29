@@ -75,6 +75,7 @@ var _t := 0.0
 var _noise := FastNoiseLite.new()
 var _agit := 0.0
 var _recoil := 0.0
+var _steps := Steps.new()
 
 func _ready() -> void:
 	set_meta("kind", "corpo")
@@ -255,9 +256,9 @@ func place(p: Vector2) -> void:
 	_prev = global_position
 	velocity = Vector3.ZERO
 
-func suppress(k: float, _from: Node3D) -> void:
+func suppress(k: float, _from: Node3D, at := Vector3.ZERO) -> void:
 	supp = minf(1.0, supp + k)
-	sfx.play("zunido", cam.global_position + Vector3(randf_range(-1, 1), 0.2, randf_range(-1, 1)), -4.0)
+	sfx.play("zunido", at)            # no ponto em que a BB passou: dá para ouvir de que lado
 
 func hit(_by: Node3D) -> void:
 	alive = false
@@ -267,7 +268,7 @@ func hit(_by: Node3D) -> void:
 	scoped = false
 	collision_layer = 0
 	gun.visible = false
-	sfx.play("hit", cam.global_position, -4.0)
+	sfx.play("hit", cam.global_position)
 	sfx.shout(cam.global_position)
 
 func revive(p: Vector2) -> void:
@@ -396,6 +397,7 @@ func _physics_process(dt: float) -> void:
 		col.transform = Transform3D(Basis(Quaternion(Vector3.UP, ax)), ax * shape.height * 0.5)
 	move_speed = Vector2(velocity.x, velocity.z).length()
 	speed = move_speed
+	_steps.tick(self, bbs, world, sfx, dt)
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
 	# respiração
 	holding = active and scoped and (Input.is_physical_key_pressed(KEY_SHIFT) or t_breath) and breath > 0.0
