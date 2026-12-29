@@ -1,4 +1,4 @@
-"""Junta a exportação Web do Godot e web/net.js em uma página só.
+"""Junta a exportação Web do Godot e web/som.js e web/net.js em uma página só.
 Uso, na pasta do projeto:
   godot --headless --path . --import
   godot --headless --path . --export-release Navegador /tmp/web/index.html
@@ -12,7 +12,7 @@ gz=lambda f:base64.b64encode(gzip.compress(rd(f),9,mtime=0)).decode()
 size={"index.pck":len(rd('index.pck')),"index.wasm":len(rd('index.wasm'))}
 js=rd('index.js').decode().replace('</script','<\\/script')
 work={f:rd(f).decode() for f in ['index.audio.worklet.js','index.audio.position.worklet.js']}
-netjs=(Path(__file__).parent.parent/'web/net.js').read_text(encoding='utf-8').replace('</script','<\\/script')
+netjs='\n'.join((Path(__file__).parent.parent/'web'/f).read_text(encoding='utf-8') for f in ['som.js','net.js']).replace('</script','<\\/script')
 cfg={"args":[],"canvasResizePolicy":2,"executable":"index","fileSizes":size,"focusCanvas":True,"gdextensionLibs":[],"emscriptenPoolSize":8,"godotPoolSize":4}
 html='''<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>AirsoftSim</title>

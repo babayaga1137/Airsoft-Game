@@ -9,7 +9,7 @@
   // Os servidores de retransmissão (TURN) gratuitos do PeerJS foram desativados. Quem precisar informa um próprio na tela inicial.
   const relayCfg = () => { try { const t = JSON.parse(localStorage.getItem('airsoft-turn')); return t && t.urls && t.urls.length ? t : null; } catch { return null; } };
   const iceNow = () => { const t = relayCfg(); return t ? [...ICE, t] : ICE; };
-  const REV = 'revisão 6 (29/12)';
+  const REV = 'revisão 7 (29/12)';
   // Só quando a página vem do servidor próprio (servidor/): se as redes não se ligam direto, o jogo passa por ele.
   const RELAY = () => !!window.AIRSOFT_RELAY;
   const rnd = () => Math.random().toString(36).slice(2, 12);
@@ -194,15 +194,14 @@
   const voice = (() => {
     const NEAR = 2.5, FAR = 45;               // m: volume cheio até NEAR, silêncio em FAR
     const WAIT = 8000;                        // ms: quanto a entrada na sala espera a resposta do pedido de microfone
-    let mic = null, ctx = null, me = '', meter = null, buf = null, asking = null, wanted = false, here = [0, 0, 0];
+    let mic = null, ctx = null, me = '', meter = null, buf = null, asking = null, wanted = false, here = [0, 0, 0], som = null;   // som: web/som.js, com os mesmos ouvidos e a mesma saída dos sons do jogo
     const link = new Map();
     const track = () => mic && mic.getAudioTracks().find(t => t.readyState === 'live') || null;
-    const wake = () => { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); };
-    for (const k of ['pointerdown', 'keydown']) addEventListener(k, wake, true);   // sem microfone, o navegador só libera o som depois de um toque
+    const wake = () => { window.airsoftSom.wake(); };
     // Nunca impede de entrar: volta assim que houver resposta ou em WAIT. Se a permissão vier depois, a voz entra na sala já aberta.
     async function start() {
       wanted = true;
-      if (!ctx) try { ctx = new (window.AudioContext || window.webkitAudioContext)(); buf = new Float32Array(512); } catch (e) { console.warn('voz', e); }
+      if (!ctx) try { som = window.airsoftSom.get(); ctx = som.ctx; buf = new Float32Array(512); } catch (e) { console.warn('voz', e); }
       wake();
       if (!ctx || track()) return;
       asking = asking || ask().finally(() => { asking = null; });
@@ -248,12 +247,13 @@
         l.pan = ctx.createPanner(); l.pan.panningModel = 'HRTF'; l.pan.rolloffFactor = 0;        // só direção; a distância é calculada em spot()
         l.low = ctx.createBiquadFilter(); l.low.type = 'lowpass'; l.low.frequency.value = 16000;
         l.gain = ctx.createGain(); l.an = ctx.createAnalyser(); l.an.fftSize = 512;
-        const src = ctx.createMediaStreamSource(st); src.connect(l.an); src.connect(l.low); l.low.connect(l.pan); l.pan.connect(l.gain); l.gain.connect(ctx.destination);
+        const src = ctx.createMediaStreamSource(st); src.connect(l.an); src.connect(l.low); l.low.connect(l.pan); l.pan.connect(l.gain); l.gain.connect(som.voice);
+        l.wet = ctx.createGain(); l.wet.gain.value = 0; src.connect(l.wet); l.wet.connect(som.voiceWet);     // eco da mata
         spot(l);
       };
       return l;
     }
-    function cut(id) { const l = link.get(id); if (!l) return; link.delete(id); try { l.pc.close(); } catch {} try { l.gain && l.gain.disconnect(); l.tag && (l.tag.srcObject = null); } catch {} }
+    function cut(id) { const l = link.get(id); if (!l) return; link.delete(id); try { l.pc.close(); } catch {} try { l.gain && l.gain.disconnect(); l.wet && l.wet.disconnect(); l.tag && (l.tag.srcObject = null); } catch {} }
     async function offer(id) { const l = make(id); try { l.tx = l.pc.addTransceiver('audio', { direction: 'sendrecv' }); await l.tx.sender.replaceTrack(track()); await l.pc.setLocalDescription(await l.pc.createOffer()); out(id, { s: l.pc.localDescription }); } catch (e) { console.error(e); } }
     async function signal(id, d) {
       if (!ctx || !d) return;
@@ -281,17 +281,16 @@
       const p = l.at || here, d = Math.hypot(p[0] - here[0], p[1] - here[1], p[2] - here[2]);
       if (l.pan.positionX) put(l.pan, 'position', ...p); else l.pan.setPosition(...p);
       // profundidade: 6 dB a menos a cada dobro da distância, some em FAR, e os agudos se perdem no caminho
-      const near = Math.max(d, NEAR), g = Math.pow(NEAR / near, 1.0) * Math.max(0, Math.min(1, (FAR - d) / (FAR * .35)));
+      const near = Math.max(d, NEAR), fade = Math.max(0, Math.min(1, (FAR - d) / (FAR * .35))), g = NEAR / near * fade;
+      l.wet.gain.setTargetAtTime(l.at ? .126 * Math.pow(NEAR / near, 1 / 3) * fade : 0, ctx.currentTime, .08);     // o eco cai menos que a voz direta: é o que dá a distância
       l.gain.gain.setTargetAtTime(l.at ? g : 1, ctx.currentTime, .08);
-      l.low.frequency.setTargetAtTime(l.at ? Math.max(900, 16000 * Math.pow(.93, Math.max(0, d - NEAR))) : 16000, ctx.currentTime, .08);
+      l.low.frequency.setTargetAtTime(l.at ? window.airsoftSom.cut(d) : 16000, ctx.currentTime, .08);
     }
-    // s: "x,y,z,fx,fz;id,x,y,z;..." Sem posição (saguão) todos se ouvem de perto.
+    // s: "ouvinte;id,x,y,z;..." Sem posição (saguão) todos se ouvem de perto.
     function place(s) {
       if (!ctx) return '-1';
-      const a = s.split(';'), h = a[0].split(',').map(Number), L = ctx.listener;
-      here = h.length > 2 ? h.slice(0, 3) : [0, 0, 0];
-      const fx = h.length > 4 ? h[3] : 0, fz = h.length > 4 ? h[4] : -1;
-      if (L.positionX) { put(L, 'position', ...here); put(L, 'forward', fx, 0, fz); } else { L.setPosition(...here); L.setOrientation(fx, 0, fz, 0, 1, 0); }
+      const a = s.split(';');
+      here = som.here();                                             // os ouvidos são atualizados a cada quadro por scripts/sfx.gd
       const at = new Map(a.slice(1).filter(Boolean).map(q => { const w = q.split(','); return [w[0], w.slice(1, 4).map(Number)]; }));
       let o = track() ? level(meter).toFixed(3) : '-1';              // -1: o jogo esconde o aviso "Microfone aberto"
       for (const [id, l] of link) { l.at = at.get(id) || null; spot(l); o += ';' + id + ',' + level(l.an).toFixed(3) + ',' + (l.gain ? l.gain.gain.value.toFixed(3) : -1) + ',' + l.pc.connectionState; }

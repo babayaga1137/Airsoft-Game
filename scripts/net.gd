@@ -374,10 +374,6 @@ func _voice(dt: float) -> void:
 	_voice_t = 0.1
 	var s := "0"
 	if running and game and is_instance_valid(game) and game.player:
-		var c := game.player.cam.global_transform
-		var f := -c.basis.z
-		var h := Vector2(f.x, f.z).normalized()
-		s = "%.2f,%.2f,%.2f,%.3f,%.3f" % [c.origin.x, c.origin.y, c.origin.z, h.x, h.y]
 		for p in game.peers:
 			var u: Variant = game.peers[p]
 			if p != me and is_instance_valid(u):

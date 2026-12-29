@@ -164,6 +164,32 @@ func _build_menu() -> void:
 		hud.set_help(game != null))
 	v.add_child(sw)
 	sw.visible = pad == null
+	sfx.set_volume(clampf(float(cf.get_value("som", "efeitos", 0.7)), 0.0, 1.0), clampf(float(cf.get_value("som", "vozes", 0.7)), 0.0, 1.0))
+	var vols := HBoxContainer.new()
+	vols.alignment = BoxContainer.ALIGNMENT_CENTER
+	vols.add_theme_constant_override("separation", 14)
+	for k: String in ["efeitos", "vozes"]:
+		if k == "vozes" and not OS.has_feature("web"):
+			continue
+		var tx := Label.new()
+		tx.text = "Volume dos sons" if k == "efeitos" else "das vozes"
+		vols.add_child(tx)
+		var sl := HSlider.new()
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.value = sfx.volume if k == "efeitos" else sfx.voice
+		sl.custom_minimum_size = Vector2(130, 28)
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sl.focus_mode = Control.FOCUS_NONE
+		sl.value_changed.connect(func(x: float) -> void:
+			sfx.set_volume(x if k == "efeitos" else sfx.volume, x if k == "vozes" else sfx.voice)
+			cf.set_value("som", k, x))
+		sl.drag_ended.connect(func(_c: bool) -> void:
+			cf.save("user://controles.cfg")
+			if k == "efeitos":
+				sfx.shot("assault", player.muzzle()))      # amostra do volume escolhido
+		vols.add_child(sl)
+	v.add_child(vols)
 	var cr := Label.new()               # atribuição exigida pela licença CC BY
 	cr.text = "Sons de réplica: Wrim e Cloud-10 (CC0), CosmicEmbers (CC BY 3.0), via Freesound, editados"
 	cr.add_theme_font_size_override("font_size", 11)

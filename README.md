@@ -21,7 +21,7 @@ Na horizontal, com controles de toque: o polegar esquerdo anda (até o fim, corr
 
 ## Versão para navegador
 `servidor/AirsoftSim.html` abre com dois cliques no Firefox ou no Chrome, sem instalar nada. Aberto assim, usa o serviço público de salas do PeerJS.
-Depois de mudar o jogo ou `web/net.js`, gere de novo, com o Godot 4.8 e os modelos de exportação instalados:
+Depois de mudar o jogo, `web/som.js` ou `web/net.js`, gere de novo, com o Godot 4.8 e os modelos de exportação instalados:
 
 ```
 godot --headless --path . --import
@@ -87,6 +87,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação
 - Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados com o modelo de voz Chatterbox (Resemble AI, licença MIT) por `tools/gritos.py` e `tools/abafa.py` (versão distante): para usar gravações próprias, troque os WAV mantendo os nomes.
 - Sons das réplicas: `tools/tiros.py`, a partir de `tools/fontes/`. Autores e licenças em `CREDITOS.md`
+- Som 3D: `sfx.gd` calcula distância, obstáculo e atraso; no navegador, `web/som.js` faz direção, eco e limitador. Teste: `godot --headless --path . tests/zt.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

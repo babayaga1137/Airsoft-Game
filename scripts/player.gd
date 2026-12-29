@@ -255,9 +255,9 @@ func place(p: Vector2) -> void:
 	_prev = global_position
 	velocity = Vector3.ZERO
 
-func suppress(k: float, _from: Node3D) -> void:
+func suppress(k: float, _from: Node3D, at := Vector3.ZERO) -> void:
 	supp = minf(1.0, supp + k)
-	sfx.play("zunido", cam.global_position + Vector3(randf_range(-1, 1), 0.2, randf_range(-1, 1)), -4.0)
+	sfx.play("zunido", at)            # no ponto em que a BB passou: dá para ouvir de que lado
 
 func hit(_by: Node3D) -> void:
 	alive = false
@@ -267,7 +267,7 @@ func hit(_by: Node3D) -> void:
 	scoped = false
 	collision_layer = 0
 	gun.visible = false
-	sfx.play("hit", cam.global_position, -4.0)
+	sfx.play("hit", cam.global_position)
 	sfx.shout(cam.global_position)
 
 func revive(p: Vector2) -> void:

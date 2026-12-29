@@ -153,10 +153,11 @@ func _near_miss(s: Shot, p0: Vector3) -> void:
 			s.near_to.remove_at(i)
 			continue
 		var c: Vector3 = u.global_position + Vector3.UP * u.eye * 0.8 + u.side(u.eye * 0.8)
-		if Geometry3D.get_closest_point_to_segment(c, p0, s.bb.pos).distance_squared_to(c) < 2.0:
+		var at := Geometry3D.get_closest_point_to_segment(c, p0, s.bb.pos)
+		if at.distance_squared_to(c) < 2.0:
 			s.near_to.remove_at(i)
 			var from: Node3D = s.from if is_instance_valid(s.from) else null
-			u.suppress(0.2 if from and from.cls in ["sniper", "dmr"] else 0.085, from)
+			u.suppress(0.2 if from and from.cls in ["sniper", "dmr"] else 0.085, from, at)
 
 func last_player_shot() -> Shot:
 	for i in range(shots.size() - 1, -1, -1):

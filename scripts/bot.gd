@@ -198,7 +198,7 @@ func flank(f: Vector2, d: Vector2, side: float, i: int) -> void:
 	legs_wp = [near, f + p * (21.0 + i * 4.0) - d * 2.0, f + p * 10.0 + d * (2.0 + i * 3.0)]
 
 # ---------- sentidos ----------
-func suppress(k: float, from: Node3D) -> void:
+func suppress(k: float, from: Node3D, _at := Vector3.ZERO) -> void:
 	if not alive:
 		return
 	supp = minf(1.0, supp + k)
@@ -749,7 +749,7 @@ func hit(_by: Node3D) -> void:
 	stance = "em pé"
 	_out_t = 0.0
 	(_body.rag as Node3D).visible = true
-	sfx.play("hit", global_position + Vector3.UP * 1.6, -4.0)
+	sfx.play("hit", global_position + Vector3.UP * 1.6)
 	sfx.shout(global_position + Vector3.UP * 1.6)
 
 func revive(p: Vector2) -> void:

@@ -1,6 +1,7 @@
 class_name Sfx
 extends Node3D
-## Sons sintetizados. O atraso do som (340 m/s) é aplicado pela distância.
+## Som 3D: aqui se calcula o que cada som perde no caminho (distância, mata, obstáculo) e o atraso de 340 m/s.
+## No navegador quem toca é web/som.js (HRTF e eco da mata); fora dele, os tocadores 3D da Godot.
 
 const TAKES := 3
 const SHOUTS := 16               ## gritos de "morto!", cada um com voz e entonação próprias
@@ -11,6 +12,7 @@ var _t := 0.0
 var _queue: Array = []
 var _voices: Array[AudioStreamPlayer3D] = []
 var _v := 0
+var _js: Variant                 ## web/som.js; nulo fora do navegador
 
 func _ready() -> void:
 	# réplicas: gravações reais montadas por tools/tiros.py; três variações de cada, perto e longe
@@ -32,6 +34,37 @@ func _ready() -> void:
 		_s["morto%d" % i] = load("res://audio/morto_%02d.wav" % (i + 1))
 		_s["morto%d_l" % i] = load("res://audio/morto_%02d_l.wav" % (i + 1))   # abafado, para ouvir de longe
 	_s["hit"] = _make(0.5, func(t: float) -> float: return signf(sin(t * TAU * (210 - 60 * t))) * exp(-pow((t - 0.2) * 5, 2)) * 0.25)
+	if OS.has_feature("web"):
+		var j: Variant = JavaScriptBridge.get_interface("airsoftSom")
+		if j != null and j.ready():
+			_js = j
+			for id: String in _s:
+				if not id.ends_with("_l"):       # de longe, o abafamento e o eco são calculados na hora
+					_send(id, _s[id])
+	set_volume(volume, voice)
+
+## Entrega um som à página, já decodificado (os WAV são importados comprimidos).
+func _send(id: String, st: AudioStreamWAV) -> void:
+	var p := st.instantiate_playback()
+	p.start()
+	var rate := AudioServer.get_mix_rate()
+	var f := p.mix_audio(1.0, int(st.get_length() * rate))
+	var d := PackedByteArray()
+	d.resize(f.size() * 2)
+	for i in f.size():
+		d.encode_s16(i * 2, int(clampf(f[i].x, -1.0, 1.0) * 32767.0))
+	_js.load(id, rate, Marshalls.raw_to_base64(d))
+
+## Volumes de 0 a 1, escolhidos no menu. 0,7 é o nível de projeto.
+var volume := 0.7
+var voice := 0.7
+func set_volume(a: float, b: float) -> void:
+	volume = a
+	voice = b
+	if _js != null:
+		_js.vol(pow(a / 0.7, 2.0), pow(b / 0.7, 2.0))
+	else:
+		AudioServer.set_bus_volume_db(0, linear_to_db(pow(a / 0.7, 2.0)))
 
 func _make(dur: float, f: Callable) -> AudioStreamWAV:
 	var n := int(dur * 22050)
@@ -46,14 +79,14 @@ func _make(dur: float, f: Callable) -> AudioStreamWAV:
 	return w
 
 ## Tiro de uma réplica. O ferrolho do Sniper vem depois, no ritmo da animação.
-func shot(wep: String, pos: Vector3, vol := 0.0) -> void:
+func shot(wep: String, pos: Vector3) -> void:
 	if wep == "pistol":
-		play("pistola", pos, vol)
+		play("pistola", pos)
 		return
 	_take = (_take + 1 + randi() % (TAKES - 1)) % TAKES
-	play("tiro_%s%d" % [wep, _take], pos, vol + {"support": -1.0, "sniper": 1.0}.get(wep, 0.0))
+	play("tiro_%s%d" % [wep, _take], pos)
 	if wep == "sniper":
-		play("ferrolho", pos, vol - 8.0, 0.35)
+		play("ferrolho", pos, 0.0, 0.35)
 
 ## "Morto!", numa entonação sorteada que não repete a anterior.
 func shout(pos: Vector3) -> void:
@@ -61,16 +94,60 @@ func shout(pos: Vector3) -> void:
 	if i == _last:
 		i = (i + 1) % SHOUTS
 	_last = i
-	play("morto%d" % i, pos, 6.0)
+	play("morto%d" % i, pos)
 
-const NEAR := 4.0                ## m: volume cheio até aqui
-const FAR := 110.0
+const OWN := 0.6                 ## m: som da própria pessoa (mesma constante em web/som.js)
+const NEAR := 2.0                ## m: distância em que valem os níveis abaixo
+const FAR := 130.0
+## Nível a 2 m, em dB. Entre as armas, segue a distância em que cada uma denuncia a posição (Match.shot_fired).
+const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
+	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0}
+const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
+const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 
-## Queda de volume pela distância: 6 dB a cada dobro, mais a perda do som na mata.
+static func level(id: String) -> float:
+	return LEVEL.get(id.trim_suffix("_l").rstrip("0123456789"), -12.0)
+
+## Queda do som direto: 6 dB a cada dobro da distância, mais a perda na mata.
 static func fall(d: float) -> float:
-	return -20.0 * log(maxf(d, NEAR) / NEAR) / log(10.0) - 0.07 * maxf(0.0, d - NEAR)
+	return -20.0 * log(maxf(d, NEAR) / NEAR) / log(10.0) - 0.05 * maxf(0.0, d - NEAR)
 
-## Toca com o atraso do som. Vozes fixas: em tiroteio, a mais antiga é reaproveitada.
+## Queda do eco: só 2 dB a cada dobro. Longe, sobra mais eco que som direto, e é isso que o ouvido lê como distância.
+static func fall_echo(d: float) -> float:
+	return ECHO - 20.0 / 3.0 * log(maxf(d, NEAR) / NEAR) / log(10.0) - 0.05 * maxf(0.0, d - NEAR)
+
+## Agudos que chegam, em Hz: folhas e ar tiram primeiro os agudos.
+static func cut(d: float) -> float:
+	return maxf(700.0, 18000.0 * exp(-d / 45.0))
+
+## Barricada ou morro no caminho: 0 livre, 1 dá para contornar por cima, 2 tapado. Tronco não segura o som.
+func blocked(a: Vector3, b: Vector3) -> int:
+	if not _wall(a, b):
+		return 0
+	return 2 if _wall(a + Vector3.UP * 1.5, b + Vector3.UP * 1.5) else 1
+
+func _wall(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, b, 1)
+	var skip: Array[RID] = []
+	for i in 8:
+		var h := get_world_3d().direct_space_state.intersect_ray(q)
+		if h.is_empty() or h.position.distance_to(b) < 0.15:       # o próprio impacto não se tapa
+			return false
+		if h.collider.has_meta("tapa") or h.collider.get_meta("kind", "") == "chao":
+			return true
+		skip.append(h.rid)
+		q.exclude = skip
+	return false
+
+## O que chega ao ouvido: [dB direto, dB de eco, corte em Hz, atraso em s].
+func path(id: String, ear: Vector3, pos: Vector3, vol := 0.0) -> Array:
+	var d := ear.distance_to(pos)
+	var l := level(id) + vol
+	if d < OWN:
+		return [l + OWN_DB, l + OWN_DB + ECHO - 4.0, 18000.0, 0.0]
+	var k := blocked(ear, pos)
+	return [l + fall(d) - [0.0, 5.0, 11.0][k], l + fall_echo(d) - [0.0, 1.0, 3.0][k], maxf(500.0, cut(d) * [1.0, 0.45, 0.2][k]), d / 340.0]
+
 func play(id: String, pos: Vector3, vol := 0.0, wait := 0.0) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if not _s.has(id) or cam == null:
@@ -78,28 +155,37 @@ func play(id: String, pos: Vector3, vol := 0.0, wait := 0.0) -> void:
 	var d := cam.global_position.distance_to(pos)
 	if d > FAR or _queue.size() > 60:
 		return
-	vol += fall(d)
-	if vol < -46.0:
+	var h := path(id, cam.global_position, pos, vol)
+	if maxf(h[0], h[1]) < -66.0:
 		return
-	if _s.has(id + "_l"):
-		# perto: voz inteira. Longe: só os graves. No meio, uma dá lugar à outra.
-		var k := smoothstep(12.0, 60.0, d)
-		if k > 0.02:
-			_queue.append([_t + wait + d / 340.0, id + "_l", pos, vol + linear_to_db(k)])
-		if k < 0.98:
-			_queue.append([_t + wait + d / 340.0, id, pos, vol + linear_to_db(1.0 - k)])
+	var rate := randf_range(0.975, 1.025) if id.begins_with("tiro") else 1.0
+	if _js != null:
+		_js.play(id, pos.x, pos.y, pos.z, h[0], h[1], h[2], (wait + h[3]) / Engine.time_scale, rate)
 		return
-	_queue.append([_t + wait + d / 340.0, id, pos, vol])
+	# fora do navegador: a versão gravada de longe faz o papel do abafamento e do eco
+	var t: float = _t + wait + h[3]
+	var k := smoothstep(12.0, 60.0, d) if _s.has(id + "_l") else 0.0
+	if k > 0.02:
+		_queue.append([t, id + "_l", pos, h[0] + linear_to_db(k), rate])
+	if k < 0.98:
+		_queue.append([t, id, pos, h[0] + linear_to_db(1.0 - k), rate])
 
 func _process(dt: float) -> void:
 	_t += dt
+	if _js != null:
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			var o := cam.global_position
+			var b := cam.global_basis.orthonormalized()
+			_js.ear(o.x, o.y, o.z, -b.z.x, -b.z.y, -b.z.z, b.y.x, b.y.y, b.y.z)
+		return
 	for i in range(_queue.size() - 1, -1, -1):
 		if _queue[i][0] <= _t:
 			var q: Array = _queue[i]
 			_queue.remove_at(i)
 			if _voices.size() < 28:
 				var n := AudioStreamPlayer3D.new()
-				# o volume já vem calculado por fall(); aqui só a direção
+				# o volume já vem calculado por path(); aqui só a direção
 				n.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
 				n.attenuation_filter_db = 0.0
 				n.max_distance = 0.0
@@ -109,7 +195,6 @@ func _process(dt: float) -> void:
 			var p := _voices[_v]
 			p.stream = _s[q[1]]
 			p.volume_db = q[3]
-			p.max_db = 6.0
-			p.pitch_scale = randf_range(0.975, 1.025) if q[1].begins_with("tiro") else 1.0
+			p.pitch_scale = q[4]
 			p.global_position = q[2]
 			p.play()
