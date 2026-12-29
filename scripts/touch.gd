@@ -26,6 +26,7 @@ func _buttons() -> Dictionary:
 		"menu": [Vector2(w - 262, 42), 30.0, "MENU"]}
 	if game:
 		o.tag = [Vector2(w - 152, h - 302), 36.0, "TAG"]
+		o.granada = [Vector2(w - 332, h - 312), 34.0, "GRAN. %d" % player.nades]
 		o.placar = [Vector2(w - 332, 42), 30.0, "PLACAR"]
 		o.hop = [Vector2(w - 402, 42), 30.0, "HOP"]
 	if player.slots.size() > 1:
@@ -83,6 +84,7 @@ func _press(i: int, p: Vector2) -> void:
 				"esq": player.t_lean = 0.0 if player.t_lean < 0.0 else -1.0
 				"dir": player.t_lean = 0.0 if player.t_lean > 0.0 else 1.0
 				"arma": player.swap(1 - player.slot)
+				"granada": player.throw_nade()
 				"mais": player._zoom(1.2)
 				"menos": player._zoom(1.0 / 1.2)
 				"folego": player.t_breath = true

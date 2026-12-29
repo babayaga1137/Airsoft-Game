@@ -39,6 +39,9 @@ func _ready() -> void:
 	_s["papel"] = _make(0.05, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 110) * 0.6)
 	_s["madeira"] = _make(0.08, func(t: float) -> float: return sin(t * 3900) * exp(-t * 70) * 0.8)
 	_s["corpo"] = _make(0.09, func(t: float) -> float: return sin(t * 900) * exp(-t * 50) * 0.9)
+	_s["granada"] = _make(0.55, func(t: float) -> float: return clampf((randf() * 2 - 1) * (exp(-t * 60) * 1.4 + exp(-t * 11) * 0.35) + sin(TAU * (95.0 * t - 60.0 * t * t)) * exp(-t * 13) * 0.9, -1, 1))
+	_s["quica"] = _make(0.09, func(t: float) -> float: return (sin(t * 7200) * 0.5 + sin(t * 2300) * 0.6) * exp(-t * 60))
+	_s["pino"] = _make(0.12, func(t: float) -> float: return (sin(t * 31000) * 0.5 + (randf() * 2 - 1) * 0.4) * (exp(-t * 90) + 0.7 * exp(-absf(t - 0.06) * 200)) * 0.6)
 	_s["zunido"] = _make(0.14, func(t: float) -> float: return (randf() * 2 - 1) * exp(-pow((t - 0.05) * 30, 2)) * 0.5)
 	# gatilho sem BB na mola e na pistola: só o estalo
 	_s["vazio"] = _make(0.07, func(t: float) -> float: return ((randf() * 2 - 1) * 0.5 + sin(t * 21000) * 0.5) * (exp(-t * 260) + 0.6 * exp(-absf(t - 0.028) * 320)) * 0.55)
@@ -124,7 +127,8 @@ const FAR := 130.0
 const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
 	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
 	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
-	"moita": -20.0, "folha": -24.0, "uav": -20.0}
+	"moita": -20.0, "folha": -24.0, "uav": -20.0,
+	"granada": -4.0, "quica": -20.0, "pino": -22.0}
 const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
 const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 

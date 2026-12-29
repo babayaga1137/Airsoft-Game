@@ -8,10 +8,12 @@ signal too_close(by: Node3D, med: float)
 signal wind_changed
 signal uav_called                       ## 20 s sem confronto: o mapa mostra todos por 1 s
 signal ended(winner: int, why: String)
-signal hit_called(who: Node3D, by: Node3D, dist: float, energy: float)
+signal hit_called(who: Node3D, by: Node3D, dist: float, energy: float, weapon: String)
+signal nade_thrown(n: Nade)
+signal nade_burst(n: Nade, p: Vector3, seed_: int)
 signal revived(who: Node3D, p: Vector2)
 signal out_called(who: Node3D)          ## eliminado por ficar no spawn adversário
-signal player_out(by: Node3D, dist: float, energy: float)
+signal player_out(by: Node3D, dist: float, weapon: String)
 
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
 const TEAMS := ["Azul", "Amarelo"]
@@ -43,6 +45,7 @@ var _hint := 0.0
 var uav_until := -1.0            ## até quando o mapa mostra todos
 var _quiet := 0.0                ## s desde o último tiro contra alguém ou hit
 var _warned := {}
+var nades := {}                  ## chave -> Nade no ar ou no chão
 var guns := {}
 var tables := {}
 
@@ -235,7 +238,7 @@ func apply_out(who: Node3D) -> void:
 		q.forget(who)
 	feed.emit("%s ficou no spawn adversário" % who.nick, who.team)
 	if who == player:
-		player_out.emit(null, 0.0, 0.0)
+		player_out.emit(null, 0.0, "")
 	if mode == "dominio" and not client:
 		respawn[who] = back_time(who.team, who.p2())
 
@@ -263,10 +266,10 @@ func shot_fired(u: Node3D, at: Vector3) -> void:
 				return
 
 ## med: distância mínima da arma. Hit de mais perto que isso não vale, como no campo.
-func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0) -> void:
+func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0, weapon := "") -> void:
 	if client or over or not who.alive or not is_instance_valid(by):
 		return
-	if by.team == who.team and (not cfg.ff or by == who):
+	if by.team == who.team and not cfg.ff and by != who or by == who and weapon != "granada":      # a própria granada elimina
 		return
 	_quiet = 0.0
 	if dist < med and by.team != who.team:
@@ -280,8 +283,8 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0) -
 		squads[by.team].stats.laterais += 1
 	if by.team != who.team:
 		by.kills += 1
-	hit_called.emit(who, by, dist, energy)
-	apply_hit(who, by, dist, energy)
+	hit_called.emit(who, by, dist, energy, weapon)
+	apply_hit(who, by, dist, energy, weapon)
 
 ## Vento da partida: um sorteado no começo e outro a cada 5 min, sem mudar no intervalo.
 ## Depende só da semente e do relógio, então é igual em todas as máquinas da sala.
@@ -306,17 +309,68 @@ func _wind() -> void:
 	_wind_i = i
 
 ## Efeito do hit; roda igual em todas as máquinas.
-func apply_hit(who: Node3D, by: Node3D, dist: float, energy: float) -> void:
+func apply_hit(who: Node3D, by: Node3D, dist: float, _energy: float, weapon := "") -> void:
 	who.hit(by)
 	squads[1 - who.team].forget(who)
-	feed.emit("%s  >  %s" % [by.nick, who.nick], by.team)
+	feed.emit("%s caiu na própria granada" % who.nick if who == by else "%s  >  %s%s" % [by.nick, who.nick, "  (granada)" if weapon == "granada" else ""], by.team)
 	if who == player:
-		player_out.emit(by, dist, energy)
+		player_out.emit(by, dist, weapon)
 	if mode == "dominio" and not client:
 		respawn[who] = back_time(who.team, who.p2())
 
+## Alguém arremessou. age: há quanto tempo, s (rede). k: chave dada por quem arremessou.
+func throw_nade(u: Node3D, p: Vector3, v: Vector3, age := 0.0, k := -1) -> Nade:
+	if u.nades <= 0:
+		return null
+	u.nades -= 1
+	u.thrown = (u.thrown + 1) % 1000
+	var n := Nade.new()
+	n.key = k if k >= 0 else u.id * 1000 + u.thrown
+	n.from = u
+	n.sfx = sfx
+	add_child(n)
+	age = clampf(age, 0.0, 0.5)
+	n.place(p.snapped(Vector3.ONE * 0.001), v.snapped(Vector3.ONE * 0.001), clock - age)      # arredondado como vai pela rede
+	if nades.has(n.key):
+		nades[n.key].queue_free()
+	nades[n.key] = n
+	sfx.play("pino", p)
+	n.advance(age)
+	nade_thrown.emit(n)
+	return n
+
+func _nades(dt: float) -> void:
+	for k in nades.keys():
+		var n: Nade = nades[k]
+		n.advance(dt)
+		if n.time < Nade.FUSE:
+			continue
+		if not client:
+			var s := randi() & 0x7fffffff
+			var p := (n.at() + Vector3.UP * 0.04).snapped(Vector3.ONE * 0.001)      # o mesmo ponto que vai pela rede
+			nade_burst.emit(n, p, s)
+			burst(k, n.from, p, s)
+		elif n.time > Nade.FUSE + 1.5:       # quem hospeda não confirmou
+			nades.erase(k)
+			n.queue_free()
+
+## Explosão: 50 BBs, iguais em todas as máquinas. Só quem hospeda conta os hits (body_hit).
+func burst(k: int, who: Node3D, p: Vector3, s: int, age := 0.0) -> void:
+	if nades.has(k):
+		nades[k].queue_free()
+		nades.erase(k)
+	sfx.play("granada", p)
+	Nade.puff(self, p)
+	if not is_instance_valid(who):
+		return
+	for r in Nade.rays(get_world_3d().direct_space_state, p, s):
+		bbs.spawn(Nade.bb(), "granada", p, r[0] * r[1], Vector3.ZERO, who, p.y, age, r[2], "granada")
+	if not client:
+		shot_fired(who, p)
+
 func _physics_process(dt: float) -> void:
 	clock += dt
+	_nades(dt)
 	if over:
 		return
 	left -= dt

@@ -23,7 +23,8 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
 | Mira | holográfica, anel de 65 MOA | luneta 2 a 4x | ferro, aro e massa | luneta 6 a 10x |
 | Carregador | 120 | 100 | 1200 | 28 |
-| Velocidade andando | 3,2 m/s | 3,0 m/s | 2,7 m/s | 2,7 m/s |
+| Velocidade andando / correndo | 3,8 / 6,5 m/s | 3,2 / 5,4 m/s | 2,2 / 3,8 m/s | 2,7 / 4,6 m/s |
+| BBs que saem na direção de um corpo a 30 m: parado / andando / correndo | 100 / 30 / 14% | 100 / 25 / 12% | 96 / 40 / 19% | 100 / 17 / 7% |
 | Limite por time | não | não | 1 | não |
 
 ### De onde vêm
@@ -60,6 +61,10 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 Ricochete não conta como hit. Fogo amigo é opcional.
 
+- **Tiro em movimento**: cada BB ganha um desvio extra proporcional à velocidade (4,5 mrad por m/s em cada eixo; 1,3x no DMR e no Support, 1,8x no Sniper; `Roster.move_spread`). Mirar reduz a velocidade à metade e, com ela, o desvio. Depois de parar, a arma leva até 0,8 s para firmar. A cruz da mira abre junto. Vale para pessoas e bots. Valores arbitrados.
+- **Granada** (`nade.gd`, tecla G): duas por vida. Quica no cenário e, 2,5 s depois do arremesso, solta 50 BBs de 0,25 g a 1,0 J em direções sorteadas. No chão, as que iriam para baixo saem para cima. Só acerta BB direta, e parede protege. Vale para quem arremessou; companheiros, só com fogo amigo. Alvo em pé, em 30 explosões por distância: 70% a 2 m, 50% a 3 m, 20% a 5 m, 13% a 8 m. Os bots arremessam contra quem está abrigado a 9 a 24 m e fogem das que caem perto.
+- **Killcam**: a visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para um companheiro quando ela cai.
+
 ## IA
 **Time (`squad.gd`)**, 1 vez por segundo: junta o que todos viram e ouviram, divide os bots em grupos por ponto disputado; cada grupo tem um foco e papéis.
 - Suprimir: support sempre, mais quem já vê o foco.
@@ -86,6 +91,7 @@ DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo 
 ## Rede (`net.gd`, `web/net.js`)
 - Quem cria a sala roda a partida inteira: bots, placar e a decisão de cada hit. Os outros controlam o próprio movimento e enviam pose (25/s) e tiros; recebem o estado 20 vezes por segundo.
 - A BB leva a hora do disparo. Quem hospeda a adianta para compensar o atraso, até 0,3 s.
+- Granada: vão o ponto e a velocidade do arremesso, e cada máquina refaz o mesmo caminho. Quem hospeda decide onde e quando ela explode e manda uma semente, da qual saem as mesmas 50 BBs em todas as máquinas.
 - As poses dos outros são mostradas 0,1 s atrás, para o movimento ficar liso.
 - Conexão direta entre navegadores (WebRTC). Quem apresenta um ao outro é o servidor próprio (`servidor/`) ou, no arquivo avulso, o serviço público do PeerJS, que não tem garantia. Com o servidor próprio, se a conexão direta falha, os dados do jogo passam por ele.
 - Sem proteção contra trapaça: é para jogar entre conhecidos.
