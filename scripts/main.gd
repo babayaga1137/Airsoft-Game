@@ -366,7 +366,7 @@ func start(m: String, cfg := {}) -> void:
 			if by == player:
 				hud.say("Não valeu: perto demais. Use a pistola (2)", 2.5))
 		game.case_moved.connect(_case_moved)
-		hud.say({"dominio": "Tome e segure os três pontos", "posse": "Pegue a maleta no centro do mapa e segure com o seu time"}.get(game.mode, "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower()), 5)
+		hud.say({"dominio": "Tome e segure os três pontos", "posse": "Pegue a maleta e segure com o seu time"}.get(game.mode, "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower()), 5)
 	_update_active()
 
 # ---------- sala com código ----------

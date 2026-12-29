@@ -382,7 +382,7 @@ func _split_case(live: Array) -> void:
 	if c.holder != _held_by:
 		_held_by = c.holder
 		var b := game.base(id)
-		hold_at = game.nav.free_near(legal((b.normalized() * minf(b.length() * 0.45, b.length() - World.ZONE_R - 14.0)).rotated(randf_range(-0.5, 0.5))))
+		hold_at = game.nav.free_near(legal((b.normalized() * minf(b.length() * 0.15, b.length() - World.ZONE_R - 14.0)).rotated(randf_range(-0.5, 0.5))))
 	var own := game.case_team() == id
 	for q: Cell in live:
 		q.flag = 0

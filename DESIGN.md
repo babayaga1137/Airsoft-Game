@@ -91,7 +91,8 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
   - Quem a carrega não corre, mas atira, arremessa e socorre.
   - Bip: a cada 3 s, com alguém ou no chão, ela pisca no mapa dos dois times e emite um bip em som 3D. Entre os bips, o mapa mostra o último lugar.
   - A maleta não entra nas áreas de spawn, onde ninguém pode ser atacado: volta ao centro. Também volta depois de 45 s esquecida no chão.
-  - Bots: o mais próximo a busca; o esquadrão de quem a carrega a escolta para o seu lado do mapa e o outro fica na frente. O time sem ela só sabe onde foi o último bip.
+  - Bots: o mais próximo a busca; o esquadrão de quem a carrega a escolta para perto do centro, do seu lado, e o outro fica na frente. O time sem ela só sabe onde foi o último bip.
+  - Em 6 partidas simuladas de 8 x 8 na mata, de 10 min: a maleta trocou de mãos de 3 a 10 vezes, ficou no chão 15% do tempo e o perdedor fez de 22% a 77% dos pontos do vencedor.
   - Teste: `tests/zj.tscn`. Os valores são arbitrados.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
 
