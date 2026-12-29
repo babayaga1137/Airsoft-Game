@@ -8,7 +8,7 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 
 ## Partida
 Menu > Partida na mata: classe, tamanho dos times, roupa, tamanho do mapa, nível da IA e modo. O design completo está em `DESIGN.md`.
-No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, G arremessa granada na partida, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
+No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, G arremessa granada na partida (só Assault), F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
 
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.

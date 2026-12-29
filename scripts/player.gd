@@ -23,7 +23,7 @@ var kills := 0
 var deaths := 0
 var speed := 0.0
 var unrest := 0.0          ## velocidade recente, m/s: abre a dispersão (Roster.move_spread)
-var nades := Nade.PER_LIFE
+var nades := 0
 var thrown := 0
 var _throw_t := 0.0         ## s até a mão voltar à arma depois do arremesso
 var spare := -1             ## carregadores extras; -1 = sem limite (estande)
@@ -198,6 +198,7 @@ func zero(l: Loadout) -> void:
 ## Arma da partida: primária da classe e, se houver distância mínima, pistola.
 func equip(c: String, guns: Dictionary) -> void:
 	cls = c
+	nades = Nade.count(c)
 	slots = [{"l": tuned(c, guns[c]), "ammo": guns[c].mag, "spare": Roster.CLASSES[c].spare}]
 	if Roster.has_pistol(c):
 		slots.append({"l": tuned("pistol", guns.pistol), "ammo": guns.pistol.mag, "spare": Roster.PISTOL.spare})
@@ -280,7 +281,7 @@ func revive(p: Vector2) -> void:
 	alive = true
 	supp = 0.0
 	unrest = 0.0
-	nades = Nade.PER_LIFE
+	nades = Nade.count(cls)
 	_throw_t = 0.0
 	collision_layer = 2
 	stance = "agachado"
@@ -349,7 +350,7 @@ func throw_nade() -> void:
 	if not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, p - b.z * 0.1, 1)).is_empty():
 		p = a                            # encostado numa parede
 	_throw_t = 0.8
-	squad.game.throw_nade(self, p, -b.z * Nade.THROW + Vector3(velocity.x, 0, velocity.z) * 0.5)
+	squad.game.throw_nade(self, p, (-b.z * Nade.THROW + Vector3(velocity.x, 0, velocity.z) * 0.5).limit_length(Nade.THROW))
 
 func look(d: Vector2) -> void:
 	var k := 0.0022 / (zoom if scoped else 1.0)

@@ -8,7 +8,7 @@ const ORDER := ["assault", "dmr", "support", "sniper"]
 const CLASSES := {
 	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "holo", "zoom": [1.25, 1.25],
 		"reload": 2.4, "spare": 6, "speed": 1.20, "shake": 1.0, "range": [12.0, 40.0], "limit": 99,
-		"group": "40 cm a 30 m", "text": "A classe mais rápida. Semiautomático ágil. Forte até uns 40 m. Avança e flanqueia."},
+		"group": "40 cm a 30 m", "text": "A classe mais rápida e a única com granadas, duas por vida. Forte até uns 40 m. Avança e flanqueia."},
 	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 4.0],
 		"reload": 2.8, "spare": 5, "speed": 1.0, "shake": 1.3, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},

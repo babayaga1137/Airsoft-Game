@@ -26,7 +26,8 @@ func _buttons() -> Dictionary:
 		"menu": [Vector2(w - 262, 42), 30.0, "MENU"]}
 	if game:
 		o.tag = [Vector2(w - 152, h - 302), 36.0, "TAG"]
-		o.granada = [Vector2(w - 332, h - 312), 34.0, "GRAN. %d" % player.nades]
+		if player.cls == "assault":
+			o.granada = [Vector2(w - 332, h - 312), 34.0, "GRAN. %d" % player.nades]
 		o.placar = [Vector2(w - 332, 42), 30.0, "PLACAR"]
 		o.hop = [Vector2(w - 402, 42), 30.0, "HOP"]
 	if player.slots.size() > 1:

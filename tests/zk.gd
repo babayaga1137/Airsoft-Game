@@ -37,6 +37,9 @@ func _ready():
 			await w(40); var a = p.p2(); await w(60); r[c] = a.distance_to(p.p2()); key(KEY_W, false); key(KEY_SHIFT, false); await w(20)
 	print("  andando ", sp, "  correndo ", run)
 	ok(sp.assault > sp.dmr * 1.12 and sp.dmr > sp.sniper * 1.12 and sp.sniper > sp.support * 1.12, "cada classe pelo menos 12% mais rápida que a seguinte")
+	for c in Roster.ORDER:
+		await begin(c); var q = m.player; q.throw_nade(); await w(2); var want = 2 if c == "assault" else 0
+		ok(m.game.nades.size() == mini(want, 1) and m.game.units.all(func(u): return u == q or u.nades == (2 if u.cls == "assault" else 0)), "%s: %d granadas; bots pela mesma regra" % [c, want]); q.revive(q.p2()); ok(q.nades == want, "%s: %d depois da volta" % [c, q.nades])
 	# 2. dispersão a 30 m, sem mira de verdade: 400 BBs por caso, mesma réplica
 	await begin("assault"); var p = m.player; var g = m.game
 	for wp in ["assault", "dmr", "support", "sniper", "pistol"]:
@@ -60,19 +63,27 @@ func _ready():
 	var oct = {}; for s in bb: var v = s.bb.vel; oct[[v.x > 0, v.z > 0]] = oct.get([v.x > 0, v.z > 0], 0) + 1
 	ok(oct.size() == 4 and oct.values().min() >= 4, "espalhadas pelos quatro lados: %s" % [oct.values()])
 	var sp1 = get_viewport().world_3d.direct_space_state; var d1 = Nade.rays(sp1, bs[0][1], 1); ok(d1 != Nade.rays(sp1, bs[0][1], 2) and d1 == Nade.rays(sp1, bs[0][1], 1), "sorteio muda a cada granada, e a mesma semente repete")
+	# alcance: todo ângulo, parado, correndo e do alto
+	p.active = false; var far = {}; var b0 = m.world.box(Vector3(60, 0.2, 60), Vector3(0, 58, 0), Color.WHITE, "madeira"); await w(2)
+	for h in [1.6, 8.0]:
+		far[h] = 0.0
+		for a in range(-30, 81, 5): var e1 = Nade.landing(sp1, Vector3(0, 58.1 + h, 0), Vector3(0, sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * Nade.THROW); far[h] = maxf(far[h], Vector2(e1.x, e1.z).length())
+	b0.free(); ok(far[1.6] > 13.0 and far[1.6] <= 15.001 and far[8.0] <= 15.001, "alcance máximo: %.1f m do chão, %.1f m do alto de 8 m" % [far[1.6], far[8.0]])
+	p.nades = 1; p._throw_t = 0.0; p.velocity = Vector3(0, 0, -6.5); p.throw_nade(); ok(g.nades.values().all(func(n): return n.v0.length() <= Nade.THROW + 0.01), "correr não aumenta o arremesso"); await w(170)
 	# chance de hit por distância, com o motor real, alvo em pé
-	var f = g.squads[1].units[0]; var res = []; g.cfg.minutes = 999
+	var f = g.squads[1].units[0]; var res = []; g.cfg.minutes = 999; var got = []; var outs = []; g.hit_called.connect(func(x, _b, _d, _e, k): got.append([x, k])); g.out_called.connect(func(x): outs.append(x))
 	for d in [2.0, 3.0, 5.0, 8.0]:
 		var hits = 0
-		for i in 30:
+		for i in 100:
 			var q = m.world.bases[0]; f.global_position = Vector3(q.x + d, m.world.height(q.x + d, q.y), q.y); f.collision_layer = 2; f.alive = true; p.place(q + Vector2(0, 40)); await w(1)
-			m.bbs.shots.clear(); g.burst(-1, p, Vector3(q.x, m.world.height(q.x, q.y) + 0.075, q.y), randi()); await w(16); if not f.alive: hits += 1
-		res.append("%d m %d%%" % [d, hits * 100 / 30])
+			m.bbs.shots.clear(); g.zone.clear(); got.clear(); g.burst(-1, p, Vector3(q.x, m.world.height(q.x, q.y) + 0.075, q.y), randi()); await w(16); if [f, "granada"] in got: hits += 1
+		res.append("%d m %d%%" % [d, hits])
 	print("  hit em alvo em pé: ", res)
 	# parede protege
 	await w(30); var q0 = m.world.bases[0]; f.alive = true; f.collision_layer = 2; f.global_position = Vector3(q0.x + 3, m.world.height(q0.x + 3, q0.y), q0.y); var wall = m.world.box(Vector3(0.2, 6, 12), f.global_position + Vector3(-1.5, 1, 0), Color.WHITE, "madeira"); await w(2)
-	for i in 6: g.burst(-1, p, Vector3(q0.x, m.world.height(q0.x, q0.y) + 0.075, q0.y), randi()); await w(16)
-	ok(f.alive, "atrás de uma parede ninguém é atingido"); wall.free()
+	got.clear(); outs.clear(); f.alive = true
+	for i in 20: g.zone.clear(); g.burst(-1, p, Vector3(q0.x, m.world.height(q0.x, q0.y) + 0.075, q0.y), randi()); await w(16)
+	ok(f.alive and got.is_empty(), "atrás de uma parede ninguém é atingido em 20 explosões (hits %s, eliminados por ficar no spawn %d)" % [got, outs.size()]); wall.free()
 	# parede: a granada quica e não atravessa
 	var wl = m.world.box(Vector3(12, 8, 0.1), Vector3(0, 60, -5), Color.WHITE, "madeira"); var fl = m.world.box(Vector3(12, 0.1, 12), Vector3(0, 58, 0), Color.WHITE, "madeira"); await w(2)
 	var e = Nade.landing(sp1, Vector3(0, 59.5, 0), Vector3(0, 2, -15)); ok(e.z > -5.0 and absf(e.y - 58.05 - Nade.R) < 0.03, "para na laje e na parede, sem usar a altura do terreno: %s" % e); wl.free(); fl.free()

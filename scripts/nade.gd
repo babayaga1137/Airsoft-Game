@@ -6,7 +6,8 @@ extends Node3D
 const FUSE := 2.5                ## s do arremesso à explosão
 const COUNT := 50
 const PER_LIFE := 2              ## granadas por vida
-const THROW := 15.0              ## m/s, arremesso de quem joga
+const REACH := 15.0              ## m: a granada nunca passa disto, na horizontal, contando quique e rolagem
+const THROW := 10.8              ## m/s, arremesso mais forte: em terreno plano chega perto de REACH
 const LOFT := 0.21               ## rad acima da mira
 const R := 0.035                 ## raio, m
 const STEP := 1.0 / 60.0
@@ -58,7 +59,7 @@ func advance(dt: float) -> void:
 		_prev = _at
 		if rest:
 			continue
-		var s := move(get_world_3d().direct_space_state, _at, vel)
+		var s := fly(get_world_3d().direct_space_state, p0, _at, vel)
 		_at = s[0]
 		vel = s[1]
 		rest = s[2]
@@ -69,6 +70,20 @@ func _process(dt: float) -> void:
 	global_position = _prev.lerp(_at, Engine.get_physics_interpolation_fraction())
 	if not rest:
 		_body.rotate_x(dt * minf(vel.length(), 14.0))
+
+## move() sem passar do alcance: de uma torre ou morro abaixo, no limite ela perde o embalo e cai.
+static func fly(space: PhysicsDirectSpaceState3D, o: Vector3, p: Vector3, v: Vector3) -> Array:
+	var s := move(space, p, v)
+	var d := Vector3(s[0].x - o.x, 0, s[0].z - o.z)
+	if d.length() > REACH:
+		var n := d.normalized()
+		s[0] -= n * (d.length() - REACH)
+		s[1] -= n * maxf(0.0, s[1].dot(n))
+	return s
+
+## Granadas por vida de cada classe: só o Assault leva.
+static func count(cls: String) -> int:
+	return PER_LIFE if cls == "assault" else 0
 
 ## Um passo do voo: [posição, velocidade, parou, velocidade da batida].
 static func move(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Array:
@@ -102,8 +117,9 @@ static func move(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Ar
 
 ## Ponto em que ela explode se for arremessada assim (IA).
 static func landing(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Vector3:
+	var o := p
 	for i in int(FUSE / STEP):
-		var s := move(space, p, v)
+		var s := fly(space, o, p, v)
 		p = s[0]
 		v = s[1]
 		if s[2]:

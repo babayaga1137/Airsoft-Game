@@ -77,7 +77,7 @@ Setas torre 0.1 mrad   0 zera torre
 R recarregar   F3 hop-up
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q e E inclinam o corpo
-G granada
+G granada (só Assault)
 F tag no adversário   Botão do meio: indicar local
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
@@ -114,7 +114,8 @@ func _process(dt: float) -> void:
 	if game:
 		# na partida o jogador não sabe quantas BBs restam nem a que distância está
 		s = "%s   %s%s" % [Roster.info(player.wep).gun, player.stance, "   recarregando..." if player.reload_t > 0 else ""]
-		s += "   Granadas %d%s" % [player.nades, " (G)" if not touch and player.nades > 0 else ""]
+		if player.cls == "assault":
+			s += "   Granadas %d%s" % [player.nades, " (G)" if not touch and player.nades > 0 else ""]
 		if player.click_e != 0.0 or player.click_w != 0.0:
 			s += "   Torre %+.1f / %+.1f mrad" % [player.click_e, player.click_w]
 	else:

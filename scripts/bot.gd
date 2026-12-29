@@ -32,7 +32,7 @@ var stance := "em pé"
 var eye := 1.6
 var speed := 0.0
 var unrest := 0.0               ## velocidade recente, m/s: abre a dispersão (Roster.move_spread)
-var nades := Nade.PER_LIFE
+var nades := 0
 var thrown := 0
 var _nade_cd := 0.0
 var lean := 0.0
@@ -128,6 +128,7 @@ func _ready() -> void:
 	_body = Kit.soldier(self, cls, Match.COLORS[team], Wear.valid(cls, fit))
 	_think = randf() * 0.2
 	ammo = gun.mag
+	nades = Nade.count(cls)
 	spare = Roster.CLASSES[cls].spare
 	_ammo2 = guns.pistol.mag
 	yaw = game.facing(team)
@@ -403,7 +404,7 @@ func _try_nade(dt: float, t: Vector2) -> void:
 	if nades <= 0 or _nade_cd > 0.0 or reload_t > 0.0 or seen or t == Vector2.INF:
 		return
 	var d := p2().distance_to(t)
-	if d < 9.0 or d > 24.0:
+	if d < 7.0 or d > Nade.REACH:
 		return
 	_nade_cd = randf_range(3.0, 6.0)
 	if randf() > 0.45:
@@ -411,7 +412,7 @@ func _try_nade(dt: float, t: Vector2) -> void:
 	var o := global_position + Vector3.UP * (eye + 0.15)
 	var f := (t - p2()) / d
 	var v := sqrt(9.81 * d * 0.85) * 0.7071      # arco de 45 graus; o resto do caminho é quique
-	var vel := Vector3(f.x * v, v, f.y * v)
+	var vel := Vector3(f.x * v, v, f.y * v).limit_length(Nade.THROW)
 	var e := Nade.landing(get_world_3d().direct_space_state, o, vel)
 	var at := Vector2(e.x, e.z)
 	var ty := world.height(t.x, t.y)
@@ -864,7 +865,7 @@ func hit(_by: Node3D) -> void:
 func revive(p: Vector2) -> void:
 	alive = true
 	unrest = 0.0
-	nades = Nade.PER_LIFE
+	nades = Nade.count(cls)
 	collision_layer = 2
 	supp = 0.0
 	aware.clear()
