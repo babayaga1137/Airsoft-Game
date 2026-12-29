@@ -20,15 +20,15 @@ const CLASSES := {
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
 }
 const PRESETS := {
-	"Assault (M4)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.125, "mag": 120, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
+	"Assault (M4)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.125, "mag": 120, "energy": 1.5, "mass_g": 0.25, "pen": 0.6, "zero_dist": 40.0,
 		"sd_speed": 2.0, "sd_hop": 0.09, "sd_axis_deg": 5.6, "sd_bore": 2.3},
-	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.5, "mag": 100, "energy": 1.9, "mass_g": 0.36, "zero_dist": 50.0,
+	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.5, "mag": 100, "energy": 1.9, "mass_g": 0.35, "pen": 2.2, "zero_dist": 50.0,
 		"sd_speed": 1.0, "sd_hop": 0.027, "sd_axis_deg": 1.6, "sd_bore": 0.65},
-	"Support (M249)": {"type": "AEG", "fire_mode": "burst", "burst": 8, "burst_gap": 0.8, "cycle": 1.0 / 22.0, "mag": 1200, "energy": 1.5, "mass_g": 0.28, "zero_dist": 40.0,
+	"Support (M249)": {"type": "AEG", "fire_mode": "burst", "burst": 8, "burst_gap": 0.8, "cycle": 1.0 / 22.0, "mag": 1200, "energy": 1.5, "mass_g": 0.25, "pen": 0.6, "zero_dist": 40.0,
 		"sd_speed": 2.6, "sd_hop": 0.13, "sd_axis_deg": 7.5, "sd_bore": 4.0},
-	"Pistola (GBB)": {"type": "GBB", "fire_mode": "semi", "cycle": 0.16, "mag": 24, "energy": 1.0, "mass_g": 0.25, "zero_dist": 15.0,
+	"Pistola (GBB)": {"type": "GBB", "fire_mode": "semi", "cycle": 0.16, "mag": 24, "energy": 1.0, "mass_g": 0.25, "pen": 0.5, "zero_dist": 15.0,
 		"sd_speed": 2.0, "sd_hop": 0.10, "sd_axis_deg": 7.0, "sd_bore": 5.5},
-	"Sniper (M24)": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 2.0, "mag": 28, "energy": 2.4, "mass_g": 0.45, "zero_dist": 60.0,
+	"Sniper (M24)": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 2.0, "mag": 28, "energy": 2.4, "mass_g": 0.48, "pen": 5.0, "zero_dist": 60.0,
 		"sd_speed": 0.7, "sd_hop": 0.018, "sd_axis_deg": 1.0, "sd_bore": 0.3},
 }
 ## Composição automática dos bots, em ordem de entrada.

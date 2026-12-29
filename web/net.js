@@ -150,9 +150,10 @@
       pc.ontrack = e => {
         const st = e.streams[0] || new MediaStream([e.track]);
         l.tag = new Audio(); l.tag.muted = true; l.tag.srcObject = st; l.tag.play().catch(() => {});   // o Chrome só entrega o áudio remoto se um elemento o tocar
-        l.pan = ctx.createPanner(); l.pan.panningModel = 'HRTF'; l.pan.distanceModel = 'inverse'; l.pan.refDistance = NEAR; l.pan.rolloffFactor = 1.1; l.pan.maxDistance = 1000;
+        l.pan = ctx.createPanner(); l.pan.panningModel = 'HRTF'; l.pan.rolloffFactor = 0;        // só direção; a distância é calculada em spot()
+        l.low = ctx.createBiquadFilter(); l.low.type = 'lowpass'; l.low.frequency.value = 16000;
         l.gain = ctx.createGain(); l.an = ctx.createAnalyser(); l.an.fftSize = 512;
-        const src = ctx.createMediaStreamSource(st); src.connect(l.an); src.connect(l.pan); l.pan.connect(l.gain); l.gain.connect(ctx.destination);
+        const src = ctx.createMediaStreamSource(st); src.connect(l.an); src.connect(l.low); l.low.connect(l.pan); l.pan.connect(l.gain); l.gain.connect(ctx.destination);
         spot(l);
       };
       return l;
@@ -182,7 +183,10 @@
       if (!l.pan) return;
       const p = l.at || here, d = Math.hypot(p[0] - here[0], p[1] - here[1], p[2] - here[2]);
       if (l.pan.positionX) put(l.pan, 'position', ...p); else l.pan.setPosition(...p);
-      l.gain.gain.setTargetAtTime(l.at ? Math.max(0, Math.min(1, (FAR - d) / (FAR * .35))) : 1, ctx.currentTime, .08);
+      // profundidade: 6 dB a menos a cada dobro da distância, some em FAR, e os agudos se perdem no caminho
+      const near = Math.max(d, NEAR), g = Math.pow(NEAR / near, 1.0) * Math.max(0, Math.min(1, (FAR - d) / (FAR * .35)));
+      l.gain.gain.setTargetAtTime(l.at ? g : 1, ctx.currentTime, .08);
+      l.low.frequency.setTargetAtTime(l.at ? Math.max(900, 16000 * Math.pow(.93, Math.max(0, d - NEAR))) : 16000, ctx.currentTime, .08);
     }
     // s: "x,y,z,fx,fz;id,x,y,z;..." Sem posição (saguão) todos se ouvem de perto.
     function place(s) {

@@ -9,6 +9,7 @@ var game: Match
 var contacts := {}                ## inimigo -> {pos, t, err}
 var cells: Array = []             ## grupos de bots, cada um com seu objetivo
 var phase := 0
+var tags := {}                   ## inimigo marcado -> até quando aparece no minimapa
 var ping := Vector2.INF
 var ping_t := -99.0
 var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0}
@@ -40,6 +41,17 @@ func report(who: Node3D, pos: Vector2, err: float) -> void:
 
 func forget(who: Node3D) -> void:
 	contacts.erase(who)
+	tags.erase(who)
+
+const TAG_TIME := 5.0
+
+## Alguém do time viu e marcou: aparece no minimapa por 5 s, acompanhando o movimento.
+func tag(who: Node3D) -> void:
+	tags[who] = now() + TAG_TIME
+	report(who, who.p2(), 0.0)
+
+func tagged() -> Array:
+	return tags.keys().filter(func(w: Variant) -> bool: return is_instance_valid(w) and w.alive and tags[w] > now())
 
 func recent(age: float) -> Array:
 	var o := []

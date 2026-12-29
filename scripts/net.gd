@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 8
+const VERSION := 9
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -206,6 +206,11 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				if not ok:
 					_json(peer, {"t": "say", "m": "Já há um Support nesse time."})
 		"ping": _json(peer, {"t": "pong", "a": d.get("a"), "c": game.clock if game else 0.0})
+		"tag":
+			if game and game.peers.has(peer) and game.peers[peer].alive:
+				var i := int(d.get("i", -1))
+				if i >= 0 and i < game.units.size() and game.units[i].alive and game.units[i].team != game.peers[peer].team:
+					game.peers[peer].squad.tag(game.units[i])
 		"mark":
 			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
 				_mark(game.peers[peer].squad, Vector2(d.x, d.y))
@@ -268,6 +273,11 @@ func _from_host(d: Dictionary) -> void:
 func _mark(q: Squad, p: Vector2) -> void:
 	q.ping = p
 	q.ping_t = game.clock
+
+func tag(u: Node3D) -> void:
+	game.player.squad.tag(u)
+	if role == "client":
+		_json("host", {"t": "tag", "i": u.id})
 
 func mark(p: Vector2) -> void:
 	_mark(game.player.squad, p)
@@ -492,18 +502,11 @@ func _snap(team: int) -> PackedByteArray:
 		b.put_8(roundi(u.lean * 100.0))
 		b.put_u8(mini(u.kills, 255))
 		b.put_u8(mini(u.deaths, 255))
-	var cs := []
-	for w in game.squads[team].contacts:
-		var c: Dictionary = game.squads[team].contacts[w]
-		if is_instance_valid(w) and game.clock - c.t < 10.0:
-			cs.append([w.id, c])
-	b.put_u8(cs.size())
-	for c in cs:
-		b.put_u8(c[0])
-		b.put_16(roundi(c[1].pos.x * PX))
-		b.put_16(roundi(c[1].pos.y * PX))
-		b.put_u8(clampi(roundi(c[1].err * 10.0), 0, 255))
-		b.put_u8(clampi(roundi((game.clock - c[1].t) * 20.0), 0, 255))
+	var tg := game.squads[team].tagged()
+	b.put_u8(tg.size())
+	for w in tg:
+		b.put_u8(w.id)
+		b.put_u8(clampi(roundi((game.squads[team].tags[w] - game.clock) * 40.0), 0, 255))
 	var q := game.squads[team]
 	b.put_u8(1 if game.clock - q.ping_t < 12.0 else 0)
 	b.put_16(roundi(q.ping.x * PX) if q.ping != Vector2.INF else 0)
@@ -553,14 +556,14 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	var c := {}
 	for i in b.get_u8():
 		var id := b.get_u8()
-		var p := Vector2(b.get_16(), b.get_16()) / PX
-		var e := b.get_u8() / 10.0
-		var a := b.get_u8() / 20.0
-		c[game.units[mini(id, n - 1)]] = {"pos": p, "err": e, "t": t - a}
+		c[game.units[mini(id, n - 1)]] = t + b.get_u8() / 40.0
 	var has := b.get_u8() == 1
 	var pp := Vector2(b.get_16(), b.get_16()) / PX
 	if fresh:
-		q.contacts = c
+		for w in q.tags:                  # tag recém-dado aqui: vale até quem hospeda confirmar
+			if not c.has(w) and q.tags[w] - game.clock > Squad.TAG_TIME - 0.8:
+				c[w] = q.tags[w]
+		q.tags = c
 		if has and pp.distance_to(q.ping if q.ping != Vector2.INF else Vector2(999, 999)) > 1.0:
 			_mark(q, pp)
 	for i in b.get_u8():

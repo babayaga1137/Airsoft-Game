@@ -1,4 +1,4 @@
-# AirsoftSim: game design 0.7
+# AirsoftSim: game design 0.8
 
 ## Visão
 Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
@@ -16,7 +16,8 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 | | Assault (M4) | DMR (SR-25) | Support (M249) | Sniper (M24) |
 |---|---|---|---|---|
 | Energia | 1,5 J | 1,9 J | 1,5 J | 2,4 J |
-| BB | 0,28 g | 0,36 g | 0,28 g | 0,45 g |
+| BB | 0,25 g | 0,35 g | 0,25 g | 0,48 g |
+| Chega ao torso a 35 m, sem mato / 1 m / 2 m de mato | 89 / 15 / 3% | 100 / 66 / 46% | 70 / 14 / 2% | 100 / 94 / 87% |
 | Tiro | semi, até 8/s | semi, até 2/s | bursts de 8 a 22/s, pausa de 0,8 s | ferrolho, 2 s |
 | Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 60 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
@@ -48,6 +49,8 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
 - Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
+- Tag: o minimapa só mostra adversário marcado. F marca quem está na mira e à vista; aparece para o time todo por 5 s, acompanhando o movimento. Bots do time também marcam quem veem com clareza, no máximo uma vez a cada 12 s cada um.
+- Som: tiros e gritos perdem 6 dB a cada dobro da distância, mais a perda na mata, e os gritos ficam abafados de longe. A voz da sala segue a mesma queda e some a 45 m.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
 
 Ricochete não conta como hit. Fogo amigo é opcional.

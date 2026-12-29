@@ -31,6 +31,7 @@ class Shot:
 	var from: Node3D
 	var is_player := false
 	var med := 0.0                 ## distância mínima para o hit valer
+	var pen := 1.0
 	var weapon := "assault"
 	var lag := 0.0                 ## atraso de rede a recuperar, s
 	var slow := false              ## BB de bot: um passo RK4 de 1/30 s, erro < 0,1 mm
@@ -117,6 +118,7 @@ func _add(b: BB, l: Loadout, muzzle: Vector3, from: Node3D, player: bool) -> Sho
 	s.from = from
 	s.is_player = player
 	s.med = l.med
+	s.pen = maxf(l.pen, 0.05)
 	s.weapon = Roster.of(l.name)
 	s.prev = muzzle
 	s.muzzle = muzzle
@@ -221,14 +223,36 @@ func _foliage(s: Shot, p0: Vector3) -> void:
 	var inside := 0.0
 	for c: Vector4 in cell:
 		inside += chord(p0, seg / len, len, c)
-	if inside > 0.0 and randf() < 1.0 - exp(-inside / LEAF_PATH):
+	if inside > 0.0 and randf() < 1.0 - exp(-inside / (LEAF_PATH * s.pen)):
 		# Toque em folha/galho fino: perde velocidade, desvia e perde parte da rotação.
-		var keep := randf_range(0.35, 0.9)
-		var j := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)) * 0.14 * (1.1 - keep) / 0.5
+		# BB mais pesada empurra a folha: toca menos, perde menos e desvia menos.
+		var hard := 1.0 / (1.0 + s.pen)             # 0,63 no Assault, 0,31 na DMR, 0,17 no Sniper
+		var keep := 1.0 - randf_range(0.2, 1.1) * hard
+		var j := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)) * 0.14 * (1.1 - keep) / 0.5 * minf(1.0, hard * 1.6)
 		b.vel = (b.vel.normalized() + j).normalized() * b.vel.length() * keep
-		b.omega *= randf_range(0.3, 0.9)
+		b.omega *= 1.0 - randf_range(0.1, 1.1) * hard
 		if s.is_player:
 			impact.emit({"kind": "folhagem", "shot": s, "pos": b.pos, "energy": 0.0, "node": null})
+
+## Fração da vista livre de folhas entre dois pontos (0 a 1).
+func view(a: Vector3, b: Vector3) -> float:
+	var d := b - a
+	var len := d.length()
+	var n := d / maxf(len, 0.01)
+	var inside := 0.0
+	var last := Vector2i(9999, 9999)
+	var t := 0.0
+	while t < len:
+		var c := a + n * t
+		t += 2.5
+		var key := Vector2i(floori(c.x / LEAF_CELL), floori(c.z / LEAF_CELL))
+		if key == last:
+			continue
+		last = key
+		for l: Vector4 in leaves.get(key, []):
+			# folhas entram em várias células: o fator 0,6 desconta a repetição
+			inside += chord(a, n, len, l) * 0.6
+	return exp(-inside / 0.9)
 
 ## Comprimento de um segmento dentro de uma esfera.
 static func chord(p: Vector3, d: Vector3, len: float, c: Vector4) -> float:

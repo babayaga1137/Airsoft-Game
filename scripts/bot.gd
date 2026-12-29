@@ -8,6 +8,7 @@ const PACE := {"em pé": 1.0, "agachado": 0.5, "deitado": 0.18}
 ## Dificuldade: erro de mira (mrad), reação (s), visão, recuperação da supressão
 const SKILL := {"Recruta": [15.0, 0.85, 0.5, 0.15], "Veterano": [10.0, 0.5, 0.75, 0.22], "Elite": [5.5, 0.28, 1.15, 0.32]}
 
+const TAG_EVERY := 12.0         ## s entre dois tags do mesmo bot
 const WINDAGE := {"Recruta": 0.3, "Veterano": 0.75, "Elite": 0.95}
 
 var game: Match
@@ -105,6 +106,7 @@ var _crouch := 0.0
 var _prone := 0.0
 var _out_t := 0.0
 var _snd := 0.0
+var _tag_at := -99.0
 var _off := 0.0
 
 func _ready() -> void:
@@ -219,23 +221,7 @@ func look_at_unit(u: Node3D) -> float:
 		var b: Vector3 = u.global_position + Vector3.UP * h + u.side(h)
 		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty():
 			continue
-		var d := b - a
-		var len := d.length()
-		var inside := 0.0
-		var n := d / len
-		var last := Vector2i(9999, 9999)
-		var t := 0.0
-		while t < len:
-			var c := a + n * t
-			t += 2.5
-			var key := Vector2i(floori(c.x / 4.0), floori(c.z / 4.0))
-			if key == last:
-				continue
-			last = key
-			for l: Vector4 in bbs.leaves.get(key, []):
-				# folhas entram em várias células: contar só na célula do centro mais próximo
-				inside += BBManager.chord(a, n, len, l) * 0.6
-		var v := exp(-inside / 0.9)
+		var v := bbs.view(a, b)
 		if v > best:
 			best = v
 			seen_h = h
@@ -280,6 +266,10 @@ func _perceive(dt: float) -> void:
 		look_at_unit(got)              # atualiza a altura visível
 		target = got
 		seen = true
+		# avisa o time: marca quem está vendo com clareza, sem repetir a toda hora
+		if _seen_t > 1.0 and squad.now() - _tag_at > TAG_EVERY:
+			_tag_at = squad.now()
+			squad.tag(got)
 		_seen_at = squad.now()
 	else:
 		seen = false

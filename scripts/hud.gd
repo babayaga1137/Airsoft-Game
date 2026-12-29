@@ -73,7 +73,7 @@ Setas torre 0.1 mrad   0 zera torre
 R recarregar   F3 hop-up
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q e E inclinam o corpo
-F ou botão do meio: marcar inimigo
+F tag no adversário   Botão do meio: indicar local
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
 Tab escolher arma, hop e ar
@@ -306,7 +306,7 @@ func _flag_box(font: Font, at: Vector2, f: Dictionary, h: float) -> void:
 	draw_rect(r, Color(0, 0, 0, 0.6), false, 1.5)
 	draw_string(font, at + Vector2(-h, h * 0.45), f.id, HORIZONTAL_ALIGNMENT_CENTER, h * 2.0, int(h * 1.25), Color("15181b") if f.owner == 1 else Color.WHITE)
 
-## Mapa girado com o jogador: companheiros e o que o time viu ou ouviu.
+## Mapa girado com o jogador: companheiros e adversários com tag.
 func _minimap(font: Font) -> void:
 	var r := 104.0
 	var c := size - Vector2(r + 18, r + 18)
@@ -329,11 +329,13 @@ func _minimap(font: Font) -> void:
 			var p: Vector2 = to.call(u.p2())
 			draw_circle(p, 6.5, Match.COLORS[game.my_team()])
 			draw_string(font, p + Vector2(-4, 4), Roster.CLASSES[u.cls].letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
-	for w in game.squads[game.my_team()].contacts:
-		var q: Dictionary = game.squads[game.my_team()].contacts[w]
-		var age: float = game.clock - q.t
-		if age < 10.0:
-			draw_circle(to.call(q.pos), 4.0 + q.err * 0.8, Color(1.0, 0.3, 0.2, (1.0 - age / 10.0) * (0.95 if q.err < 1.0 else 0.4)))
+	# adversário só aparece depois de um tag, por 5 s; no fim, a marca apaga
+	for w in game.squads[game.my_team()].tagged():
+		var left: float = game.squads[game.my_team()].tags[w] - game.clock
+		var p: Vector2 = to.call(w.p2())
+		var col := Color(1.0, 0.25, 0.18, clampf(left, 0.25, 1.0))
+		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -8), p + Vector2(7, 0), p + Vector2(0, 8), p + Vector2(-7, 0)]), col)
+		draw_arc(p, 11.0, -PI / 2, -PI / 2 + TAU * clampf(left / Squad.TAG_TIME, 0.0, 1.0), 24, col, 1.5, true)
 	if game.squads[game.my_team()].ping != Vector2.INF and game.clock - game.squads[game.my_team()].ping_t < 12.0:
 		draw_arc(to.call(game.squads[game.my_team()].ping), 8.0, 0, TAU, 20, Color("ff8a2a"), 2.0, true)
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(-5, 6), c + Vector2(5, 6)]), Color.WHITE)

@@ -472,8 +472,8 @@ func _input(ev: InputEvent) -> void:
 				player.refit()
 				_new_paper(world.paper_dist)
 		KEY_F:
-			if game and player.active:
-				_ping()
+			if game and player.active and not ev.is_echo():
+				_tag()
 		KEY_ESCAPE:
 			if panel.visible:
 				_toggle_panel()
@@ -500,6 +500,35 @@ func _new_paper(d: float) -> void:
 	group = "Alvo de papel a %d m" % d
 	world.set_paper(d)
 
+## Tag: marca o adversário que está na mira e à vista. Tronco, parede ou mato fechado impedem.
+func _tag() -> void:
+	var a := player.cam.global_position
+	var f := -player.cam.global_basis.z
+	var best: Node3D = null
+	var by := INF
+	for u in game.enemies_of(game.my_team()):
+		if not is_instance_valid(u) or not u.alive:
+			continue
+		var c: Vector3 = u.global_position + Vector3.UP * u.eye * 0.6 + u.side(u.eye * 0.6)
+		var d := a.distance_to(c)
+		var off := f.angle_to(c - a)
+		if off > atan(0.55 / d) + deg_to_rad(0.6 if player.scope_on() else 1.8) or off > by:
+			continue
+		for h: float in [u.eye - 0.02, u.eye * 0.62]:
+			var b: Vector3 = u.global_position + Vector3.UP * h + u.side(h)
+			if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty() and bbs.view(a, b) > 0.12:
+				best = u
+				by = off
+				break
+	if best == null:
+		hud.say("Nenhum adversário à vista na mira", 1.0)
+		return
+	if net.role != "":
+		net.tag(best)
+	else:
+		player.squad.tag(best)
+	hud.say("Adversário marcado", 1.0)
+
 func _ping() -> void:
 	var c := player.cam
 	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(c.global_position, c.global_position - c.global_basis.z * 120.0, 3, [player.get_rid()]))
@@ -510,7 +539,7 @@ func _ping() -> void:
 		else:
 			player.squad.ping = p
 			player.squad.ping_t = game.clock
-		hud.say("Marcado para o time", 1.2)
+		hud.say("Local indicado aos companheiros", 1.2)
 
 func _rangefinder() -> void:
 	var c := player.cam
