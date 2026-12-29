@@ -621,8 +621,8 @@ func _aim(dt: float) -> void:
 	if supf:
 		squad.stats.supressao += 1
 	if _snd <= 0.0:
-		_snd = 0.06
-		sfx.play("pistola" if pist else ("mola" if cls == "sniper" else "aeg"), at, -2.0)
+		_snd = 0.04
+		sfx.shot("pistol" if pist else cls, at)
 	if pist:
 		_cool = randf_range(0.2, 0.45)
 		return

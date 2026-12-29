@@ -361,8 +361,8 @@ func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
 	var m := Vector3(f[0], f[1], f[2])
 	game.bbs.spawn(game.guns[w], w, m, Vector3(f[3], f[4], f[5]), Vector3(f[6], f[7], f[8]), u, u.global_position.y, game.clock - t, origin)
 	if u._snd <= 0.0:
-		u._snd = 0.06
-		game.sfx.play({"sniper": "mola", "pistol": "pistola"}.get(w, "aeg"), m, -2.0)
+		u._snd = 0.04
+		game.sfx.shot(w, m)
 	if role == "host":
 		game.shot_fired(u, m)
 

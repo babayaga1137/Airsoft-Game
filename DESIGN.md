@@ -1,4 +1,4 @@
-# AirsoftSim: game design 0.8
+# AirsoftSim: game design 0.9
 
 ## Visão
 Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
@@ -50,6 +50,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
 - Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
 - Tag: o minimapa só mostra adversário marcado. F marca quem está na mira e à vista; aparece para o time todo por 5 s, acompanhando o movimento. Bots do time também marcam quem veem com clareza, no máximo uma vez a cada 12 s cada um.
+- Réplicas: M4, SR-25 e M249 soam como AEG (motor e estalo do pistão, mais grave quanto maior a caixa); o M24, como mola e pistão, sem motor, seguido do ferrolho. Gravações reais editadas, ver `CREDITOS.md`.
 - Som: tiros e gritos perdem 6 dB a cada dobro da distância, mais a perda na mata, e os gritos ficam abafados de longe. A voz da sala segue a mesma queda e some a 45 m.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
 

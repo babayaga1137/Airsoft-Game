@@ -497,7 +497,5 @@ func shoot() -> void:
 	var s := bbs.fire(load_, muzzle(), barrel(), self, true, global_position.y)
 	gun.position.z += 0.012 if load_.fire_mode in ["auto", "burst"] else (0.012 if scoped else 0.03)
 	_recoil += 0.0016 if wep == "support" and stance == "em pé" else 0.0006
-	sfx.play({"sniper": "mola", "pistol": "pistola"}.get(wep, "aeg"), muzzle())
-	if load_.fire_mode == "ferrolho":
-		get_tree().create_timer(0.35).timeout.connect(func() -> void: sfx.play("ferrolho", cam.global_position, -8))
+	sfx.shot(wep, muzzle())
 	fired.emit(s)

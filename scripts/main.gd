@@ -123,12 +123,20 @@ func _build_menu() -> void:
 		cf.save("user://controles.cfg")
 		hud.set_help(game != null))
 	v.add_child(sw)
+	var cr := Label.new()               # atribuição exigida pela licença CC BY
+	cr.text = "Sons de réplica: Wrim e Cloud-10 (CC0), CosmicEmbers (CC BY 3.0), via Freesound, editados"
+	cr.add_theme_font_size_override("font_size", 11)
+	cr.add_theme_color_override("font_color", Color("7f8b94"))
+	cr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(cr)
 	ui.add_child(menu)
 
 func _show_menu(on: bool) -> void:
 	menu.visible = on
 	var v := menu.get_child(0)
 	for i in range(1, v.get_child_count()):
+		if not v.get_child(i) is Button:
+			continue
 		var b: Button = v.get_child(i)
 		if b is CheckButton:
 			continue
