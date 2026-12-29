@@ -83,13 +83,12 @@ DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo 
 - Quem cria a sala roda a partida inteira: bots, placar e a decisão de cada hit. Os outros controlam o próprio movimento e enviam pose (25/s) e tiros; recebem o estado 20 vezes por segundo.
 - A BB leva a hora do disparo. Quem hospeda a adianta para compensar o atraso, até 0,3 s.
 - As poses dos outros são mostradas 0,1 s atrás, para o movimento ficar liso.
-- Conexão direta entre navegadores (WebRTC). O serviço público gratuito do PeerJS só apresenta um ao outro. Ele não tem garantia de disponibilidade; para algo permanente, dá para rodar um PeerServer próprio e trocar o endereço em `web/net.js`.
+- Conexão direta entre navegadores (WebRTC). Quem apresenta um ao outro é o servidor próprio (`servidor/`) ou, no arquivo avulso, o serviço público do PeerJS, que não tem garantia. Com o servidor próprio, se a conexão direta falha, os dados do jogo passam por ele.
 - Sem proteção contra trapaça: é para jogar entre conhecidos.
-- Voz: uma conexão de áudio entre cada par de jogadores, com volume e direção pela posição. O navegador pede permissão; sem ela não se entra na sala.
+- Voz: uma conexão de áudio entre cada par de jogadores, com volume e direção pela posição. O microfone é opcional: sem ele, a pessoa entra e só ouve.
 - Se quem criou sai, a sala acaba.
 
 ## Em aberto
 1. Eliminação em melhor de várias rodadas.
 2. Calibrar os grupos com medições das suas réplicas.
 3. Entrar com a partida em andamento.
-4. Serviço de salas próprio, se o público falhar.

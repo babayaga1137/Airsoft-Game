@@ -17,7 +17,7 @@ var perf := Label.new()
 var touch := false               ## tela de toque: mapa no alto, embaixo ficam os botões
 var _help_t := 0.0
 var _wind_v := Vector2.ZERO
-var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem sala
+var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem sala ou sem microfone
 var talking := {}                ## unidade -> nível da voz
 var board := RichTextLabel.new()
 
