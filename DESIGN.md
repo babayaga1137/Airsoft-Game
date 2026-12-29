@@ -1,7 +1,7 @@
 # AirsoftSim: game design 0.9
 
 ## Visão
-Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit elimina.
+Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit tira de combate: sem torniquete em 30 s, a pessoa é eliminada.
 Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pessoas e bots.
 
 ## Estado
@@ -62,7 +62,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 ## Modos
 - **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.
-- Volta: de 10 a 25 s, proporcional à distância entre o local do hit e a própria base.
+- Volta: 5 s depois da eliminação por falta de socorro (os 30 s no chão já foram a espera). Para quem é eliminado por ficar no spawn adversário, de 10 a 25 s, proporcional à distância da própria base.
 - Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
 - Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
@@ -79,7 +79,14 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 
 - **Tiro em movimento**: cada BB ganha um desvio extra proporcional à velocidade (4,5 mrad por m/s em cada eixo; 1,3x no DMR e no Support, 1,8x no Sniper; `Roster.move_spread`). Mirar reduz a velocidade à metade e, com ela, o desvio. Depois de parar, a arma leva até 0,8 s para firmar. A cruz da mira abre junto. Vale para pessoas e bots. Valores arbitrados.
 - **Granada** (`nade.gd`, tecla G): só o Assault leva, duas por vida. Vai no máximo a 15 m de quem arremessa, contando quique e rolagem; de uma torre, perde o embalo nesse limite e cai. Quica no cenário e, 2,5 s depois do arremesso, solta 50 BBs de 0,25 g a 1,0 J em direções sorteadas. No chão, as que iriam para baixo saem para cima. Só acerta BB direta, e parede protege. Vale para quem arremessou; companheiros, só com fogo amigo. Alvo em pé, em 300 explosões por distância: 69% a 2 m, 43% a 3 m, 17% a 5 m, 7% a 8 m. Os bots arremessam contra quem está abrigado a 7 a 15 m e fogem das que caem perto.
-- **Killcam**: a visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para um companheiro quando ela cai.
+- **Torniquete** (`match.gd`, `_care`): quem leva um hit, de BB ou de granada, fica agachado, com a mão levantada, pedindo "médico!" ou "ajuda!" a cada 3 a 5 s, com 30 s de contagem. Não anda, não atira, não conta no ponto e não leva outros tiros; só olha em volta.
+  - Cada jogador tem 3 torniquetes por vida, só para companheiros. Segurar T por 3 s, a até 2,2 m e com a mira no abatido, o devolve ao jogo no mesmo lugar, com a munição que tinha. Soltar, ou ser atingido, cancela sem gastar. Durante a aplicação a contagem para e quem socorre não anda nem atira.
+  - Segurar X puxa o abatido, a 45% da velocidade de quem puxa, sem correr nem atirar. Ele segue o caminho de quem o puxa, inclusive por portas e escadas. A contagem continua.
+  - A contagem aparece para o abatido e, a até 20 m, para os companheiros. De mais longe, só uma cruz, também no minimapa. O adversário não vê nada disso, mas ouve os gritos.
+  - Eliminação: quem não é socorrido em 30 s sai da rodada; o time perde quando não sobra ninguém de pé.
+  - Bots: um por abatido, o mais próximo que chega a tempo (até 45 m), no máximo metade do time de uma vez. Defendem-se antes, puxam para um abrigo a até 8 m se o adversário vê o abatido, e sobem escadas para socorrer.
+  - Em 28 partidas simuladas de 8 x 8 no Domínio: 39% dos abatidos foram socorridos; Azul 14, Amarelo 14; duração média de 6,4 min.
+- **Killcam**: começa na eliminação, não no hit. A visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para um companheiro quando ela cai.
 
 ## IA
 **Time (`squad.gd`)**, 1 vez por segundo: junta o que todos viram e ouviram, divide os bots em grupos por ponto disputado; cada grupo tem um foco e papéis.
@@ -108,6 +115,7 @@ DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo 
 - Quem cria a sala roda a partida inteira: bots, placar e a decisão de cada hit. Os outros controlam o próprio movimento e enviam pose (25/s) e tiros; recebem o estado 20 vezes por segundo.
 - A BB leva a hora do disparo. Quem hospeda a adianta para compensar o atraso, até 0,3 s.
 - Granada: vão o ponto e a velocidade do arremesso, e cada máquina refaz o mesmo caminho. Quem hospeda decide onde e quando ela explode e manda uma semente, da qual saem as mesmas 50 BBs em todas as máquinas.
+- Abatidos: cada máquina diz a quem está socorrendo ou puxando; quem hospeda decide a posição, a contagem e o desfecho, e manda a todos.
 - As poses dos outros são mostradas 0,1 s atrás, para o movimento ficar liso.
 - Conexão direta entre navegadores (WebRTC). Quem apresenta um ao outro é o servidor próprio (`servidor/`) ou, no arquivo avulso, o serviço público do PeerJS, que não tem garantia. Com o servidor próprio, se a conexão direta falha, os dados do jogo passam por ele.
 - Sem proteção contra trapaça: é para jogar entre conhecidos.

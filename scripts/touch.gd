@@ -24,6 +24,12 @@ func _buttons() -> Dictionary:
 		"recarga": [Vector2(w - 62, h - 312), 36.0, "RECAR."], "agacha": [Vector2(w - 372, h - 62), 34.0, "AGACHA"], "deita": [Vector2(w - 450, h - 62), 34.0, "DEITA"],
 		"esq": [Vector2(64, h - 330), 36.0, "< Q"], "dir": [Vector2(150, h - 330), 36.0, "E >"],
 		"menu": [Vector2(w - 262, 42), 30.0, "MENU"]}
+	if player.down:
+		return {"menu": o.menu, "placar": [Vector2(w - 332, 42), 30.0, "PLACAR"]}
+	if game and (player.act != 0 or player.care_target() != null):
+		if player.tqs > 0:
+			o.socorre = [Vector2(w * 0.5 + 62, h - 165), 48.0, "TORNIQ. %d" % player.tqs]
+		o.puxa = [Vector2(w * 0.5 - 62, h - 165), 48.0, "PUXAR"]
 	if game:
 		o.tag = [Vector2(w - 152, h - 302), 36.0, "TAG"]
 		if player.cls == "assault":
@@ -39,7 +45,7 @@ func _buttons() -> Dictionary:
 	return o
 
 func on() -> bool:
-	return player != null and is_instance_valid(player) and player.active and player.alive
+	return player != null and is_instance_valid(player) and player.active and (player.alive or player.down)
 
 func _process(_dt: float) -> void:
 	visible = on()
@@ -52,6 +58,7 @@ func release() -> void:
 		player.t_move = Vector2.ZERO
 		player.t_fire = false
 		player.t_breath = false
+		player.t_care = 0
 	_own.clear()
 	_down.clear()
 
@@ -89,6 +96,8 @@ func _press(i: int, p: Vector2) -> void:
 				"mais": player._zoom(1.2)
 				"menos": player._zoom(1.0 / 1.2)
 				"folego": player.t_breath = true
+				"socorre": player.t_care = 1
+				"puxa": player.t_care = 2
 				_: act.emit(id)
 			return
 	if p.x < size.x * 0.42 and not _own.values().has("andar"):
@@ -105,6 +114,7 @@ func _lift(i: int) -> void:
 	match id:
 		"fogo": player.t_fire = false
 		"folego": player.t_breath = false
+		"socorre", "puxa": player.t_care = 0
 		"andar": player.t_move = Vector2.ZERO
 
 func _drag(ev: InputEventScreenDrag) -> void:
@@ -114,7 +124,7 @@ func _drag(ev: InputEventScreenDrag) -> void:
 			player.t_move = ((_at - _from) / STICK).limit_length(1.0)
 			if (_at - _from).length() > STICK * 1.5:       # o centro acompanha o dedo
 				_from = _at - (_at - _from).normalized() * STICK * 1.5
-		"olhar", "fogo":                                   # dá para atirar e corrigir a mira com o mesmo dedo
+		"olhar", "fogo", "socorre", "puxa":                                   # dá para atirar e corrigir a mira com o mesmo dedo
 			player.look(ev.relative * 1.9)
 
 func _draw() -> void:

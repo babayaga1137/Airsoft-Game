@@ -13,6 +13,9 @@ signal nade_thrown(n: Nade)
 signal nade_burst(n: Nade, p: Vector3, seed_: int)
 signal revived(who: Node3D, p: Vector2)
 signal out_called(who: Node3D)          ## eliminado por ficar no spawn adversário
+signal player_down(by: Node3D, dist: float, weapon: String)
+signal saved(who: Node3D, by: Node3D)   ## torniquete aplicado: volta a jogar onde está
+signal bled(who: Node3D)                ## ninguém socorreu a tempo
 signal player_out(by: Node3D, dist: float, weapon: String)
 
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
@@ -46,6 +49,8 @@ var uav_until := -1.0            ## até quando o mapa mostra todos
 var _quiet := 0.0                ## s desde o último tiro contra alguém ou hit
 var _warned := {}
 var nades := {}                  ## chave -> Nade no ar ou no chão
+var downed := {}                 ## abatido -> {left, prog, by, dist, weapon, trail, say}
+var _cries := {}                 ## unidade -> gritos já dados
 var guns := {}
 var tables := {}
 
@@ -58,6 +63,14 @@ const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
 const WIND_TIME := 300.0         ## o vento muda a cada 5 min
 const WIND_TURN := 10.0          ## s para passar de um vento ao outro
 const WIND_GUST := 0.10          ## rajada máxima na partida: entre as mudanças o vento fica estável
+const BLEED := 30.0              ## s até o abatido ser eliminado
+const TQ := 3                    ## torniquetes por jogador, por vida
+const TQ_TIME := 3.0             ## s para aplicar; enquanto isso a contagem para
+const CARE_R := 2.2              ## m: alcance de quem socorre
+const DRAG_GAP := 1.0            ## m entre quem puxa e o abatido
+const DRAG_PACE := 0.45          ## fração da velocidade normal de quem puxa
+const SEE_BLEED := 20.0          ## m: distância em que o time vê a contagem
+const BLED_BACK := 5.0           ## s entre a eliminação por falta de socorro e a volta (os 30 s já foram a espera)
 const BACK_MIN := 10.0           ## volta: s na própria base
 const BACK_MAX := 25.0           ## volta: s na base adversária ou além
 
@@ -169,8 +182,10 @@ func drop(peer: String) -> void:
 		return
 	peers.erase(peer)
 	respawn.erase(u)
+	downed.erase(u)
 	u.gone = true
 	u.alive = false
+	u.down = false
 	u.visible = false
 	u.collision_layer = 0
 	feed.emit("%s saiu da partida" % u.nick, u.team)
@@ -289,6 +304,102 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0, w
 	hit_called.emit(who, by, dist, energy, weapon)
 	apply_hit(who, by, dist, energy, weapon)
 
+## Socorro. Quem hospeda decide: cada unidade diz o que faz (act: 1 torniquete, 2 puxar) e em quem (act_on).
+func can_care(u: Node3D, d: Node3D, reach: float) -> bool:
+	return u != d and u.alive and not u.gone and d.down and u.team == d.team and absf(u.global_position.y - d.global_position.y) < 1.4 and u.p2().distance_to(d.p2()) < reach
+
+func helper(d: Node3D, what: int) -> Node3D:
+	for u in squads[d.team].units:
+		if u.act == what and u.act_on == d and can_care(u, d, CARE_R + (0.6 if what == 1 else 1.2)) and (what == 2 or u.tqs > 0):
+			return u
+	return null
+
+func _care(dt: float) -> void:
+	for d in downed.keys():
+		var k: Dictionary = downed[d]
+		var h: Node3D = null
+		if client:                       # na sala, quem hospeda diz se alguém está socorrendo
+			if k.prog <= 0.0:
+				k.left = maxf(0.0, k.left - dt)
+			_cry(d, k, dt, k.prog > 0.0)
+			continue
+		h = helper(d, 1)
+		if h == null:
+			k.left = maxf(0.0, k.left - dt)
+			k.prog = 0.0
+		else:
+			k.prog = minf(1.0, k.prog + dt / TQ_TIME)
+		_cry(d, k, dt, h != null)
+		if h and k.prog >= 1.0:
+			h.tqs -= 1
+			apply_save(d, h)
+			saved.emit(d, h)
+		elif k.left <= 0.0:
+			apply_bleed(d)
+			bled.emit(d)
+		elif h == null:
+			_drag(d, k)
+
+## O abatido segue exatamente por onde passou quem o puxa: não corta caminho por paredes nem quinas.
+func _drag(d: Node3D, k: Dictionary) -> void:
+	var h := helper(d, 2)
+	if h == null:
+		k.trail = []
+		k.puller = null
+		return
+	if k.puller != h:
+		k.trail = []
+		k.puller = h
+		var up := Vector3.UP * 0.6
+		if not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(d.global_position + up, h.global_position + up, 1)).is_empty():
+			k.puller = null              # parede entre os dois
+			return
+	var t: Array = k.trail
+	if t.is_empty() or t[-1].distance_to(h.global_position) > 0.15:
+		t.append(h.global_position)
+	var len: float = h.global_position.distance_to(t[-1])
+	var a: Vector3 = d.global_position
+	for q: Vector3 in t:
+		len += a.distance_to(q)
+		a = q
+	var go := minf(len - DRAG_GAP, 0.12)
+	while go > 0.0 and not t.is_empty():
+		var s: float = d.global_position.distance_to(t[0])
+		if s <= go:
+			d.global_position = t.pop_front()
+			go -= s
+		else:
+			d.global_position = d.global_position.move_toward(t[0], go)
+			go = 0.0
+
+## Gritos de quem espera socorro. O sorteio sai do número da pessoa e da contagem, então é o mesmo em toda a sala.
+func _cry(d: Node3D, k: Dictionary, dt: float, helped: bool) -> void:
+	k.say -= dt
+	if k.say > 0.0 or helped:
+		return
+	var n: int = _cries.get(d, 0)
+	_cries[d] = n + 1
+	var r := hash([d.id, n])
+	k.say = 3.0 + (r >> 8) % 20 * 0.1
+	sfx.cry(d.id, r, d.global_position + Vector3.UP * 0.95)
+
+## Torniquete posto: o abatido volta a jogar ali mesmo, com o que tinha.
+func apply_save(who: Node3D, by: Node3D) -> void:
+	downed.erase(who)
+	who.stand()
+	sfx.play("torniquete", who.global_position + Vector3.UP * 0.7)
+	feed.emit("%s socorreu %s" % [by.nick, who.nick], who.team)
+
+func apply_bleed(who: Node3D) -> void:
+	var k: Dictionary = downed.get(who, {})
+	downed.erase(who)
+	who.hit(null)
+	feed.emit("%s ficou sem socorro" % who.nick, who.team)
+	if who == player:
+		player_out.emit(k.get("by"), k.get("dist", 0.0), k.get("weapon", ""))
+	if mode == "dominio" and not client:
+		respawn[who] = BLED_BACK
+
 ## Vento da partida: um sorteado no começo e outro a cada 5 min, sem mudar no intervalo.
 ## Depende só da semente e do relógio, então é igual em todas as máquinas da sala.
 func _wind() -> void:
@@ -313,13 +424,12 @@ func _wind() -> void:
 
 ## Efeito do hit; roda igual em todas as máquinas.
 func apply_hit(who: Node3D, by: Node3D, dist: float, _energy: float, weapon := "") -> void:
-	who.hit(by)
+	who.fall(by)
+	downed[who] = {"left": BLEED, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "trail": [], "puller": null, "say": 0.7}
 	squads[1 - who.team].forget(who)
 	feed.emit("%s caiu na própria granada" % who.nick if who == by else "%s  >  %s%s" % [by.nick, who.nick, "  (granada)" if weapon == "granada" else ""], by.team)
 	if who == player:
-		player_out.emit(by, dist, weapon)
-	if mode == "dominio" and not client:
-		respawn[who] = back_time(who.team, who.p2())
+		player_down.emit(by, dist, weapon)
 
 ## Alguém arremessou. age: há quanto tempo, s (rede). k: chave dada por quem arremessou.
 func throw_nade(u: Node3D, p: Vector3, v: Vector3, age := 0.0, k := -1) -> Nade:
@@ -379,6 +489,7 @@ func _physics_process(dt: float) -> void:
 	left -= dt
 	_wind()
 	_zones(dt)
+	_care(dt)
 	if client:
 		for u in respawn.keys():
 			respawn[u] = maxf(0.1, respawn[u] - dt)      # a ordem de voltar vem de quem hospeda

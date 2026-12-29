@@ -15,6 +15,10 @@ var frames := 0
 var w0: World
 var peak := 0
 var booms := 0
+var falls := 0                   ## abatidos, socorridos e sem socorro
+var saves := 0
+var bleeds := 0
+var pulls := {}
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
 	seed(int(a[4]))
@@ -30,6 +34,9 @@ func _ready() -> void:
 		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy, i.shot.med, i.shot.weapon))
 	g.feed.connect(func(t, k): ev.append("%5.0fs %s: %s" % [g.clock, Match.TEAMS[k], t]))
 	g.nade_burst.connect(func(_n, _p, _s): booms += 1)
+	g.hit_called.connect(func(_a, _b, _d, _e, _w): falls += 1)
+	g.saved.connect(func(_a, _b): saves += 1)
+	g.bled.connect(func(_a): bleeds += 1)
 	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
 	for u in g.units: trace[u] = []
 	set_meta("bbs", bbs)
@@ -40,6 +47,8 @@ func _physics_process(_d: float) -> void:
 	if frames > 5:
 		var m := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		ms += m; msmax = maxf(msmax, m)
+	for d in g.downed:
+		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
 	if frames % 30 == 0:
 		for u in g.units:
 			if u.alive:
@@ -55,7 +64,7 @@ func _physics_process(_d: float) -> void:
 				var q: Array = stuck.get(u, [u.p2(), 0, 0])
 				if u.p2().distance_to(q[0]) > 0.5 or u._in_cover() or u.dest == Vector2.INF: q = [u.p2(), 0, q[2]]
 				else: q[1] += 1
-				if q[1] == 24: q[2] += 1; ev.append("PRESO %s em %s destino %s tarefa %s caminho %s/%d perch %s" % [u.nick, u.global_position, u.dest, u.task, u._pi, u.path.size(), u._perch])
+				if q[1] == 24: q[2] += 1; ev.append("PRESO %s em %s destino %s tarefa %s caminho %s/%d perch %s socorrendo %s agindo %d" % [u.nick, u.global_position, u.dest, u.task, u._pi, u.path.size(), u._perch, u.rescue, u.act])
 				stuck[u] = q
 	if g.over or g.clock > float(a[3]):
 		for e in ev: print(e)
@@ -66,6 +75,7 @@ func _physics_process(_d: float) -> void:
 		for u in g.units: k[u.cls] = k.get(u.cls, 0) + u.kills
 		print("hits por classe ", k)
 		print("granadas %d, hits de granada %d" % [booms, ev.filter(func(x): return "granada" in x).size()])
+		print("abatidos %d, socorridos %d, sem socorro %d, puxados %d" % [falls, saves, bleeds, pulls.size()])
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])

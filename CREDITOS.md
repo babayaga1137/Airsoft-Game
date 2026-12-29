@@ -14,4 +14,6 @@ Originais em `tools/fontes/`; montagem em `tools/tiros.py`.
 
 Passos e folhagem são montados por `tools/passos.py`.
 
-Gritos: voz sintética do Chatterbox (Resemble AI, MIT).
+Gritos de "morto!": voz sintética do Chatterbox (Resemble AI, MIT).
+
+Gritos de "médico!" e "ajuda!": voz sintética do Piper, modelos pt_BR faber, cadu e jeff (gravações CC0), montados por `tools/socorro.py`.
