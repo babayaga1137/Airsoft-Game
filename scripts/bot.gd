@@ -206,14 +206,17 @@ func flank(f: Vector2, d: Vector2, side: float, i: int) -> void:
 	legs_wp = [near, f + p * (21.0 + i * 4.0) - d * 2.0, f + p * 10.0 + d * (2.0 + i * 3.0)]
 
 # ---------- sentidos ----------
-func suppress(k: float, from: Node3D, _at := Vector3.ZERO) -> void:
+## k: força do raspão (0 a 1); `heavy`: tiro de Sniper ou DMR.
+func suppress(k: float, from: Node3D, _at := Vector3.ZERO, heavy := false) -> void:
 	if not alive:
 		return
-	supp = minf(1.0, supp + k)
+	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
 	if is_instance_valid(from) and from.team != team:
 		squad.report(from, from.p2(), 5.0)
 	if puppet:
 		return
+	# o susto também tira a mira do bot do lugar, na mesma medida que a do jogador
+	_err += Vector2(randfn(0, 1), randfn(0, 0.8)) * Roster.flinch(k, heavy) * 0.7
 	if target == null and is_instance_valid(from) and randf() < 0.3:
 		face = from.p2()
 	if cov_k != null and out and supp > 0.5:

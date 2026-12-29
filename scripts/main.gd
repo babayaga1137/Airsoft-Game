@@ -47,6 +47,7 @@ func _ready() -> void:
 	bbs.air = air
 	bbs.impact.connect(_on_impact)
 	add_child(ui)
+	ui.add_child(Haze.new(self))          # borra só o jogo: o que está no HUD continua legível
 	ui.add_child(hud)
 	hud.bbs = bbs
 	ui.add_child(panel)

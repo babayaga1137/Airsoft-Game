@@ -19,6 +19,10 @@ var nick := "Você"
 var fit := "verde_oliva"
 var alive := true
 var supp := 0.0
+var shock := 0.0            ## clarão curto de borrão a cada raspão, 0..1
+var _calm := 0.0            ## s até a supressão começar a baixar
+var _jolt := Vector2.ZERO   ## desvio da mira na tela agora (x: subida, y: giro), rad
+var _jolt_to := Vector2.ZERO
 var kills := 0
 var deaths := 0
 var speed := 0.0
@@ -262,12 +266,39 @@ func place(p: Vector2) -> void:
 	_prev = global_position
 	velocity = Vector3.ZERO
 
-func suppress(k: float, _from: Node3D, at := Vector3.ZERO) -> void:
-	supp = minf(1.0, supp + k)
+## Raspão: borra a visão e dá um tranco na mira, para longe do lado em que a BB passou.
+## k: 0 a 1, maior quanto mais perto; `heavy`: tiro de Sniper ou DMR.
+const JOLT_MAX := 0.070          ## rad: rajada não vira a mira sem limite
+const JOLT_KEEP := 0.3           ## parte do desvio que não volta sozinha
+
+func suppress(k: float, _from: Node3D, at := Vector3.ZERO, heavy := false) -> void:
+	if not alive:
+		return
+	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
+	shock = minf(1.0, shock + k * (1.0 if heavy else 0.7))
+	_calm = 0.5
+	var away := signf(cam.to_local(at).x)      # +1: passou à direita, a mira vai para a esquerda
+	if away == 0.0:
+		away = 1.0
+	var d := Vector2(randf_range(-0.35, 0.75), away * randf_range(0.6, 1.0)).normalized() * Roster.flinch(k, heavy)
+	_jolt_to = (_jolt_to + d * (1.0 - JOLT_KEEP)).limit_length(JOLT_MAX)
+	pitch = clampf(pitch + d.x * JOLT_KEEP, -1.4, 1.4)
+	yaw += d.y * JOLT_KEEP
 	sfx.play("zunido", at)            # no ponto em que a BB passou: dá para ouvir de que lado
+
+func calm_down() -> void:
+	supp = 0.0
+	shock = 0.0
+	_jolt = Vector2.ZERO
+	_jolt_to = Vector2.ZERO
+
+## Quanto a visão está borrada, 0..1.
+func blur() -> float:
+	return clampf(supp * 0.75 + shock * 0.55, 0.0, 1.0) if alive else 0.0
 
 func hit(_by: Node3D) -> void:
 	alive = false
+	calm_down()
 	lean = 0.0
 	t_lean = 0.0
 	deaths += 1
@@ -279,7 +310,7 @@ func hit(_by: Node3D) -> void:
 
 func revive(p: Vector2) -> void:
 	alive = true
-	supp = 0.0
+	calm_down()
 	unrest = 0.0
 	nades = Nade.count(cls)
 	_throw_t = 0.0
@@ -392,7 +423,10 @@ func _edge_turn(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	_t += dt
 	_prev = global_position
-	supp = maxf(0.0, supp - dt * 0.3)
+	_calm -= dt
+	if _calm <= 0.0:
+		supp = maxf(0.0, supp - dt * 0.3)
+	shock *= exp(-dt * 3.5)
 	if not alive:
 		return
 	if active and free_look and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -474,7 +508,7 @@ func _aim(dt: float) -> void:
 	cam.position = (_prev - global_position) * (1.0 - Engine.get_physics_interpolation_fraction()) + Vector3.UP * eye
 	var ln := lerpf(_lean_prev, lean, Engine.get_physics_interpolation_fraction())
 	cam.position += Basis(Vector3.UP, yaw).x * ln * LEAN[stance]
-	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 2.5 * supp) * 1e-3
+	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 4.0 * supp) * 1e-3
 	if wep == "support":
 		a *= {"em pé": 2.2, "agachado": 1.4}.get(stance, 1.0)      # pesada: firme só deitado, no bipé
 	if breath < 0.3 and not holding:
@@ -482,7 +516,10 @@ func _aim(dt: float) -> void:
 	_recoil = move_toward(_recoil, 0.0, dt * 0.02)
 	var sx := _noise.get_noise_2d(_t * 0.55, 0.0) * 2.0 * a + sin(_t * 1.6) * a * 0.5
 	var sy := _noise.get_noise_2d(_t * 0.55, 77.0) * 2.0 * a
-	cam.rotation = Vector3(pitch + sx + _recoil, yaw + sy, -ln * 0.11)
+	# sobe em uns 50 ms e volta em uns 0,4 s
+	_jolt_to *= exp(-dt * 2.8)
+	_jolt = _jolt.lerp(_jolt_to, 1.0 - exp(-dt * 28.0))
+	cam.rotation = Vector3(pitch + sx + _recoil + _jolt.x, yaw + sy + _jolt.y, -ln * 0.11)
 	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
 	var z := (1.1 if optic == "scope" else zoom) if scoped else 1.0
 	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))

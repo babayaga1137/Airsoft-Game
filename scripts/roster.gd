@@ -40,6 +40,14 @@ const FILL := ["assault", "support", "dmr", "assault", "sniper", "assault", "dmr
 const NAMES := ["Gralha", "Pinhão", "Quati", "Jacu", "Graxaim", "Tatu", "Cutia", "Bugio", "Tucano", "Irara", "Puma", "Serelepe",
 	"Curucaca", "Caninana", "Jaguar", "Ouriço", "Surucuá", "Veado", "Lontra", "Coruja", "Paca", "Urutu", "Gavião", "Tamanduá"]
 
+## Supressão [arbitrado]. k: força do raspão, de BBManager.graze. Sniper e DMR assustam mais por tiro.
+static func supp_gain(k: float, heavy: bool) -> float:
+	return k * (0.60 if heavy else 0.30)
+
+## Tranco na mira por raspão, em rad: até 26 mrad (1,5 grau), ou 40 mrad com Sniper e DMR.
+static func flinch(k: float, heavy: bool) -> float:
+	return k * (0.040 if heavy else 0.026)
+
 ## Tiro em movimento: desvio-padrão extra da direção, em mrad por m/s, em cada eixo [arbitrado]. "shake" da arma multiplica.
 const MOVE_SPREAD := 4.5
 const SETTLE := 8.0              ## m/s²: depois de parar, a arma leva este ritmo para firmar

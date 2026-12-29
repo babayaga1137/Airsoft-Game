@@ -218,12 +218,6 @@ func _draw() -> void:
 func _match_draw() -> void:
 	var font := get_theme_default_font()
 	var cam := get_viewport().get_camera_3d()
-	# borda escurece sob supressão
-	if player.alive and player.supp > 0.03:
-		var k := player.supp
-		for i in 7:
-			var w := 26.0 * (7 - i) * (0.5 + k)
-			draw_rect(Rect2(Vector2.ZERO, size).grow(-w * 0.5), Color(0.05, 0.03, 0.02, 0.10 * k), false, w)
 	# distância mínima: avisa quando a mira está num adversário perto demais
 	if player.active and player.alive and player.load_.med > 0.0:
 		var a := player.cam.global_position
