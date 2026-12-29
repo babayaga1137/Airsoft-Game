@@ -68,7 +68,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Pontos: Mercado, Praça e Oficina, sorteados. Área do spawn de 26 m, com a linha pintada no chão.
 - Tamanhos (meia largura): pequeno cerca de 80 m, médio 95, grande 110, enorme 125.
 - Peso: até cerca de 370 mil triângulos por vista, contra 440 a 780 mil na mata.
-- Conferência em 12 partidas simuladas de 8 x 8: Azul 5, Amarelo 7. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 21% dos do vencedor; na mata, 73% em 8 partidas de 6 x 6). Reagrupar os bots e encurtar a volta não mudou isso.
+- Conferência em 24 partidas simuladas de 8 x 8, já com esquadrões: Azul 14, Amarelo 10. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 21% dos do vencedor; na mata, 66% em 8 partidas).
 - Cenário novo: seguir o contrato de `City` (plan() e raise()) e entrar em `World.PLACES`.
 
 ## Modos
@@ -95,17 +95,19 @@ Ricochete não conta como hit. Fogo amigo é opcional.
   - Segurar X puxa o abatido, a 45% da velocidade de quem puxa, sem correr nem atirar. Ele segue o caminho de quem o puxa, inclusive por portas e escadas. A contagem continua.
   - A contagem aparece para o abatido e, a até 20 m, para os companheiros. De mais longe, só uma cruz, também no minimapa. O adversário não vê nada disso, mas ouve os gritos.
   - Eliminação: quem não é socorrido em 30 s sai da rodada; o time perde quando não sobra ninguém de pé.
-  - Bots: um por abatido, o mais próximo que chega a tempo (até 45 m), no máximo metade do time de uma vez. Defendem-se antes, puxam para um abrigo a até 8 m se o adversário vê o abatido, e sobem escadas para socorrer.
-  - Em 28 partidas simuladas de 8 x 8 no Domínio: 34% dos abatidos foram socorridos; Azul 18, Amarelo 10; duração média de 6,3 min.
+  - Bots: um por abatido, o mais próximo do mesmo esquadrão que chega a tempo (até 50 m), e os outros fecham em volta. Outro esquadrão só ajuda se o dele não pode, a até 25 m (40 m se o dele caiu inteiro). Defendem-se antes, puxam para um abrigo a até 8 m se o adversário vê o abatido, e sobem escadas para socorrer.
+  - Em 32 partidas simuladas de 8 x 8 no Domínio: 42% dos abatidos foram socorridos, 80% deles por gente do próprio esquadrão. Quem não é socorrido quase sempre caiu junto com o esquadrão inteiro.
 - **Killcam**: começa na eliminação, não no hit. A visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para um companheiro quando ela cai.
 
 ## IA
-**Time (`squad.gd`)**, 1 vez por segundo: junta o que todos viram e ouviram, divide os bots em grupos por ponto disputado; cada grupo tem um foco e papéis.
-- Suprimir: support sempre, mais quem já vê o foco.
-- Flanquear: assaults, por arco de 21 a 34 m, pelo lado com menos adversários. Esperam agachados até a base de fogo atirar, por no máximo 5 s.
-- Segurar: sniper e DMR, em leque, cobrindo também os lados por onde o inimigo pode contornar.
-- Domínio: parte do grupo vai para o ponto mesmo sob contato.
-- Sem contato: avança por lances, metade anda e metade cobre.
+**Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e as pessoas da sala ficam juntas no Alfa. A divisão sai da lista de jogadores, então é igual em todas as máquinas.
+- Quem conduz: a pessoa do esquadrão, se está de pé; senão, um bot. O esquadrão de uma pessoa vai aonde ela vai; o de bots escolhe um ponto, de preferência sem outro esquadrão do time.
+- Em marcha: dois aos lados, a uns 4 m, e um na retaguarda; em rua estreita, em fila por onde passou quem conduz. Cada um olha para um lado. Bot que conduz anda ou espera quando alguém fica para trás.
+- Parado: fecham um círculo de 4 a 5 m, cada um com um setor, e usam o abrigo mais próximo.
+- Em contato: o esquadrão se desloca em bloco e cada um luta a até 13 m do centro. Support e quem já vê o foco suprimem; quem segura cobre o foco, os lados e as costas. O flanco é curto, em dupla, só com o esquadrão completo e sem pessoa conduzindo.
+- Quem volta do spawn corre até o esquadrão; se a maioria está longe, os outros esperam.
+- Na tela: painel com nome, classe, direção e situação dos seus, que aparecem em verde no terreno e no minimapa. O Tab mostra o esquadrão de cada um.
+- Em 32 partidas simuladas de 8 x 8: 97% do tempo a até 20 m do centro do esquadrão (sem os esquadrões, 66% na mata e 78% na cidade) e cerca de 250 graus do horizonte vigiados pelo grupo (antes, 145). Azul 17, Amarelo 15. Teste: `tests/ze.tscn`.
 
 **Indivíduo (`bot.gd`)**, 5 vezes por segundo:
 - Enxerga por cone de visão, distância, postura, movimento e folhagem no caminho. Ouve tiros com posição aproximada. Não sabe onde você está sem ver, ouvir ou ser avisado (exceção: na Eliminação, depois de 35 s sem contato, o rádio dá uma pista com erro de até uns 16 m).

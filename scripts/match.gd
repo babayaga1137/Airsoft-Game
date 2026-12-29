@@ -122,11 +122,23 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	var plan: Array = cfg.get("plan", [])
 	if plan.is_empty():
 		plan = make_plan(cfg, [{"peer": me, "nick": "Você", "cls": cfg.cls, "team": 0, "fit": Wear.chosen(cfg.cls)}] if player else [])
+	var order := []                          # esquadrão de cada um; no spawn, os do mesmo ficam lado a lado
+	for t in 2:
+		var side := plan.filter(func(d: Dictionary) -> bool: return int(d.team) == t)
+		var which := Squad.assign(side)
+		var count: Array = Squad.sizes(side.size())
+		for i in count.size():
+			var q := Squad.Cell.new()
+			q.name = Squad.NAMES[i]
+			q.dir = -base(t).normalized()
+			squads[t].cells.append(q)
+		order.append(which)
 	var n := [0, 0]
 	for i in plan.size():
 		var d: Dictionary = plan[i]
 		var t := int(d.team)
-		var sp := spawn(t, n[t])
+		var mate: int = order[t][n[t]]
+		var sp := spawn(t, _place(order[t], n[t]))
 		n[t] += 1
 		var u: Node3D
 		if player and d.peer == me:
@@ -162,6 +174,9 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 			peers[d.peer] = u
 		units.append(u)
 		squads[t].units.append(u)
+		squads[t].cells[mate].men.append(u)
+		if u is Bot:
+			u.cell = squads[t].cells[mate]
 
 ## Tiro na direção de um adversário (mesmo que erre, ou pare no mato) conta como confronto; tiro para o nada, não.
 func _aimed(s: BBManager.Shot, _origin: String) -> void:
@@ -221,6 +236,15 @@ func spawn(t: int, i: int) -> Vector2:
 	var b := base(t)
 	var a := b.normalized()
 	return nav.free_near(b + a.orthogonal() * (((i + 1) / 2) * (world.spread / 6.0 if i % 2 else -world.spread / 6.0)) + a * (i % 3) * 2.0)
+
+## Número do lugar no spawn: da esquerda para a direita, um esquadrão depois do outro.
+func _place(which: Array, i: int) -> int:
+	var k := 0
+	for j in which.size():
+		if which[j] < which[i] or which[j] == which[i] and j < i:
+			k += 1
+	k -= which.size() / 2
+	return k * 2 - 1 if k > 0 else -k * 2
 
 ## Volta longe dos adversários: escolhe o ponto mais seguro da área do spawn.
 func safe_spawn(t: int) -> Vector2:

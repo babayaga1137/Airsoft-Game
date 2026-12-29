@@ -1,31 +1,121 @@
 class_name Squad
 extends RefCounted
-## Cérebro do time: junta o que todos viram e ouviram e distribui papéis.
+## Cérebro do time: junta o que todos viram e ouviram, divide o time em esquadrões de 4 e distribui papéis.
+## O esquadrão é fixo: anda junto, cada um cuida de um lado, e quem cai é socorrido primeiro pelos seus.
 ## Quem suprime prende o alvo; quem flanqueia contorna; quem segura cobre os ângulos.
 
 var id := 0
 var units: Array = []
 var game: Match
 var contacts := {}                ## inimigo -> {pos, t, err}
-var cells: Array = []             ## grupos de bots, cada um com seu objetivo
-var phase := 0
+var cells: Array = []             ## esquadrões, cada um com seu objetivo
 var tags := {}                   ## inimigo marcado -> até quando aparece no minimapa
 var ping := Vector2.INF
 var ping_t := -99.0
 var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0}
 var _next := 0.0
 
-## Grupo de combate: 2 a 4 bots que cooperam entre si.
+const SIZE := 4
+const NAMES := ["Alfa", "Bravo", "Charlie"]
+const LEASH := 13.0              ## m: até onde cada um se afasta do esquadrão em combate
+const LOST := 30.0               ## m: além disso está separado (voltou do spawn, por exemplo) e corre para se juntar
+
+## Esquadrão: até 4 jogadores, pessoas ou bots. Se há uma pessoa de pé, é ela quem conduz.
 class Cell:
+	var name := ""
+	var men: Array = []           ## todos os membros, na ordem de entrada
+	var bots: Array = []          ## bots de pé
+	var lead: Node3D              ## quem conduz
+	var anchor := Vector2.ZERO    ## onde o esquadrão está ou deve estar agora
+	var dir := Vector2.UP         ## para onde vai
+	var trail: Array = []         ## por onde passou quem conduz: numa rua estreita, os outros seguem em fila
+	var still := 0.0              ## s com quem conduz parado
+	var lag := 0.0                ## m até o último dos que estão junto
+	var wait := false             ## espera os que se separaram
+	var fallen: Node3D            ## membro abatido em volta de quem o esquadrão se fecha
 	var flag := -1                ## bandeira que cuida; -1 = nenhuma
-	var focus := Vector2.INF      ## onde está o inimigo que o grupo combate
+	var focus := Vector2.INF      ## onde está o inimigo que o esquadrão combate
 	var focus_t := -99.0
 	var focus_y := 0.0            ## altura do piso em que ele foi visto
 	var side := 1.0
 	var side_t := -99.0
 	var last_supp := -99.0        ## último instante em que alguém suprimiu o foco
 	var hunt := Vector2.INF
-	var bots: Array = []
+
+	func standing() -> Array:
+		return men.filter(func(u: Variant) -> bool: return is_instance_valid(u) and u.alive)
+
+	func led_by_human() -> bool:
+		return is_instance_valid(lead) and lead.alive and (lead is Player or lead.puppet)
+
+	## Quem segue: 0 e 1 aos lados, 2 na retaguarda.
+	func slot(b: Node3D) -> int:
+		var n := 0
+		for u in men:
+			if u == b:
+				return n
+			if u != lead and is_instance_valid(u) and u.alive:
+				n += 1
+		return n
+
+	## Ângulo que cada seguidor vigia, em relação ao rumo do esquadrão.
+	static func arc(k: int) -> float:
+		return [-1.25, 1.25, PI][k % 3]
+
+	## Lugar de quem segue: em cunha se há espaço; senão, em fila por onde passou quem conduz.
+	func place(b: Node3D, nav: Nav) -> Vector2:
+		var k := slot(b)
+		var at: Vector2 = lead.p2()
+		var p: Vector2 = at + (dir * -2.5 + dir.rotated(signf(arc(k)) * PI / 2) * 4.0 if k % 3 != 2 else dir * -6.0)
+		if not nav.is_shut(p) and nav.clear(at, p):
+			return p
+		var left := 2.5 * (k + 1)
+		var a := at
+		for i in range(trail.size() - 1, -1, -1):
+			var l := a.distance_to(trail[i])
+			if l >= left:
+				return a.move_toward(trail[i], left)
+			left -= l
+			a = trail[i]
+		return a
+
+## Tamanho dos esquadrões de um time de n: 4 cada; o último fica com o resto, e ninguém fica sozinho (5 = 3 + 2).
+static func sizes(n: int) -> Array:
+	var o := []
+	while n > 0:
+		o.append(mini(n, SIZE))
+		n -= SIZE
+	if o.size() > 1 and o[-1] == 1:
+		o[-2] -= 1
+		o[-1] = 2
+	return o
+
+## Esquadrão de cada membro do time, na ordem do plano: [{cls, peer}] -> [índice]. Pessoas juntas; classes misturadas.
+## Depende só do plano, então é igual em todas as máquinas da sala.
+static func assign(plan: Array) -> Array:
+	var room := sizes(plan.size())
+	var has := room.map(func(_n: int) -> Dictionary: return {})
+	var o := []
+	for d: Dictionary in plan:
+		var pick := -1
+		for i in room.size():
+			if room[i] <= 0:
+				continue
+			if d.peer != "":
+				pick = i
+				break
+			if pick < 0 or has[i].get(d.cls, 0) < has[pick].get(d.cls, 0):
+				pick = i
+		room[pick] -= 1
+		has[pick][d.cls] = has[pick].get(d.cls, 0) + 1
+		o.append(pick)
+	return o
+
+func cell_of(u: Node3D) -> Cell:
+	for q: Cell in cells:
+		if u in q.men:
+			return q
+	return null
 
 func now() -> float:
 	return game.clock
@@ -62,6 +152,8 @@ func recent(age: float) -> Array:
 	return o
 
 func tick(dt: float) -> void:
+	for q: Cell in cells:
+		_track(q, dt)
 	_next -= dt
 	if _next > 0.0:
 		return
@@ -72,30 +164,73 @@ func tick(dt: float) -> void:
 	_medics()
 	_plan()
 
-## Um bot por abatido: o mais próximo que chega a tempo. Até metade dos bots vivos socorre ao mesmo tempo.
+## Quem conduz, por onde passou e se está parado.
+func _track(q: Cell, dt: float) -> void:
+	var up := q.standing()
+	if up.is_empty():
+		q.lead = null
+		q.trail.clear()
+		return
+	if not is_instance_valid(q.lead) or not q.lead.alive or not q.led_by_human() and up.any(func(u: Node3D) -> bool: return _human(u)):
+		var best := INF
+		var old := q.lead
+		for u in up:                       # uma pessoa; senão, o bot com mais companheiros por perto
+			var v := -1e6 if _human(u) else 0.0
+			for o in up:
+				v += minf(u.p2().distance_to(o.p2()), LOST * 2.0)
+			if u.cls in ["sniper", "support"]:
+				v += 8.0
+			if v < best:
+				best = v
+				q.lead = u
+		if old != q.lead:
+			q.trail.clear()
+	var at: Vector2 = q.lead.p2()
+	q.still = q.still + dt if q.lead.speed < 0.4 else 0.0
+	if q.lead.global_position.y > game.world.height(at.x, at.y) + 0.6:
+		return                            # num andar de cima: os outros ficam por onde ele entrou
+	if q.trail.is_empty() or q.trail[-1].distance_to(at) > 1.0:
+		if not q.trail.is_empty():
+			q.dir = q.dir.lerp((at - q.trail[-1]).normalized(), 0.35).normalized()
+			if q.dir == Vector2.ZERO:
+				q.dir = Vector2.UP
+			if q.trail[-1].distance_to(at) > 6.0:
+				q.trail.clear()
+		q.trail.append(at)
+		if q.trail.size() > 24:
+			q.trail.pop_front()
+
+func _human(u: Node3D) -> bool:
+	return u is Player or u.puppet
+
+## Socorro: um bot por abatido, primeiro do próprio esquadrão; de outro, só se o dele não pode e está a até 25 m (40 m se o dele caiu inteiro).
 func _medics() -> void:
 	var free := alive().filter(func(u: Node) -> bool: return u is Bot and not u.puppet and u.tqs > 0 and (u.rescue == null or not is_instance_valid(u.rescue) or not u.rescue.down))
-	var busy := 0
-	for u in units:
-		if is_instance_valid(u) and u is Bot and u.alive and u.rescue != null and is_instance_valid(u.rescue) and u.rescue.down:
-			busy += 1
-	var most := maxi(1, alive().size() / 2)
 	for d in units:
-		if not is_instance_valid(d) or not d.down or busy >= most or free.is_empty():
+		if not is_instance_valid(d) or not d.down or free.is_empty():
 			continue
 		if units.any(func(u: Node3D) -> bool: return is_instance_valid(u) and u.alive and (u is Bot and u.rescue == d or u.act == 1 and u.act_on == d)):
 			continue
 		var best := INF
 		var pick: Bot = null
+		var home := cell_of(d)
+		var own := home != null and free.any(func(b: Bot) -> bool: return b.cell == home and _reach(b, d) < 50.0)
+		var far := 50.0 if own else (40.0 if home == null or home.standing().is_empty() else 25.0)
 		for b: Bot in free:
-			var l := b.p2().distance_to(d.p2())
-			if l < 45.0 and l / 3.2 + Match.TQ_TIME < game.downed[d].left and l + b.supp * 20.0 < best:
-				best = l + b.supp * 20.0
+			if own and b.cell != home:
+				continue
+			var l := _reach(b, d)
+			if l < far and l + b.supp * 12.0 < best:
+				best = l + b.supp * 12.0
 				pick = b
 		if pick:
 			pick.rescue = d
 			free.erase(pick)
-			busy += 1
+
+## Distância até o abatido, m; INF se não dá para chegar e aplicar o torniquete a tempo.
+func _reach(b: Bot, d: Node3D) -> float:
+	var l := b.p2().distance_to(d.p2())
+	return l if l / 3.2 + Match.TQ_TIME < game.downed[d].left else INF
 
 func _center(a: Array) -> Vector2:
 	var c := Vector2.ZERO
@@ -104,43 +239,62 @@ func _center(a: Array) -> Vector2:
 	return c
 
 func _plan() -> void:
-	var bots := alive().filter(func(u: Node) -> bool: return u is Bot and not u.puppet)
-	if bots.is_empty():
+	var live: Array = []
+	for q: Cell in cells:
+		q.bots = q.standing().filter(func(u: Node) -> bool: return u is Bot and not u.puppet)
+		if not is_instance_valid(q.lead) or not q.lead.alive or q.bots.is_empty():
+			continue
+		live.append(q)
+		var near := q.standing().filter(func(u: Node3D) -> bool: return u.p2().distance_to(q.lead.p2()) < LOST)
+		q.anchor = q.lead.p2() if q.led_by_human() else _center(near)
+		q.lag = 0.0
+		for u in near:
+			q.lag = maxf(q.lag, u.p2().distance_to(q.lead.p2()))
+		var apart: int = q.standing().size() - near.size()
+		q.wait = apart > near.size()          # a maioria está voltando: espera por ela
+		q.fallen = null
+		for u in q.men:
+			if is_instance_valid(u) and u.down and u.p2().distance_to(q.anchor) < 45.0 and (q.fallen == null or game.downed[u].left < game.downed[q.fallen].left) \
+					and q.bots.any(func(b: Bot) -> bool: return b.rescue == u):
+				q.fallen = u
+	if live.is_empty():
 		return
-	phase = int(now() / 5.0) % 2
 	if game.mode == "dominio":
-		_split(bots)
+		_split(live)
 	else:
-		_split_hunt(bots)
+		_split_hunt(live)
 	var pinged: Cell = null
 	if now() - ping_t < 20.0:
 		var best := INF
-		for q: Cell in cells:
-			var d := _center(q.bots).distance_to(ping)
+		for q: Cell in live:
+			var d := q.anchor.distance_to(ping)
 			if d < best:
 				best = d
 				pinged = q
 	var all := recent(18.0)
-	for q: Cell in cells:
-		var c := _center(q.bots)
+	for q: Cell in live:
+		var c := q.anchor
 		var cs := all.filter(func(k: Dictionary) -> bool:
 			return k.pos.distance_to(c) < 68.0 or q.flag >= 0 and k.pos.distance_to(game.flags[q.flag].pos) < 30.0 and c.distance_to(k.pos) < 85.0)
 		if q == pinged:
-			cs.append({"pos": ping, "t": ping_t, "err": 3.0})
+			cs.append({"pos": ping, "t": ping_t, "err": 3.0, "y": game.world.height(ping.x, ping.y)})
+		# separado do esquadrão: corre para se juntar
+		var here: Array = []
+		for b: Bot in q.bots:
+			if b != q.lead and b.p2().distance_to(c) > LOST:
+				b.order("seguir", q.lead.p2(), q.lead.p2())
+			else:
+				here.append(b)
 		if cs.is_empty():
 			q.focus = Vector2.INF
-			_advance(q, c)
+			_advance(q, here)
 		else:
-			_engage(q, c, cs)
+			_engage(q, here, c, cs)
 
-## Domínio: escolhe quais bandeiras disputar e quem vai para cada uma.
-func _split(bots: Array) -> void:
-	var n := bots.size()
-	var c := _center(bots)
-	var count := clampi(ceili(n / 3.0), 1, game.flags.size())
-	var rank := []
-	for i in game.flags.size():
-		var f: Dictionary = game.flags[i]
+## Domínio: que bandeira cada esquadrão disputa. Dois só vão à mesma quando não sobra outra que valha.
+func _split(live: Array) -> void:
+	var worth := []
+	for f: Dictionary in game.flags:
 		var near := 0
 		for k in recent(12.0):
 			if k.pos.distance_to(f.pos) < 38.0:
@@ -152,98 +306,81 @@ func _split(bots: Array) -> void:
 		else:
 			s = 1.25 + (0.25 if f.owner == -1 else 0.0) + 0.3 * maxf(0.0, mine) - 0.08 * near
 			s -= f.pos.distance_to(game.base(id)) / (game.world.half * 4.4)
-		var by := INF
-		for b: Bot in bots:
-			by = minf(by, b.p2().distance_to(f.pos))
-		s -= by / (game.world.half * 2.7)
-		for q: Cell in cells:
-			if q.flag == i:
-				s += 0.35                # não abandonar o que já começou
-		rank.append([s, i])
-	rank.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
-	var pick := rank.slice(0, count).map(func(r: Array) -> int: return r[1])
-	var keep := {}
-	for q: Cell in cells:
-		if q.flag in pick:
-			keep[q.flag] = q
-	cells = []
-	for i: int in pick:
-		var q: Cell = keep.get(i, Cell.new())
-		q.flag = i
-		q.bots = []
-		cells.append(q)
-	# cada bot vai para a mais próxima com vaga; trocar de grupo custa
+		worth.append(s)
+	var taken := {}
 	var pairs := []
-	for b: Bot in bots:
-		for q: Cell in cells:
-			var f: Dictionary = game.flags[q.flag]
-			var d: float = b.p2().distance_to(f.pos)
-			pairs.append([d * (0.55 if b.cell == q else 1.0) + (18.0 if f.owner == id else 0.0), b, q])
-	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	var cap := ceili(float(n) / cells.size())
+	for q: Cell in live:
+		if q.led_by_human():              # quem conduz escolhe: cuida da bandeira em que ele está
+			q.flag = -1
+			for i in game.flags.size():
+				if game.flags[i].pos.distance_to(q.anchor) < 25.0:
+					q.flag = i
+					taken[i] = 1
+			continue
+		for i in game.flags.size():
+			pairs.append([worth[i] - q.anchor.distance_to(game.flags[i].pos) / (game.world.half * 2.0) + (0.35 if q.flag == i else 0.0), q, i])
 	var done := {}
-	for p in pairs:
-		if not done.has(p[1]) and p[2].bots.size() < cap:
-			done[p[1]] = true
-			p[2].bots.append(p[1])
-			p[1].cell = p[2]
-	cells = cells.filter(func(q: Cell) -> bool: return not q.bots.is_empty())
+	while done.size() < live.size() and not pairs.is_empty():
+		var best: Array = []
+		var top := -INF
+		for p: Array in pairs:
+			var v: float = p[0] - 0.7 * taken.get(p[2], 0)
+			if v > top:
+				top = v
+				best = p
+		best[1].flag = best[2]
+		taken[best[2]] = taken.get(best[2], 0) + 1
+		done[best[1]] = true
+		pairs = pairs.filter(func(p: Array) -> bool: return p[1] != best[1])
 
-## Eliminação: um grupo, ou dois varrendo lados diferentes.
-func _split_hunt(bots: Array) -> void:
-	var count := 1 if bots.size() < 5 else 2
-	while cells.size() < count:
-		cells.append(Cell.new())
-	cells.resize(count)
-	bots.sort_custom(func(a: Bot, b: Bot) -> bool: return a.id < b.id)
-	for i in count:
-		cells[i].bots = []
-	for i in bots.size():
-		var q: Cell = cells[i % count]
-		q.bots.append(bots[i])
-		bots[i].cell = q
-	for i in count:
-		var q: Cell = cells[i]
-		var c := _center(q.bots)
+## Eliminação: cada esquadrão varre um lado.
+func _split_hunt(live: Array) -> void:
+	for i in live.size():
+		var q: Cell = live[i]
 		if q.hunt == Vector2.INF:
-			q.hunt = game.base(1 - id) * 0.15 + Vector2((i * 2 - count + 1) * 0.4 * game.world.half, 0)
-		elif c.distance_to(q.hunt) < 15.0:
+			q.hunt = game.base(1 - id) * 0.15 + Vector2((i * 2 - live.size() + 1) * 0.4 * game.world.half, 0)
+		elif q.anchor.distance_to(q.hunt) < 15.0:
 			q.hunt = legal(Vector2(randf_range(-0.75, 0.75), randf_range(-0.75, 0.75)) * Nav.LIM)
 
-## Sem contato: avançar por lances. Metade anda, metade cobre.
-func _advance(q: Cell, c: Vector2) -> void:
-	var bots := q.bots
-	var dom := q.flag >= 0
-	var obj: Vector2 = game.flags[q.flag].pos if dom else q.hunt
-	var own: bool = dom and game.flags[q.flag].owner == id
-	var enemy := (game.base(1 - id) - obj).normalized()
-	var d := (obj - c).normalized() if obj.distance_to(c) > 6.0 else enemy
-	var n := bots.size()
-	for i in n:
+## Círculo de vigia: cada um perto do centro, olhando para um lado diferente.
+func _ring(bots: Array, at: Vector2, front: Vector2, r: float, taken := 0) -> void:
+	var n := bots.size() + taken
+	for i in bots.size():
+		var a := front.rotated(((i + taken + 1) / 2) * TAU / maxi(n, 2) * (1.0 if (i + taken) % 2 else -1.0))
 		var b: Bot = bots[i]
-		var lane := (i - (n - 1) * 0.5)
-		if dom and (own or b.p2().distance_to(obj) < 14.0) and b.p2().distance_to(obj) < 45.0:
-			if not own and i < 2:
-				b.order("segurar", obj + enemy.rotated(lane * 1.2) * 3.5, obj + enemy.rotated(lane * 1.2) * 45.0)   # quem captura fica no círculo
-				continue
-			# defender em leque: cada um segura um ângulo diferente
-			var a := enemy.rotated(lane * 2.4 / maxi(n, 2))
-			var back := 15.0 if b.cls == "dmr" else (3.0 if i % 3 == 0 else 9.0)
-			b.order("segurar", obj + (a * back if b.cls != "sniper" else -enemy * 14.0 + a.orthogonal() * lane * 3.0), obj + a * 45.0)
-			continue
-		var depth := {"sniper": -16.0, "dmr": -9.0, "support": -5.0}.get(b.cls, 0.0) as float
-		if dom and n < 3:
-			depth *= 0.4
-		var to := obj + d.orthogonal() * lane * 7.0 + d * depth
-		if not dom:
-			to = c + d * minf(30.0, c.distance_to(obj)) + d.orthogonal() * lane * 8.0 + d * depth
-		if i % 2 == phase or b.p2().distance_to(to) > 38.0 or n < 2 or game.clock < 9.0:
-			b.order("avançar", to, to + d * 30.0)
-		else:
-			b.order("cobrir", b.p2(), b.p2() + d.rotated(clampf(lane * 0.3, -0.8, 0.8)) * 40.0)
+		b.room = 5.0
+		b.order("segurar", at + a * r, at + a * 45.0)
 
-func _engage(q: Cell, c: Vector2, cs: Array) -> void:
-	var bots := q.bots.duplicate()
+## Sem contato: o esquadrão anda junto atrás de quem conduz e, parado, fecha um círculo de vigia.
+func _advance(q: Cell, bots: Array) -> void:
+	var dom := q.flag >= 0
+	if q.fallen:                         # um dos nossos caiu: todos em volta dele
+		var guard := bots.filter(func(b: Bot) -> bool: return b.rescue != q.fallen)
+		_ring(guard, q.fallen.p2(), q.dir, 4.0)
+		return
+	if q.led_by_human():
+		if q.still > 1.5:
+			_ring(bots, q.lead.p2(), q.dir, 4.5, 1)      # quem conduz cuida da frente
+		else:
+			for b: Bot in bots:
+				b.order("seguir", q.lead.p2(), q.lead.p2())
+		return
+	var obj: Vector2 = game.flags[q.flag].pos if dom else q.hunt
+	if q.wait and (not dom or q.anchor.distance_to(obj) > Match.FLAG_R):
+		_ring(bots, q.anchor, (obj - q.anchor).normalized(), 3.5)
+		return
+	if dom and q.lead.p2().distance_to(obj) < 12.0:
+		var here := bots.filter(func(b: Bot) -> bool: return b.p2().distance_to(obj) < 22.0)
+		_ring(here, obj, (game.base(1 - id) - obj).normalized(), 5.0)
+		bots = bots.filter(func(b: Bot) -> bool: return not b in here)
+	for b: Bot in bots:
+		if b == q.lead:
+			b.order("avançar", obj, obj + q.dir * 30.0)
+		else:
+			b.order("seguir", q.lead.p2(), q.lead.p2())
+
+## Em contato: o esquadrão se desloca em bloco (o centro anda para o foco ou para a bandeira) e cada um luta a até LEASH dele.
+func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 	var flag: Vector2 = game.flags[q.flag].pos if q.flag >= 0 else Vector2.INF
 	# foco: contato fresco, perto de nós e acompanhado
 	var best := -INF
@@ -265,13 +402,27 @@ func _engage(q: Cell, c: Vector2, cs: Array) -> void:
 	var focus := q.focus
 	var d := (focus - c).normalized()
 	var n := bots.size()
+	var mid := c
+	if q.fallen:
+		mid = q.fallen.p2()
+	elif not q.led_by_human() and not q.wait:
+		if flag != Vector2.INF and game.flags[q.flag].owner != id and c.distance_to(flag) > 6.0:
+			mid = c + (flag - c).limit_length(11.0)
+		elif flag == Vector2.INF or c.distance_to(focus) < 30.0 or c.distance_to(flag) < 20.0:
+			mid = c + d * clampf(c.distance_to(focus) - 27.0, -9.0, 11.0)
+	var by_mid := func(p: Vector2) -> Vector2: return legal(mid + (p - mid).limit_length(LEASH))
+	for b: Bot in bots:
+		b.room = 8.0
+	if q.fallen:
+		bots = bots.filter(func(b: Bot) -> bool: return b.rescue != q.fallen)
+		n = bots.size()
 	bots.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().distance_to(focus) < b.p2().distance_to(focus))
 	var supp: Array = []
 	var flank: Array = []
 	var hold: Array = []
-	# parte do grupo vai para a bandeira mesmo sob contato
-	if flag != Vector2.INF and n > 1:
-		var need := maxi(1, roundi(n * (0.25 if game.flags[q.flag].owner == id else 0.4)))
+	# perto da bandeira, parte do esquadrão entra nela mesmo sob contato
+	if flag != Vector2.INF and n > 1 and not q.fallen and mid.distance_to(flag) < LEASH + 4.0:
+		var need := maxi(1, roundi(n * (0.25 if game.flags[q.flag].owner == id else 0.5)))
 		var by_flag := bots.filter(func(b: Bot) -> bool: return b.cls != "sniper" and b.task != "flanquear")
 		by_flag.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().distance_to(flag) < b.p2().distance_to(flag))
 		for b: Bot in by_flag.slice(0, need):
@@ -290,7 +441,10 @@ func _engage(q: Cell, c: Vector2, cs: Array) -> void:
 	for b: Bot in bots:                 # quem já flanqueia continua, para não hesitar no meio do caminho
 		if b.task == "flanquear" and b.supp < 0.6:
 			flank.append(b)
-	var want_f := 0 if n < 2 else (1 if n < 5 else ceili(n * 0.34))
+	# flanco em dupla, só com o esquadrão inteiro e ninguém no chão; com uma pessoa conduzindo, os bots ficam com ela
+	var want_f := 2 if n >= 4 and not q.fallen and not q.led_by_human() and not q.wait else 0
+	if want_f == 0:
+		flank.clear()
 	var want_s := maxi(1, ceili(n * 0.3))
 	for b: Bot in bots:
 		if b in supp or b in flank:
@@ -299,7 +453,7 @@ func _engage(q: Cell, c: Vector2, cs: Array) -> void:
 			hold.append(b)
 		elif supp.size() < want_s and b.sees_focus():
 			supp.append(b)
-		elif flank.size() < want_f and b.cls == "assault" and b.supp < 0.4:
+		elif flank.size() < want_f and b.cls != "support" and b.supp < 0.4:
 			flank.append(b)
 		elif supp.size() < want_s and b.cls != "dmr":
 			supp.append(b)
@@ -321,16 +475,14 @@ func _engage(q: Cell, c: Vector2, cs: Array) -> void:
 		q.side = -1.0 if score[-1.0] < score[1.0] else 1.0
 		q.side_t = now()
 	for i in supp.size():
-		supp[i].order("suprimir", legal(focus - d * supp[i].ideal()) + d.orthogonal() * (i * 9.0 - supp.size() * 4.0) * -q.side, focus)
+		supp[i].order("suprimir", by_mid.call(focus - d * supp[i].ideal() + d.orthogonal() * (i * 7.0 - supp.size() * 3.0) * -q.side), focus)
 	for i in flank.size():
-		var s := q.side if i < 2 or flank.size() < 4 else -q.side      # com gente sobrando, pinça
-		flank[i].flank(focus, d, s, i)
+		flank[i].flank(focus, d, q.side, i)
 	for i in hold.size():
 		var b: Bot = hold[i]
-		# cobre o foco e também o lado por onde o inimigo pode contornar
-		var a := (i % 3 - 1) * 0.45
-		var face := b.p2() + (focus - b.p2()).rotated(a)
-		b.order("segurar", legal(focus - d * b.ideal()) + d.orthogonal() * (i * 11.0 - hold.size() * 5.0), face if i > 0 else focus)
+		# o primeiro cobre o foco; os outros, os lados e as costas do esquadrão
+		var a: float = [0.0, 1.3, -1.3, PI][(i + (0 if supp.is_empty() else 1)) % 4] * q.side
+		b.order("segurar", by_mid.call(focus - d * b.ideal() + d.orthogonal() * (i * 8.0 - hold.size() * 4.0)), b.p2() + d.rotated(a) * 40.0)
 
 ## Ponto permitido: dentro do mapa e fora do spawn adversário.
 func legal(p: Vector2) -> Vector2:

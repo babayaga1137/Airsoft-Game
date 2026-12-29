@@ -50,7 +50,7 @@ func _ready() -> void:
 	board.bbcode_enabled = true
 	board.fit_content = true
 	board.scroll_active = false
-	board.custom_minimum_size = Vector2(760, 0)
+	board.custom_minimum_size = Vector2(860, 0)
 	board.set_anchors_and_offsets_preset(PRESET_CENTER)
 	board.grow_horizontal = GROW_DIRECTION_BOTH
 	board.grow_vertical = GROW_DIRECTION_BOTH
@@ -152,13 +152,13 @@ func _match_text() -> void:
 	if game.player and not game.player.alive and game.respawn.has(game.player):
 		top.text += "\nVocê volta em %d s" % ceili(game.respawn[game.player])
 	if board.visible:
-		var s := "[table=5]"
-		for h in ["Jogador", "Classe", "Hits dados", "Hits levados", "Situação"]:
+		var s := "[table=6]"
+		for h in ["Jogador", "Esquadrão", "Classe", "Hits dados", "Hits levados", "Situação"]:
 			s += "[cell padding=6,3,26,3][color=#9aa7b2]%s[/color][/cell]" % h
 		for q in game.squads:
 			for u in q.units:
 				var c := "#" + Match.COLORS[q.id].to_html(false)
-				for x in ["[color=%s]%s[/color]" % [c, u.nick], Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else "eliminado"))]:
+				for x in ["[color=%s]%s[/color]" % [c, u.nick], q.cell_of(u).name if q.cell_of(u) else "", Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else "eliminado"))]:
 					s += "[cell padding=6,2,26,2]%s[/cell]" % x
 		board.text = s + "[/table]"
 
@@ -269,7 +269,7 @@ func _match_draw() -> void:
 			var s := cam.unproject_position(p)
 			if not Rect2(Vector2.ZERO, size).has_point(s):
 				continue
-			var col := Match.COLORS[game.my_team()]
+			var col := MATE if u in _mates() else Match.COLORS[game.my_team()]
 			draw_colored_polygon(PackedVector2Array([s, s + Vector2(-5, -8), s + Vector2(5, -8)]), col)
 			if talking.get(u, 0.0) > 0.03:
 				draw_arc(s + Vector2(0, -4), 11.0, 0, TAU, 20, Color("7ee081"), 2.0, true)
@@ -288,6 +288,7 @@ func _match_draw() -> void:
 		draw_string(font, Vector2(size.x - w - 20, y - 20), f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, c)
 		y -= 21.0
 	_minimap(font)
+	_squad(font)
 	if mic >= 0.0:
 		var c := Vector2(size.x - 24, 212) if touch else Vector2(size.x - 234, size.y - 30)
 		draw_circle(c, 6.0 + minf(mic, 0.5) * 16.0, Color(0.9, 0.2, 0.15, 0.35))
@@ -300,6 +301,51 @@ func _text(font: Font, at: Vector2, s: String, fs: int, col: Color, w: float) ->
 	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, col)
 
 const RED := Color("ff4a32")
+const MATE := Color("6fdc8c")            ## o seu esquadrão
+
+func _mates() -> Array:
+	var q := game.squads[game.my_team()].cell_of(player)
+	return q.men if q else []
+
+## O seu esquadrão: quem é, classe, situação e a que lado está.
+func _squad(font: Font) -> void:
+	var q := game.squads[game.my_team()].cell_of(player)
+	if q == null or q.men.size() < 2:
+		return
+	var o := Vector2(18, 262 if touch else size.y - 74.0 - 22.0 * q.men.size())
+	if not touch and perf.visible:
+		o.y = maxf(o.y, 180.0)
+	draw_rect(Rect2(o - Vector2(6, 18), Vector2(206, 24 + 22.0 * (q.men.size() - 1))), Color(0.05, 0.06, 0.07, 0.5))
+	_left(font, o, "Esquadrão %s" % q.name, 14, MATE)
+	for u in q.men:
+		if u == player:
+			continue
+		o.y += 22.0
+		var col := Color.WHITE
+		var t := ""
+		if u.gone:
+			col = Color("7d868d")
+			t = "saiu"
+		elif u.down:
+			col = RED
+			t = "abatido %d" % ceili(game.downed[u].left) if game.downed.has(u) and sees_bleed(u) else "abatido"
+		elif not u.alive:
+			col = Color("9aa7b2")
+			t = "fora"
+		_left(font, o, "%s  %s" % [Roster.CLASSES[u.cls].letter, u.nick], 14, col)
+		if t != "":
+			_left(font, o + Vector2(112, 0), t, 13, col)
+		elif player.alive:
+			var v: Vector2 = (u.p2() - player.p2()).rotated(player.yaw)
+			if v.length() > 0.3:
+				v = v.normalized()
+				var c := o + Vector2(172, -5)
+				draw_colored_polygon(PackedVector2Array([c + v * 7.0, c - v * 5.0 + v.orthogonal() * 4.5, c - v * 5.0 - v.orthogonal() * 4.5]), MATE)
+
+func _left(font: Font, at: Vector2, s: String, fs: int, col: Color) -> void:
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
+	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
 const GREEN := Color("7ee081")
 
 ## Cruz de socorro.
@@ -483,7 +529,7 @@ func _minimap(font: Font) -> void:
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:
 			var p: Vector2 = to.call(u.p2())
-			draw_circle(p, 6.5, Match.COLORS[game.my_team()])
+			draw_circle(p, 6.5, MATE.darkened(0.35) if u in _mates() else Match.COLORS[game.my_team()])
 			draw_string(font, p + Vector2(-4, 4), Roster.CLASSES[u.cls].letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.down:

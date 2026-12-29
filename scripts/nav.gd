@@ -103,7 +103,7 @@ static func _inside(o: Dictionary, p: Vector2, m: float) -> bool:
 
 func free_near(p: Vector2) -> Vector2:
 	var c := Vector2i(p.round()).clamp(Vector2i(-LIM + 3, -LIM + 3), Vector2i(LIM - 3, LIM - 3))
-	for r in 6:
+	for r in 14:                     # o miolo de uma casa fechada fica a até uns 7 m da rua
 		for i in range(-r, r + 1):
 			for j in range(-r, r + 1):
 				if maxi(absi(i), absi(j)) == r and grid.is_in_boundsv(c + Vector2i(i, j)) and not grid.is_point_solid(c + Vector2i(i, j)):

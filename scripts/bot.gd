@@ -62,7 +62,8 @@ var buf: Array = []             ## [t, p, yaw, pitch, stance, vel]
 const DELAY := 0.1
 
 # ordem do time
-var cell := Squad.Cell.new()     ## grupo de combate
+var cell := Squad.Cell.new()     ## esquadrão
+var room := 14.0                ## m em volta do posto onde procura abrigo
 var task := ""
 var post := Vector2.ZERO
 var face := Vector2.ZERO
@@ -209,8 +210,8 @@ func flank(f: Vector2, d: Vector2, side: float, i: int) -> void:
 	_wait = 0.0
 	var p := d.orthogonal() * side
 	var me := p2()
-	var near := me.lerp(f, 0.35) + p * (24.0 + i * 5.0)
-	legs_wp = [near, f + p * (21.0 + i * 4.0) - d * 2.0, f + p * 10.0 + d * (2.0 + i * 3.0)]
+	var near := me.lerp(f, 0.3) + p * (16.0 + i * 3.0)      # curto: não se perde do esquadrão
+	legs_wp = [near, f + p * (17.0 + i * 3.0) - d * 5.0, f + p * 10.0]
 
 # ---------- sentidos ----------
 ## k: força do raspão (0 a 1); `heavy`: tiro de Sniper ou DMR.
@@ -318,6 +319,8 @@ func _decide(dt: float) -> void:
 		return
 	if _help(t):
 		return
+	if _rejoin(t):
+		return
 	_try_nade(dt, t)
 	if cov_k != null:
 		var ref := t if t != Vector2.INF else face
@@ -370,6 +373,10 @@ func _decide(dt: float) -> void:
 			return
 	match task:
 		"flanquear": _do_flank(dt)
+		"seguir":
+			if cov_k != null:
+				_leave_cover()
+			_follow_lead()
 		"avançar":
 			if cov_k != null:            # a caminho do próximo abrigo
 				return
@@ -384,7 +391,11 @@ func _decide(dt: float) -> void:
 				_leave_cover()
 				_go(p2() + to * minf(left, 11.0), true)
 			elif left > 3.0:
-				_go(post, left > 16.0)
+				if cell.lead == self and cell.lag > 13.0:      # quem conduz espera os seus
+					dest = Vector2.INF
+					_set_stance("agachado")
+				else:
+					_go(post, left > 16.0 and (cell.lead != self or cell.lag < 8.0))
 			else:
 				_set_stance("agachado")
 		_:
@@ -395,10 +406,33 @@ func _decide(dt: float) -> void:
 					_go(post, true)
 				else:
 					_arrived = true
-					if not _seek(post, t if t != Vector2.INF else face, 14.0, false):
+					if not _seek(post, t if t != Vector2.INF else face, room, false):
 						_go(post, false)
 			elif p2().distance_to(post) < 2.0 or dest == Vector2.INF:
 				_set_stance("deitado" if cls == "sniper" and t != Vector2.INF and p2().distance_to(t) > 30.0 else "agachado")
+
+## O esquadrão se afastou: sai do abrigo e vai atrás dele, a não ser com um adversário em cima.
+func _rejoin(t: Vector2) -> bool:
+	if task == "flanquear" or not is_instance_valid(cell.lead) or cell.lead == self:
+		return false
+	var far := p2().distance_to(cell.lead.p2())
+	if far < (22.0 if cov_k != null or task != "seguir" else 9.0) or supp > 0.6 or seen and (far < 22.0 or p2().distance_to(t) < 30.0):
+		return false
+	_leave_cover()
+	_go(cell.place(self, nav), true)
+	return true
+
+## Anda no lugar que lhe cabe na formação.
+func _follow_lead() -> void:
+	if not is_instance_valid(cell.lead) or cell.lead == self:
+		return
+	var p: Vector2 = cell.place(self, nav)
+	var l := p2().distance_to(p)
+	if l > 1.6:
+		_go(p, l > 4.5 or cell.lead.speed > 2.8)
+	elif cell.still > 0.8:
+		dest = Vector2.INF
+		_set_stance("agachado")
 
 ## Granada perto: larga tudo e corre para longe dela.
 func _flee_nade() -> bool:
@@ -448,7 +482,7 @@ func _help(t: Vector2) -> bool:
 		rescue = null
 		return false
 	var k: Dictionary = game.downed.get(d, {})
-	if k.is_empty() or (supp > 0.6 or seen and p2().distance_to(t) < 30.0) and k.prog <= 0.0 and k.left > 8.0:
+	if k.is_empty() or (supp > 0.6 or seen and p2().distance_to(t) < (18.0 if d in cell.men else 30.0)) and k.prog <= 0.0 and k.left > 8.0:
 		return false                         # primeiro se defende
 	if reload_t > 0.0:
 		return false
@@ -529,13 +563,13 @@ func _adjust_post(t: Vector2) -> void:
 	# abrigo ficou longe do posto, ou não dá para ver nada dele: procurar outro
 	if supp > 0.35 or _cov_cd > 0.0:
 		return
-	if p2().distance_to(post) > 24.0 and task != "flanquear" and not seen:
+	if p2().distance_to(post) > 15.0 and task != "flanquear" and not seen:
 		_leave_cover()
 		_arrived = false
 	elif _blind > 22 and t != Vector2.INF and task != "cobrir":
 		_blind = 0
 		_leave_cover()
-		_seek(post.lerp(t, 0.15), t, 16.0, false)
+		_seek(post.lerp(t, 0.15), t, 11.0, false)
 
 func _do_flank(dt: float) -> void:
 	if legs_wp.is_empty() or stage >= legs_wp.size():
@@ -647,6 +681,8 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 		for u in squad.units:
 			if u != self and is_instance_valid(u) and u.alive and u.p2().distance_to(h) < 3.5:
 				c += 6.0
+		if is_instance_valid(cell.lead) and task != "flanquear":      # abrigo longe do esquadrão vale menos
+			c += maxf(0.0, h.distance_to(cell.anchor) - 12.0) * 1.2
 		if c < best:
 			best = c
 			pick = k
@@ -759,6 +795,8 @@ func _aim(dt: float) -> void:
 		var f := face
 		if dest != Vector2.INF and task in ["avançar", "flanquear"] and _pi < path.size() and cell.focus == Vector2.INF:
 			f = path[_pi] + (path[_pi] - p2()) * 4.0
+		elif task == "seguir" and cell.focus == Vector2.INF:      # em marcha, cada um olha para um lado
+			f = p2() + cell.dir.rotated(Squad.Cell.arc(cell.slot(self))) * 30.0
 		var a := (f - p2()).rotated(sin(squad.now() * 0.7 + get_instance_id() % 9) * 0.22) if speed < 0.3 else f - p2()
 		if a.length() > 0.5:
 			pt = _w3(p2() + a.normalized() * 30.0, 1.2)
