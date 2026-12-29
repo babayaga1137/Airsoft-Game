@@ -12,15 +12,36 @@ No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, F3 abre o ho
 
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
-Todos usam o mesmo `AirsoftSim.html`. Quem cria deve manter a janela visível.
-O microfone é obrigatório e fica aberto no saguão e na partida. Na partida, a voz perde volume com a distância e some a 45 m, para os dois times.
+Todos abrem o mesmo endereço (servidor próprio, abaixo) ou o mesmo arquivo `servidor/AirsoftSim.html`, no Firefox ou no Chrome. Quem cria deve manter a janela visível.
+Se a conexão falhar, uma faixa no alto mostra a etapa e o botão "Copiar detalhes".
+O microfone é opcional: sem ele, a pessoa joga e ouve os outros. Com ele, fica aberto no saguão e na partida. Na partida, a voz perde volume com a distância e some a 45 m, para os dois times.
 
 ## Celular e tablet
 Na horizontal, com controles de toque: o polegar esquerdo anda (até o fim, corre), o direito olha. O jogo entra sozinho no modo leve: resolução limitada, sem sombras e com neblina mais próxima. O mapa e a física são os mesmos.
 
 ## Versão para navegador
-`AirsoftSim.html` abre com dois cliques no Chrome ou Edge, sem instalar nada. Para gerar de novo:
-Projeto > Exportar > Navegador (o Godot pede para baixar os modelos de exportação) e sirva a pasta por HTTP.
+`servidor/AirsoftSim.html` abre com dois cliques no Firefox ou no Chrome, sem instalar nada. Aberto assim, usa o serviço público de salas do PeerJS.
+Depois de mudar o jogo ou `web/net.js`, gere de novo, com o Godot 4.8 e os modelos de exportação instalados:
+
+```
+godot --headless --path . --import
+mkdir -p /tmp/web
+godot --headless --path . --export-release Navegador /tmp/web/index.html
+python3 tools/monta_html.py /tmp/web servidor/AirsoftSim.html
+```
+
+## Servidor próprio (Railway)
+`servidor/` entrega a página, junta os jogadores pelo código da sala e, se as duas redes não se ligam direto em 7 s, passa os dados do jogo. A voz é sempre direta entre os navegadores: em redes bloqueadas ela pode não funcionar.
+
+Testar no computador: `cd servidor && npm ci && npm start` e abra http://localhost:8080.
+
+No Railway:
+1. New Project > Deploy from GitHub repo > este repositório. O `Dockerfile` da raiz é detectado sozinho.
+2. Settings > Networking > Generate Domain. Esse é o endereço para mandar aos amigos.
+3. Settings > Deploy > Healthcheck Path: `/saude`.
+4. Mantenha uma réplica só, porque as salas ficam na memória. Cada nova publicação derruba as partidas em andamento.
+
+Nenhuma variável é obrigatória: `PORT` vem do Railway e `MAX_CONN` (padrão 300) limita as conexões.
 
 ## O que a física calcula
 Cada BB é uma esfera rígida com posição, velocidade e rotação, integrada por Runge-Kutta 4 (laboratório a 240 Hz; suas BBs a 120 Hz; BBs de bots a 30 Hz, com erro abaixo de 0,1 mm).
@@ -67,5 +88,5 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados com o modelo de voz Chatterbox (Resemble AI, licença MIT) por `tools/gritos.py` e `tools/abafa.py` (versão distante): para usar gravações próprias, troque os WAV mantendo os nomes.
 - Sons das réplicas: `tools/tiros.py`, a partir de `tools/fontes/`. Autores e licenças em `CREDITOS.md`
 - Toque: `touch.gd`
-- Voz e sala: `net.gd` e `web/net.js`
+- Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`

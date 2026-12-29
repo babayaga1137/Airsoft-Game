@@ -48,7 +48,7 @@ func _ready() -> void:
 	_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_msg.custom_minimum_size = Vector2(440, 66)
 	v.add_child(_msg)
-	_label(v, "O microfone é obrigatório e fica aberto o tempo todo, no saguão e na partida. Na partida, quem está perto ouve, dos dois times; a voz some a 45 m.", 15, Color("ffb37a")).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(v, "O microfone é opcional: sem ele, você joga e ouve os outros. Com ele, fica aberto o tempo todo, no saguão e na partida. Na partida, quem está perto ouve, dos dois times; a voz some a 45 m.", 15, Color("ffb37a")).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label(v, "Todos precisam do mesmo arquivo do jogo. Quem cria a sala deve manter a janela visível. A conexão é direta entre os computadores.", 13, Color("9aa7b2")).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_button(v, "Voltar", func() -> void: back.emit())
 	var c := ConfigFile.new()

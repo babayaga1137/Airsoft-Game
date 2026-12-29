@@ -1,0 +1,5 @@
+*
+!servidor/package.json
+!servidor/package-lock.json
+!servidor/server.js
+!servidor/AirsoftSim.html

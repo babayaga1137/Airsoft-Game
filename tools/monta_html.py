@@ -1,11 +1,18 @@
-import gzip,base64,json,re
-w='/home/claude/web/'
+"""Junta a exportação Web do Godot e web/net.js em uma página só.
+Uso, na pasta do projeto:
+  godot --headless --path . --import
+  godot --headless --path . --export-release Navegador /tmp/web/index.html
+  python3 tools/monta_html.py /tmp/web servidor/AirsoftSim.html"""
+import gzip,base64,json,sys
+from pathlib import Path
+if len(sys.argv)!=3: sys.exit(__doc__)
+w=sys.argv[1].rstrip('/')+'/'
 rd=lambda f,m='rb':open(w+f,m).read()
-gz=lambda f:base64.b64encode(gzip.compress(rd(f),9)).decode()
+gz=lambda f:base64.b64encode(gzip.compress(rd(f),9,mtime=0)).decode()
 size={"index.pck":len(rd('index.pck')),"index.wasm":len(rd('index.wasm'))}
 js=rd('index.js').decode().replace('</script','<\\/script')
 work={f:rd(f).decode() for f in ['index.audio.worklet.js','index.audio.position.worklet.js']}
-netjs=open('/home/claude/AirsoftSim/web/net.js').read().replace('</script','<\\/script')
+netjs=(Path(__file__).parent.parent/'web/net.js').read_text(encoding='utf-8').replace('</script','<\\/script')
 cfg={"args":[],"canvasResizePolicy":2,"executable":"index","fileSizes":size,"focusCanvas":True,"gdextensionLibs":[],"emscriptenPoolSize":8,"godotPoolSize":4}
 html='''<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>AirsoftSim</title>
@@ -56,7 +63,7 @@ over('A placa de vídeo derrubou o jogo. Feche outras abas ou cópias do jogo ab
 let bus=null;try{bus=new BroadcastChannel('airsoftsim');bus.onmessage=()=>{if(!on||window.airsoftNet&&window.airsoftNet.busy())return;freed=true;on=false;
 try{cv.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()}catch(x){}over('O jogo foi aberto em outra janela.')}}catch(x){}
 const st=document.getElementById('st'),tx=document.getElementById('tx'),pg=document.getElementById('pg');
-const fail=e=>{console.error(e);pg.hidden=true;tx.textContent='Não consegui abrir o jogo neste navegador. Tente o Chrome ou o Edge atualizado. Detalhe: '+(e&&e.message||e)};
+const fail=e=>{console.error(e);pg.hidden=true;tx.textContent='Não consegui abrir o jogo neste navegador. Tente o Firefox ou o Chrome atualizado. Detalhe: '+(e&&e.message||e)};
 const miss=Engine.getMissingFeatures({threads:false});
 const go=()=>{document.getElementById('ir').remove();pg.hidden=false;tx.textContent='Preparando o simulador.';bus&&bus.postMessage(1);on=true;
 new Engine(%s).startGame({onProgress:(a,b)=>{if(b>0){pg.max=b;pg.value=a}}}).then(()=>{st.remove();try{const g=cv.getContext('webgl2'),x=g.getExtension('WEBGL_debug_renderer_info');window.airsoftGpu=g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER)}catch(e){}},fail)};
@@ -67,4 +74,4 @@ j=lambda o:json.dumps(o,ensure_ascii=False).replace('</','<\\/')
 parts=html.split('%s')
 out=parts[0]
 for v,p in zip([gz('index.pck'),gz('index.wasm'),j(work),js,netjs,j(cfg)],parts[1:]): out+=v+p
-open(__import__('sys').argv[1] if len(__import__('sys').argv)>1 else '/home/claude/out/AirsoftSim.html','w').write(out);print(len(out)/2**20,'MiB')
+Path(sys.argv[2]).write_text(out,encoding='utf-8');print(len(out)/2**20,'MiB')
