@@ -16,6 +16,8 @@ const SITE_SIDE := [0.54, 0.70] ## afastamento lateral de A e C, fração da mei
 const SITE_SHIFT := 26.0        ## A e C podem ficar até isto mais perto de um dos times, m
 const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Casarão", "serraria": "Serraria", "clareira": "Torres", "trincheira": "Trincheira", "ruina": "Ruína"}
+const COVER := 1.10              ## altura mínima de um cover, m: quem se agacha atrás (Player.LOW) some
+const OVER := 1.42               ## de pé, ainda se atira por cima, m
 const PLACES := {"mata": "Mata", "cidade": "Cidade do Oriente Médio"}
 static var ZONE_R := 30.0       ## área do spawn onde o adversário não pode ficar, m
 
@@ -678,13 +680,37 @@ func _tape() -> void:
 			last = q
 		k.node(self, "", false)
 
+## Chão dos dois lados de um cover baixo, onde alguém se agacha.
+func _tilt(c: Vector2, yaw: float, kind: int) -> Vector2:
+	var d := Vector2(sin(yaw), cos(yaw)) * (1.03 if kind == 1 else 0.67)
+	return Vector2(height(c.x + d.x, c.y + d.y), height(c.x - d.x, c.y - d.y))
+
 ## Barricadas e abrigos, espelhados para nenhum lado levar vantagem.
 ## kind: 0 tábuas, 1 tora, 2 sacos de areia, 3 parede de cabana.
-func _place(x: float, z: float, half: float, h: float, yaw: float, kind: int) -> void:
+func _place(x: float, z: float, half: float, tall: float, yaw: float, kind: int) -> void:
 	for s in ([1.0, -1.0] if absf(z) + absf(x) > 0.1 else [1.0]):
 		var c: Vector2 = Vector2(x, z) * s
 		var y := height(c.x, c.y)
 		var b: Node3D
+		var h := tall
+		var low := h < 1.5
+		if low:                           # em ladeira, tapa também quem se agacha do lado mais alto
+			var g := _tilt(c, yaw, kind)
+			if s > 0.0 and absf(g.x - g.y) > OVER - COVER:      # a cópia espelhada usa o mesmo giro
+				# ladeira forte: gira até os dois lados ficarem quase no mesmo nível
+				var turn := yaw
+				for a: float in [0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.0, -1.0]:
+					var q := _tilt(c, turn + a, kind)
+					if absf(q.x - q.y) < absf(g.x - g.y):
+						g = q
+						yaw = turn + a
+					if absf(g.x - g.y) <= OVER - COVER:
+						break
+			var y1 := maxf(g.x, g.y) - y
+			var y2 := minf(g.x, g.y) - y
+			h = maxf(COVER, minf(COVER + y1, OVER + y2))
+		if kind == 1:
+			h += 0.12                     # a tora fica um pouco enterrada
 		var thick: float = [0.16, h, 0.5, 0.22][kind]
 		if kind == 1:
 			b = _log(half, h * 0.5, Vector3(c.x, y + h * 0.5 - 0.12, c.y))
@@ -716,7 +742,7 @@ func _place(x: float, z: float, half: float, h: float, yaw: float, kind: int) ->
 			add_child(b)
 		b.rotation.y = yaw
 		b.set_meta("tapa", true)          # segura o som (Sfx)
-		var o := {"c": c, "half": Vector2(half, (h * 0.5 if kind == 1 else thick * 0.5)), "n": Vector2(sin(yaw), cos(yaw)), "low": h < 1.5, "tier": 2 if kind >= 2 else 3}
+		var o := {"c": c, "half": Vector2(half, (h * 0.5 if kind == 1 else thick * 0.5)), "n": Vector2(sin(yaw), cos(yaw)), "low": low, "tier": 2 if kind >= 2 else 3}
 		obstacles.append(o)
 		_forts.append(o)
 
@@ -781,10 +807,10 @@ func _log(half: float, r: float, p: Vector3) -> Node3D:
 	n.rotation.z = PI * 0.5
 	var mi := MeshInstance3D.new()
 	var c := CylinderMesh.new()
-	c.top_radius = r * 0.92
+	c.top_radius = r * 0.98
 	c.bottom_radius = r
 	c.height = half * 2.0
-	c.radial_segments = 11
+	c.radial_segments = 16
 	c.material = mat(Color("4d3d2e"))
 	mi.mesh = c
 	n.add_child(mi)
