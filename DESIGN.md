@@ -69,7 +69,16 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Tamanhos (meia largura): pequeno cerca de 80 m, médio 95, grande 110, enorme 125.
 - Peso: até cerca de 370 mil triângulos por vista, contra 440 a 780 mil na mata.
 - Conferência em 24 partidas simuladas de 8 x 8, já com esquadrões: Azul 14, Amarelo 10. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 21% dos do vencedor; na mata, 66% em 8 partidas).
-- Cenário novo: seguir o contrato de `City` (plan() e raise()) e entrar em `World.PLACES`.
+- Cenário novo: seguir o contrato de `City` (plan() e raise()), como faz `Factory`, e entrar em `World.PLACES`.
+
+## Cenário "Fábrica abandonada" (`factory.gd`, `galpao.gd`, `predio.gd`)
+- Cada partida sorteia uma fábrica nova, igual a si mesma girada 180 graus. Nunca faltam: um grande galpão, lotes de mata, construções e lotes de entulho (`Factory.NEED`). O resto dos lotes é sorteado (`MORE`).
+- Galpão no centro (ponto B): de 36 x 22 m no mapa pequeno a 52 x 28 m no médio, 60 x 32 no grande e 68 x 36 no enorme, atravessado ou apontado para os spawns. Seis portões, portas, janelas, pilares que servem de abrigo, telhado em dentes de serra com telhas faltando e, em dois cantos opostos, uma sala com mezanino e escada. Por dentro, um de três temas: produção, depósito ou desmonte.
+- Em volta, ruas de 4 m nos dois sentidos separam os lotes: mata, prédios (almoxarifado, escritório, subestação, ruína, telheiro, casebre, torre), entulho, pátio de carga e tanques. Muros quebrados e caminhões cortam as ruas: num mapa médio medido, a vista ao longo delas tem mediana de 9 a 10 m, 90% até 20 m e máximo de 27 m.
+- Pontos A e C: Silos, Pátio de Carga, Ferro-velho ou Caldeiras, sorteado e igual dos dois lados.
+- Todo cover baixo tem de 1,10 a 1,42 m. As faces dos objetos encostam na malha dos caminhos (`Factory._settle`), senão os bots atravessariam as quinas.
+- Meia largura: pequeno cerca de 72 m, médio 86, grande 100, enorme 116. Peso: até cerca de 820 mil triângulos por vista (mata, 440 a 780 mil).
+@@SIM@@
 
 ## Modos
 - **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.

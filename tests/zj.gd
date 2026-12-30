@@ -21,13 +21,13 @@ func _ready():
 	if only in ["", "3"]: await room()
 	print("FIM"); get_tree().quit()
 func places():
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZJ_MAPA") == "" else [OS.get_environment("ZJ_MAPA")]):
 		for sd in [1, 2, 3, 4, 5, 6]:
 			await begin(place, sd); var h = g.maleta.home; var far = []
 			for t in 2: var r = g.nav.path(g.base(t), Vector2(h.x, h.z)); far.append(r[-1].distance_to(Vector2(h.x, h.z)) if r.size() else INF)
 			ok(far.max() < 1.0 and Vector2(h.x, h.z).length() < 12.0 and absf(h.y - m.world.floor_y(Vector2(h.x, h.z), h.y)) < 0.05, "%s %d (%s): a maleta nasce a %.0f m do centro e os dois times chegam a ela" % [place, sd, m.world.flags[1].name, Vector2(h.x, h.z).length()])
 func zones():                              # as duas zonas ao longo de 5 min, só com as contas
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZJ_MAPA") == "" else [OS.get_environment("ZJ_MAPA")]):
 		for sd in [1, 2, 3]:
 			for size in ["pequeno", "medio"]:
 				await begin(place, sd, {"map": size}); var h = g.hot; var from = h.at[0]; var bad = 0; var shut = 0; var top = 0.0; var gone = 0.0; var still = 0; var n = 0
@@ -93,7 +93,7 @@ func shot(n):
 	get_viewport().get_texture().get_image().save_png("/tmp/zj_%s.png" % n); RenderingServer.render_loop_enabled = false
 func images():
 	get_window().size = Vector2i(1280, 720); RenderingServer.render_loop_enabled = false; m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZJ_MAPA") == "" else [OS.get_environment("ZJ_MAPA")]):
 		await begin(place, 7); m.hud._help_t = 0.01; var c = g.maleta; var o = g.nav.free_near(c.p2() + Vector2(4, 4)); at(p, o); var d = c.p2() - o; p.yaw = atan2(-d.x, -d.y); p.pitch = -0.2; await w(182); await shot(place + "_chao")
 		var ally = g.squads[0].units.filter(func(u): return u != p)[0]; var foe = g.squads[1].units[0]; g.score(0, 23.0); g.score(1, 14.0); at(foe, c.p2()); foe.yaw = p.yaw + 1.2; g.hot.put(g.nav.free_near(p.p2() - d.normalized() * 12.0)); g.hot._way.clear(); await w(178)
 		for i in 5: foe._animate(0.1)

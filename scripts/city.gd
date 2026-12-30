@@ -23,10 +23,14 @@ const CLOTHS: Array[Color] = [Color("b5402f"), Color("2f6f8c"), Color("d29a3c"),
 const PROPS := {"sedan": [2.1, 0.88, false, "metal"], "picape": [2.5, 0.92, false, "metal"], "queimado": [2.1, 0.88, false, "metal"], "van": [2.4, 0.98, true, "metal"],
 	"caminhao": [3.2, 1.15, true, "metal"], "conteiner": [3.0, 1.2, true, "metal"], "muro": [1.25, 0.14, true, "parede"], "mureta": [0.75, 0.14, true, "parede"], "jersey": [1.2, 0.3, false, "parede"],
 	"sacos": [1.4, 0.32, false, "chao"], "tambores": [0.95, 0.32, false, "metal"], "caixotes": [0.95, 0.6, false, "madeira"], "banca": [1.3, 0.5, false, "madeira"],
-	"entulho": [1.2, 0.8, false, "parede"], "pneus": [1.0, 0.36, false, "chao"], "fonte": [1.6, 1.6, false, "parede"], "poste": [0.09, 0.09, true, "madeira"], "palmeira": [0.15, 0.15, true, "madeira"]}
+	"entulho": [1.2, 0.8, false, "parede"], "pneus": [1.0, 0.36, false, "chao"], "fonte": [1.6, 1.6, false, "parede"], "poste": [0.09, 0.09, true, "madeira"], "palmeira": [0.15, 0.15, true, "madeira"],
+	# só na fábrica (factory.gd)
+	"muroquebrado": [1.25, 0.14, true, "parede"], "monte": [1.3, 0.9, false, "parede"], "maquina": [1.5, 0.7, true, "metal"], "esteira": [2.4, 0.5, false, "metal"], "prateleira": [1.6, 0.45, true, "madeira"],
+	"paletes": [0.65, 0.6, false, "madeira"], "bobina": [0.75, 0.75, false, "madeira"], "empilhadeira": [1.3, 0.6, false, "metal"], "cacamba": [1.7, 0.85, false, "metal"], "tubos": [1.5, 1.0, true, "parede"],
+	"escombro": [1.7, 0.85, true, "parede"], "vagao": [4.0, 1.3, true, "metal"], "silo": [2.2, 2.2, true, "metal"], "tanque": [3.0, 1.1, true, "metal"], "chamine": [1.7, 1.7, true, "parede"], "tora": [1.6, 0.56, false, "madeira"]}
 
 ## Objetos que protegem menos (Nav.TIERS): madeira, tambores, pneus e troncos.
-const FRAIL := ["tambores", "caixotes", "banca", "pneus", "poste", "palmeira"]
+const FRAIL := ["tambores", "caixotes", "banca", "pneus", "poste", "palmeira", "prateleira", "paletes", "bobina", "tora"]
 
 static var _mat: StandardMaterial3D
 var world: World
@@ -38,6 +42,10 @@ var rects: Array[Rect2] = []     ## tudo o que é construído, para nada nascer 
 var plazas: Array = []           ## [Rect2, tipo]
 var _fill: Array = []            ## miolos entre casas: [Rect2, altura, cor]
 var _doors: Array[Vector2] = []
+var lane_low := ["caixotes", "banca", "tambores"]           ## o que se sorteia ao longo das ruas
+var road_low := ["sedan", "sedan", "sedan", "picape", "queimado", "jersey", "jersey", "tambores", "caixotes", "pneus", "entulho", "banca"]
+var lane_tall := ["mureta"]
+var road_tall := ["muro", "muro", "van", "caminhao"]
 var _props: Array = []           ## {kind, p, yaw, col, n}
 var _solid := {}                 ## pontos da malha tomados por objetos
 var _kits := {}
@@ -309,10 +317,9 @@ func _line(s: Array, others: Array, down: bool) -> void:
 		var tall := x > next_tall
 		if tall:                         # altos em lados alternados: a rua vira um zigue-zague
 			side = tall_side
-		var kind: String = (["mureta"] if lane else ["muro", "muro", "van", "caminhao"]).pick_random() if tall else \
-			(["caixotes", "banca", "tambores"] if lane else ["sedan", "sedan", "sedan", "picape", "queimado", "jersey", "jersey", "tambores", "caixotes", "pneus", "entulho", "banca"]).pick_random()
+		var kind: String = (lane_tall if lane else road_tall).pick_random() if tall else (lane_low if lane else road_low).pick_random()
 		var i: Array = PROPS[kind]
-		var turn := (kind in ["muro", "mureta", "jersey", "pneus"] or kind == "tambores" and not lane)       # atravessado: tapa quem vem pela rua
+		var turn := (kind.begins_with("mur") or kind in ["jersey", "pneus"] or kind == "tambores" and not lane)       # atravessado: tapa quem vem pela rua
 		var hx: float = i[1] if turn else i[0]
 		var hz: float = i[0] if turn else i[1]
 		var edge: float = 0.05 if kind.begins_with("mur") else 0.12
@@ -559,15 +566,22 @@ func _above() -> void:
 ## Abrigos: de cada lado do objeto só vale se houver espaço para alguém ficar.
 func _covers() -> void:
 	var list := world.obstacles.filter(func(o: Dictionary) -> bool: return o.has("half") and not o.has("wall"))
+	var by := {}                         # objetos e paredes por célula: só interessa o que está perto
+	var put := func(r: Rect2, what: Variant) -> void:
+		for i in range(floori(r.position.x / 8.0), floori(r.end.x / 8.0) + 1):
+			for j in range(floori(r.position.y / 8.0), floori(r.end.y / 8.0) + 1):
+				by.get_or_add(Vector2i(i, j), []).append(what)
+	for o in list:
+		put.call(Rect2(o.c, Vector2.ZERO).grow(o.half.length() + 0.2), o)
+	for r in rects:
+		put.call(r.grow(0.3), r.grow(0.3))
 	for o in list:
 		var bad: Array[Vector2] = []
 		for s: float in [1.0, -1.0]:
 			var h: Vector2 = o.c + o.n * s * (o.half.y + 0.42)
 			var no := absf(h.x) > lim - 0.3 or absf(h.y) > lim - 0.3
-			for r in rects:
-				no = no or r.grow(0.3).has_point(h)
-			for q in list:
-				no = no or q.c != o.c and q.c.distance_squared_to(h) < 16.0 and Nav._inside(q, h, 0.2)
+			for q: Variant in by.get(Vector2i((h / 8.0).floor()), []):
+				no = no or (q.has_point(h) if q is Rect2 else q.c != o.c and Nav._inside(q, h, 0.2))
 			if no:
 				bad.append(o.n * s)
 		o.bad = bad
@@ -754,6 +768,12 @@ func _draw(q: Dictionary) -> void:
 		"palmeira":
 			palm(k, o, 5.6, g)
 			hull.call(Vector3(0.28, 5.4, 0.28), Vector3(0, 2.7, 0))
+		_:
+			_extra(q, k, o, bs, g)
+
+## Objetos de outros cenários.
+func _extra(_q: Dictionary, _k: Kit, _o: Vector3, _bs: Basis, _g: RandomNumberGenerator) -> void:
+	pass
 
 const WOOD_BED := Color("7a5a38")
 

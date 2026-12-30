@@ -25,7 +25,7 @@ func _ready():
 	if img: m = load("res://main.tscn").instantiate(); add_child(m)
 	else: m = make()
 	await w(5); m.menu.visible = false
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("Z_MAPA") == "" else [OS.get_environment("Z_MAPA")]):
 		await begin(place, 7); var q = g.squads[0].cell_of(p); print(place)
 		ok(g.squads[0].cells.map(func(c): return c.men.size()) == [4, 4] and g.squads[1].cells.map(func(c): return c.men.size()) == [4, 4], "  8 x 8: dois esquadrões de 4 em cada time")
 		await w(90); ok(q.lead == p and g.squads[0].cells[1].lead is Bot, "  você conduz o seu; o outro tem um bot à frente")

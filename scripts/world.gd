@@ -1,7 +1,7 @@
 class_name World
 extends Node3D
-## Modos: "estande" (plano, alvos medidos) e "mata" (partida). A partida tem dois cenários (place):
-## "mata" (relevo, araucárias, sub-bosque), montado aqui, e "cidade", montado em city.gd.
+## Modos: "estande" (plano, alvos medidos) e "mata" (partida). A partida tem três cenários (place):
+## "mata" (relevo, araucárias, sub-bosque), montado aqui, "cidade" (city.gd) e "fabrica" (factory.gd).
 
 ## Parâmetros do gerador. Cada partida sorteia um mapa a partir da semente; tudo é
 ## espelhado em relação ao centro, então os dois times jogam no mesmo terreno.
@@ -18,7 +18,7 @@ const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Casarão", "serraria": "Serraria", "clareira": "Torres", "trincheira": "Trincheira", "ruina": "Ruína"}
 const COVER := 1.10              ## altura mínima de um cover, m: quem se agacha atrás (Player.LOW) some
 const OVER := 1.42               ## de pé, ainda se atira por cima, m
-const PLACES := {"mata": "Mata", "cidade": "Cidade do Oriente Médio"}
+const PLACES := {"mata": "Mata", "cidade": "Cidade do Oriente Médio", "fabrica": "Fábrica abandonada"}
 static var ZONE_R := 30.0       ## área do spawn onde o adversário não pode ficar, m
 
 ## Pisos com som próprio (Sfx). Os quatro primeiros também são chão da mata; os outros, só construídos.
@@ -186,9 +186,9 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 	_cover.frequency = 0.022
 	ZONE_R = 30.0
 	if mode == "mata":
-		if opt.get("place", "") == "cidade":
-			place = "cidade"
-			city = City.new(self)
+		if opt.get("place", "") in ["cidade", "fabrica"]:
+			place = opt.place
+			city = Factory.new(self, bbs) if place == "fabrica" else City.new(self)
 			city.plan(opt)
 		else:
 			_plan(opt)
@@ -301,6 +301,15 @@ func _light() -> void:
 		env.fog_light_color = Color(0.82, 0.80, 0.74)
 		env.fog_sky_affect = 0.25
 		env.fog_density = 0.013 if light else 0.005
+	if place == "fabrica":                # céu nublado, luz fria
+		sun.rotation_degrees = Vector3(-50, 35, 0)
+		sun.light_energy = 0.95
+		sun.light_color = Color(1.0, 0.95, 0.86)
+		env.background_color = Color(0.70, 0.75, 0.77)
+		env.ambient_light_color = Color(0.72, 0.76, 0.78)
+		env.ambient_light_energy = 0.62
+		env.fog_light_color = Color(0.68, 0.73, 0.74)
+		env.fog_density = 0.014 if light else 0.0065
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -559,14 +568,6 @@ func _multi(mesh: Mesh, color: Color, xf: Array[Transform3D], vary := 0.12, two_
 
 func _forest(bbs: BBManager) -> void:
 	_fort()
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.75; trunk.bottom_radius = 1.0; trunk.height = 1.0
-	trunk.radial_segments = 9; trunk.rings = 1
-	var crown := CylinderMesh.new()          # copa em taça da araucária
-	crown.top_radius = 1.0; crown.bottom_radius = 0.35; crown.height = 1.0
-	crown.radial_segments = 10; crown.rings = 1
-	var tuft := SphereMesh.new()
-	tuft.radius = 1.0; tuft.height = 2.0; tuft.radial_segments = 7; tuft.rings = 4
 	var leaf := _leaf_cluster()
 	var t: Array[Transform3D] = []
 	var c: Array[Transform3D] = []
@@ -619,10 +620,7 @@ func _forest(bbs: BBManager) -> void:
 			var p := Vector3(x * m, y, z * m)
 			bush.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * r), p))
 			bbs.add_leaf(p, r)
-	_multi(trunk, Color(0.30, 0.24, 0.19), t, 0.12, false, 200.0)
-	_multi(crown, Color(0.13, 0.24, 0.13), c, 0.12, false, 200.0)
-	_multi(tuft, Color(0.20, 0.33, 0.14), small, 0.12, false, 200.0)
-	_multi(leaf, Color(0.20, 0.32, 0.12), bush, 0.2, true, 105.0)
+	draw_trees(t, c, small, bush, leaf)
 	# limites
 	for s in [-1.0, 1.0]:
 		for ax in 2:
@@ -638,6 +636,21 @@ func _forest(bbs: BBManager) -> void:
 			add_child(w)
 
 	_tape()
+
+## Troncos, copas em taça das araucárias, copas das árvores finas e arbustos.
+func draw_trees(t: Array[Transform3D], c: Array[Transform3D], small: Array[Transform3D], bush: Array[Transform3D], leaf: ArrayMesh) -> void:
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.75; trunk.bottom_radius = 1.0; trunk.height = 1.0
+	trunk.radial_segments = 9; trunk.rings = 1
+	var crown := CylinderMesh.new()          # copa em taça da araucária
+	crown.top_radius = 1.0; crown.bottom_radius = 0.35; crown.height = 1.0
+	crown.radial_segments = 10; crown.rings = 1
+	var tuft := SphereMesh.new()
+	tuft.radius = 1.0; tuft.height = 2.0; tuft.radial_segments = 7; tuft.rings = 4
+	_multi(trunk, Color(0.30, 0.24, 0.19), t, 0.12, false, 200.0)
+	_multi(crown, Color(0.13, 0.24, 0.13), c, 0.12, false, 200.0)
+	_multi(tuft, Color(0.20, 0.33, 0.14), small, 0.12, false, 200.0)
+	_multi(leaf, Color(0.20, 0.32, 0.12), bush, 0.2, true, 105.0)
 
 ## Áreas livres: spawns, pontos e volta das barricadas.
 func _reserved(x: float, z: float, m: float) -> bool:

@@ -174,7 +174,7 @@ func path(from: Vector2, to: Vector2, avoid := Vector2.INF, radius := 0.0, ban :
 	return o
 
 func clear(a: Vector2, b: Vector2) -> bool:
-	var n := ceili(a.distance_to(b) * 2.0)
+	var n := ceili(a.distance_to(b) * 4.0)      # de 25 em 25 cm: com menos, a reta passava por cima de quinas
 	for i in n + 1:
 		if grid.is_point_solid(Vector2i(a.lerp(b, float(i) / maxi(n, 1)).round())):
 			return false

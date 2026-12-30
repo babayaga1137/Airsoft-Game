@@ -39,7 +39,7 @@ func _ready():
 		ok(absf(u._cap.height - top) < 0.05, "  área de acerto até %.2f m; olhos a %.2f m" % [u._cap.height, u.eye])
 	var p = m.player; p.stance = "em pé"; p.set_stance("agachado"); ok(p.shape.height <= 1.02 and is_equal_approx(p.EYE["agachado"], Bot.EYE["agachado"]), "jogador agachado: %.2f m, olhos a %.2f m, como o bot" % [p.shape.height, p.EYE["agachado"]])
 	# 2. todos os covers baixos: quem está de pé a 12, 25 e 45 m, de frente e a 20 graus, no mesmo nível
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZG_MAPA") == "" else [OS.get_environment("ZG_MAPA")]):
 		var tot = {}; var see = {}; var hit = {}; var tops = {}
 		for sd in [1, 2, 3, 4]:
 			await open(place, sd); var u = m.game.units.filter(func(q): return q is Bot)[0]; crouch(u)
@@ -58,7 +58,7 @@ func _ready():
 						var t = k.c + (k.n * side).rotated(deg_to_rad(deg)) * d; var s = Nav.spot(k, t)
 						if s.is_empty() or m.game.nav.is_shut(s.hide): continue
 						var g = Vector3(s.hide.x, m.world.height(s.hide.x, s.hide.y), s.hide.y); var e = Vector3(t.x, g.y + 1.6, t.y)
-						if place == "cidade" and not Vault.room(get_viewport().get_world_3d().direct_space_state, e - Vector3.UP * 1.2, 1.6): continue
+						if place != "mata" and not Vault.room(get_viewport().get_world_3d().direct_space_state, e - Vector3.UP * 1.2, 1.6): continue
 						# só vale se o próprio cover está entre os dois: raio na altura do joelho
 						var f = ray(e, g + Vector3.UP * 0.35)
 						if f.is_empty() or Vector2(f.position.x, f.position.z).distance_to(k.c) > k.half.length() + 0.1: continue
@@ -72,7 +72,7 @@ func _ready():
 			ok(see.get(kind, 0) <= tot[kind] * 0.02, "%s, %s: %d situações; corpo à vista em %d, acertável em %d; altura %.2f a %.2f m" % [place, kind, tot[kind], see.get(kind, 0), hit.get(kind, 0), tops.get(kind, [0, 0])[0], tops.get(kind, [0, 0])[1]])
 	print("FIM, falhas: ", bad); get_tree().quit()
 func name_of(k, place):
-	if place == "cidade":
+	if place != "mata":
 		for q in m.world.city._props: if q.p.distance_to(k.c) < 0.05: return q.kind + (" (ponta)" if k.half.x < k.half.y else "")
 		return "outro"
 	return "tora" if absf(k.half.y - 0.25) > 0.01 else "sacos"
@@ -91,7 +91,7 @@ func images():
 		var im = await shot.call(e, g + Vector3.UP * 0.9, 13.0, ""); im.convert(Image.FORMAT_RGB8); var px = im.get_data(); var n = 0
 		for i in range(0, 640 * 350 * 3, 6): if px[i] > 220 and px[i + 1] < 60 and px[i + 2] > 220: n += 1
 		return n
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZG_MAPA") == "" else [OS.get_environment("ZG_MAPA")]):
 		var done = {}; var seen = {}
 		for sd in [1, 2]:
 			await open(place, sd); m.hud.visible = false; var u = m.game.units.filter(func(q): return q is Bot)[0]; m.player.visible = false

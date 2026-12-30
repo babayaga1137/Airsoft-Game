@@ -88,7 +88,7 @@ func alone():
 ## Peças baixas dos dois mapas, pelos dois lados.
 func pieces():
 	var p; var sp
-	for place in (["mata", "cidade"] if OS.get_environment("ZY_MAPA") == "" else [OS.get_environment("ZY_MAPA")]):
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZY_MAPA") == "" else [OS.get_environment("ZY_MAPA")]):
 		await begin(place, "assault"); p = m.player; sp = p.get_world_3d().direct_space_state; var n = {}; var yes = {}; var fails = 0
 		for o in m.world.obstacles:
 			if not o.has("half") or not o.low: continue

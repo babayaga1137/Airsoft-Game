@@ -10,7 +10,7 @@ func ok(c, t):
 
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("Z_MAPA") == "" else [OS.get_environment("Z_MAPA")]):
 		print(place)
 		var tot = 0; var none = 0; var got = 0; var away = 0; var side = 0; var clean = 0; var old = 0; var few = 0; var pair = 0
 		for sd in 8:

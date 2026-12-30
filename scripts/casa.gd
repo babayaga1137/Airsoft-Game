@@ -107,8 +107,7 @@ func _home() -> void:
 	if not shop:
 		_kit.box(Vector3(0.05, 2.0, 0.66), Vector3(a - 0.72, 1.0, -hd + 0.45), paint)
 		_kit.box(Vector3(0.05, 2.0, 0.66), Vector3(a + 0.72, 1.0, -hd + 0.45), paint)
-	_kit.box(Vector3(1.8, 0.02, 1.2), Vector3(-hw + 1.6, 0.03, 1.2), Color("8c2f2a"))
-	_kit.box(Vector3(1.5, 0.022, 0.9), Vector3(-hw + 1.6, 0.03, 1.2), Color("c98a3a"))
+	_rug()
 	_box(Vector3(0.9, 0.9, 0.9), Vector3(-hw + 0.65, 0.45, hd - 0.65 if wb > b else 0.6), WOOD.darkened(0.2), "madeira", Basis(), true)
 	# postos do térreo
 	var fr := Vector2(0, -1)
@@ -204,6 +203,10 @@ func _yard() -> void:
 	_kit.box(Vector3(0.8, 0.02, 0.8), Vector3(hw - 1.0, 0.81, hd - 1.0), Color("1f2a2c"))
 
 # ---------- detalhes ----------
+func _rug() -> void:
+	_kit.box(Vector3(1.8, 0.02, 1.2), Vector3(-hw + 1.6, 0.03, 1.2), Color("8c2f2a"))
+	_kit.box(Vector3(1.5, 0.022, 0.9), Vector3(-hw + 1.6, 0.03, 1.2), Color("c98a3a"))
+
 func _hull_box(size: Vector3, pos: Vector3, k: String) -> void:
 	var sh := BoxShape3D.new()
 	sh.size = size

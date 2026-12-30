@@ -12,7 +12,7 @@ func open(sd, place, n):
 	m.start("mata", c); await w(3)
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("Z_MAPA") == "" else [OS.get_environment("Z_MAPA")]):
 		print(place); var n = [0, 0, 0]; var wall = 0; var open_ = 0; var by = [0, 0, 0, 0]
 		for sd in [3, 4, 5]:
 			await open(sd, place, 1); var g = m.game; var b = g.units.filter(func(u): return u is Bot)[0]; var sp = b.get_world_3d().direct_space_state

@@ -12,7 +12,7 @@ const RAMP := 3.0                ## comprimento da rampa de cada ponta da trinch
 const STEP := 0.6                ## degrau máximo ao procurar o piso, m
 const SILL := 1.05               ## peitoril das janelas, m
 ## Raio plano em volta de cada tipo, m.
-const PAD := {"cabana": 9.0, "serraria": 9.0, "clareira": 8.0, "trincheira": 13.0, "ruina": 9.0, "casebre": 6.5, "torre": 8.5, "vala": 10.0, "casa": 5.0}
+const PAD := {"cabana": 9.0, "serraria": 9.0, "clareira": 8.0, "trincheira": 13.0, "ruina": 9.0, "casebre": 6.5, "torre": 8.5, "vala": 10.0, "casa": 5.0, "galpao": 38.0}
 const PATHS := {"trincheira": [Vector2(-11, -2), Vector2(-3, -2), Vector2(-3, 0), Vector2(3, 0), Vector2(3, 2), Vector2(11, 2)],
 	"vala": [Vector2(-8, -1), Vector2(0, -1), Vector2(0, 1), Vector2(8, 1)]}
 const FOOT := {"cabana": Vector2(5, 4), "serraria": Vector2(6, 4), "ruina": Vector2(6, 5), "casebre": Vector2(3, 3), "torre": Vector2(2, 2)}

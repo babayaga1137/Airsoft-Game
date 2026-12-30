@@ -10,7 +10,7 @@ func ok(c, t):
 
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
-	for place in ["mata", "cidade"]:
+	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("Z_MAPA") == "" else [OS.get_environment("Z_MAPA")]):
 		print(place)
 		var c = m.setup.cfg.duplicate(); c.skill = "Veterano"; c.merge({"place": place, "allies": 1, "foes": 1, "cls": "assault", "map": "medio", "seed": 4, "mode": "dominio", "watch": true}, true)
 		m.start("mata", c); await w(3)
