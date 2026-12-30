@@ -20,6 +20,7 @@ var cls := "sniper"
 var nick := "Você"
 var fit := "verde_oliva"
 var alive := true
+var falls := 0              ## quedas desde a última volta: cada uma dá menos tempo para o socorro
 var down := false           ## abatido: agachado, à espera de um torniquete
 var tqs := Match.TQ         ## torniquetes
 var act := 0                ## 1 aplicando torniquete, 2 puxando
@@ -323,6 +324,7 @@ func hit(_by: Node3D) -> void:
 ## Levou o disparo: agacha, levanta a mão e espera.
 func fall(_by: Node3D) -> void:
 	deaths += 1
+	falls += 1
 	_drop_all()
 	down = true
 	drag_to = Vector3.INF
@@ -481,6 +483,8 @@ func _care_tick() -> void:
 		reload_t = 0.0
 
 func revive(p: Vector2) -> void:
+	if Match.FALLS_RESET:
+		falls = 0
 	_still()
 	alive = true
 	down = false
@@ -609,6 +613,8 @@ func _physics_process(dt: float) -> void:
 		_edge_turn(dt)
 	if down and drag_to != Vector3.INF:
 		global_position = drag_to if global_position.distance_to(drag_to) > 3.0 else global_position.lerp(drag_to, minf(1.0, dt * 12.0))
+	elif down:
+		_crawl()
 	if not alive:
 		return
 	_care_tick()
@@ -697,6 +703,21 @@ func _physics_process(dt: float) -> void:
 		shoot()
 	if not trig:
 		_trigger_used = false
+
+## Abatido: arrasta-se bem devagar, com as mesmas teclas de andar.
+func _crawl() -> void:
+	if squad == null or not squad.game.can_crawl(self):      # puxado ou socorrido: quem manda na posição é a partida
+		velocity = Vector3.ZERO
+		speed = 0.0
+		return
+	var v := Vector3.ZERO
+	if active:
+		var f := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
+		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+		v = (Basis(Vector3.UP, yaw) * Vector3(s + t_move.x, 0, -f + t_move.y)).limit_length(1.0) * Match.CRAWL
+	velocity = Vector3(v.x, velocity.y - 9.8 * get_physics_process_delta_time() if not is_on_floor() else -0.5, v.z)
+	move_and_slide()
+	speed = Vector2(velocity.x, velocity.z).length()
 
 func _process(dt: float) -> void:
 	if alive or down:

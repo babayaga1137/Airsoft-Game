@@ -367,9 +367,9 @@ func _down(font: Font) -> void:
 	var c := Vector2(size.x * 0.5, size.y * 0.66)
 	var helped: bool = k.prog > 0.0
 	draw_circle(c, 46.0, Color(0.05, 0.05, 0.06, 0.78))
-	draw_arc(c, 46.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / Match.BLEED), 60, GREEN if helped else RED, 7.0, true)
+	draw_arc(c, 46.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / k.total), 60, GREEN if helped else RED, 7.0, true)
 	_text(font, c + Vector2(-60, 14), str(ceili(k.left)), 40, Color.WHITE, 120.0)
-	_text(font, Vector2(0, c.y - 62), "Colocando o torniquete" if helped else "Você foi atingido. Espere um companheiro", 22, GREEN if helped else Color.WHITE, size.x)
+	_text(font, Vector2(0, c.y - 62), "Colocando o torniquete" if helped else ("Você foi atingido. Arraste-se até um companheiro" if player.falls < 2 else "%dª queda: só %d s para o socorro" % [player.falls, roundi(k.total)]), 22, GREEN if helped else Color.WHITE, size.x)
 	if is_instance_valid(k.by) and k.by != player:
 		_text(font, Vector2(0, c.y + 76), "%s, %s a %d m" % [k.by.nick, "granada" if k.weapon == "granada" else Roster.info(k.weapon if k.weapon in Roster.WEAPONS else k.by.cls).gun, roundi(k.dist)], 15, Color("d8dde1"), size.x)
 
@@ -392,7 +392,7 @@ func _wounded(font: Font, cam: Camera3D) -> void:
 		var k: Dictionary = game.downed[u]
 		var helped: bool = k.prog > 0.0
 		draw_circle(s, 21.0, Color(0.05, 0.05, 0.06, 0.78))
-		draw_arc(s, 21.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / Match.BLEED), 40, GREEN if helped else RED, 4.0, true)
+		draw_arc(s, 21.0, -PI / 2, -PI / 2 + TAU * (k.prog if helped else k.left / k.total), 40, GREEN if helped else RED, 4.0, true)
 		_text(font, s + Vector2(-30, 7), str(ceili(k.left)), 20, Color.WHITE, 60.0)
 		_text(font, s + Vector2(-80, -27), u.nick, 13, Color.WHITE, 160.0)
 

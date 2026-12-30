@@ -28,6 +28,8 @@ var fit := ""                   ## roupa
 
 # estado comum a Player e Bot
 var alive := true
+var falls := 0                  ## quedas desde a última volta: cada uma dá menos tempo para o socorro
+var crawl_to := Vector3.INF     ## abatido: até onde se arrasta (bot) ou onde a pessoa disse que está (sala)
 var down := false               ## abatido: agachado, à espera de um torniquete
 var tqs := Match.TQ             ## torniquetes
 var act := 0                    ## 1 aplicando torniquete, 2 puxando
@@ -35,6 +37,7 @@ var act_on: Node3D
 var fetch := false               ## o time mandou buscar a maleta (Squad._runner)
 var rescue: Node3D              ## abatido que o time mandou socorrer (Squad._medics)
 var _aid_cd := 0.0              ## s até aceitar outro socorro depois de desistir de um
+var _crawl_t := 0.0
 var _haul := Vector2.INF        ## abrigo para onde puxa o abatido antes de socorrer
 var _haul_for: Node3D
 var stance := "em pé"
@@ -532,10 +535,12 @@ func _help(t: Vector2) -> bool:
 		return true
 	if _haul_for != d:
 		_haul_for = d
-		_haul = _shelter(d, t if t != Vector2.INF else _shooter(k)) if k.left > 12.0 and way_flat(d) else Vector2.INF
+		_haul = _shelter(d, t if t != Vector2.INF else _shooter(k)) if way_flat(d) else Vector2.INF
+		if _haul != Vector2.INF and _haul.distance_to(to) / 1.2 + 2.0 > k.left:      # não dá tempo de puxar
+			_haul = Vector2.INF
 	face = to
 	if _haul != Vector2.INF:
-		if p2().distance_to(_haul) > 0.6 and k.left > 5.0:
+		if p2().distance_to(_haul) > 0.6 and k.left > 2.0:
 			_leave_cover()
 			_go(_haul, false)
 			_set_stance("em pé")
@@ -595,7 +600,7 @@ func aid_cost(d: Node3D) -> float:
 	var k: Dictionary = game.downed.get(d, {})
 	if k.is_empty() or tqs <= 0 or _aid_cd > 0.0 or supp > 0.45 or reload_t > 0.0 or seen and is_instance_valid(target) and p2().distance_to(target.p2()) < 45.0:
 		return INF
-	if p2().distance_to(d.p2()) / 3.2 + Match.TQ_TIME > k.left - 1.0:
+	if p2().distance_to(d.p2()) / 3.2 > k.left - 1.0:      # basta chegar: a contagem para durante a aplicação
 		return INF
 	var eyes := aid_threats(d.p2(), k)
 	var limit: float = [3.0, 9.0, 16.0][mini(aid_cover(d), 2)]
@@ -611,7 +616,7 @@ func aid_cost(d: Node3D) -> float:
 	var len := 0.0
 	for i in range(1, way.size()):
 		len += way[i - 1].distance_to(way[i])
-	if len / 3.2 + Match.TQ_TIME > k.left - 1.0:
+	if len / 3.2 > k.left - 1.0:
 		return INF
 	if not eyes.is_empty():
 		for i in range(1, way.size()):
@@ -1007,6 +1012,8 @@ func _physics_process(dt: float) -> void:
 			speed = 0.0
 			if game.client:
 				_follow(dt)
+			else:
+				_crawl(dt)
 		else:
 			_walk_out(dt)
 		_animate(dt)
@@ -1033,6 +1040,30 @@ func _physics_process(dt: float) -> void:
 	unrest = maxf(speed, unrest - Roster.SETTLE * dt)
 	_aim(dt)
 	_animate(dt)
+
+## Abatido: arrasta-se bem devagar. O bot sai da vista de quem o derrubou, se há abrigo perto, e para quando o socorro chega.
+func _crawl(dt: float) -> void:
+	if not game.can_crawl(self):
+		crawl_to = Vector3.INF
+		return
+	if not puppet:
+		_crawl_t -= dt
+		if _crawl_t <= 0.0:
+			_crawl_t = 2.0
+			var h := _shelter(self, _shooter(game.downed[self])) if way_flat(self) else Vector2.INF
+			crawl_to = _w3(h, 0.0) if h != Vector2.INF and h.distance_to(p2()) < Match.CRAWL * game.downed[self].left else Vector3.INF
+		if squad.units.any(func(u: Node3D) -> bool: return is_instance_valid(u) and u != self and u.alive and u.p2().distance_to(p2()) < 4.0):
+			return
+	if crawl_to == Vector3.INF:
+		return
+	var to := Vector2(crawl_to.x, crawl_to.z) - p2()
+	if to.length() < 0.02 and absf(crawl_to.y - global_position.y) < 0.02:
+		return
+	# na sala, quem hospeda aceita a posição da pessoa, mas só nesse ritmo, com folga para o atraso
+	var n := p2() + to.limit_length(Match.CRAWL * (1.6 if puppet else 1.0) * dt)
+	velocity = Vector3(n.x - p2().x, 0.0, n.y - p2().y) / dt
+	speed = Vector2(velocity.x, velocity.z).length()
+	global_position = Vector3(n.x, move_toward(global_position.y, crawl_to.y, 6.0 * dt) if puppet else world.floor_y(n, global_position.y), n.y)
 
 ## Marionete: interpola entre as poses recebidas, 0,1 s atrás do relógio da partida.
 func push(t: float, p: Vector2, y: float, pt: float, st: String, v: Vector2, ln: float, h: float) -> void:
@@ -1101,8 +1132,11 @@ func _move(dt: float) -> void:
 ## Levou o disparo: agacha, levanta a mão e espera.
 func fall(_by: Node3D) -> void:
 	deaths += 1
+	falls += 1
 	_drop_all()
 	down = true
+	crawl_to = Vector3.INF
+	_crawl_t = Match.CRAWL_WAIT
 	buf.clear()
 	stance = "agachado"
 	_show_arm(true, false)
@@ -1172,6 +1206,8 @@ func hit(_by: Node3D) -> void:
 	sfx.shout(global_position + Vector3.UP * 1.6)
 
 func revive(p: Vector2) -> void:
+	if Match.FALLS_RESET:
+		falls = 0
 	alive = true
 	down = false
 	unrest = 0.0
