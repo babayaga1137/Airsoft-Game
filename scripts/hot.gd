@@ -4,11 +4,13 @@ extends Node3D
 ## As duas são espelhadas em relação ao centro, como o mapa: a mesma distância, o mesmo terreno e o mesmo rumo para os dois times.
 ## Quem hospeda escolhe o caminho e manda o lugar aos outros (net.gd).
 
-const R := 50.0                  ## m
+const R := 50.0                  ## raio, m
+const R_CITY := 30.0             ## na cidade, que é bem menor: com 50 m a zona cobria quase tudo
 const SPEED := 0.5               ## m/s
 const BAND := 0.25               ## até quanto do caminho entre o centro e uma base ela se afasta do meio do mapa
 
 var game: Match
+var radius := R
 var at: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 var heading := Vector2.ZERO      ## rumo da zona azul; o da amarela é o oposto
 var _way := PackedVector2Array()
@@ -21,13 +23,18 @@ var _turn := 0
 
 func setup(g: Match) -> void:
 	game = g
+	radius = R_CITY if g.world.place == "cidade" else R
 	_rng.seed = game.world.map_seed + 7919
 	var side := game.base(0).normalized().orthogonal() * (1.0 if _rng.randf() < 0.5 else -1.0)
 	var p := Vector2.ZERO
 	for k: float in [0.42, 0.40, 0.44, 0.46, 0.49, 0.52, 0.55, 0.38]:      # começam aos lados do centro: a mesma distância para quem vem de qualquer base
 		p = game.nav.free_near(side * game.world.half * k)
 		if fits(p) and _open(-p):
-			break
+			at[0] = p
+			_route()
+			if _way.size() > 0:          # daqui ela tem para onde ir
+				break
+	at[0] = Vector2.ZERO
 	put(p)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -52,7 +59,7 @@ func put(p: Vector2) -> void:
 	at[1] = -p
 
 func has(t: int, p: Vector2) -> bool:
-	return p.distance_to(at[t]) < R
+	return p.distance_to(at[t]) < radius
 
 ## O centro da zona cabe aqui: longe dos dois spawns, onde a maleta não entra, e da borda do mapa; na faixa do meio, para que
 ## ninguém defenda ao lado da própria base, com reforço na hora, contra quem atravessa o mapa inteiro; e longe do centro do
@@ -60,7 +67,7 @@ func has(t: int, p: Vector2) -> bool:
 func fits(p: Vector2) -> bool:
 	var b := game.base(0)
 	var edge := Nav.LIM - 9.0
-	return p.length() > minf(R + 1.0, edge * 0.45) and absf(p.dot(b.normalized())) < b.length() * BAND and maxf(absf(p.x), absf(p.y)) < edge \
+	return p.length() > minf(radius + 1.0, edge * 0.45) and absf(p.dot(b.normalized())) < b.length() * BAND and maxf(absf(p.x), absf(p.y)) < edge \
 			and range(2).all(func(t: int) -> bool: return p.distance_to(game.base(t)) > World.ZONE_R + 14.0)
 
 ## Só quem hospeda.
@@ -112,7 +119,7 @@ func _ring(t: int) -> void:
 	var c := PackedColorArray()
 	var col := Match.COLORS[t]
 	for i in n + 1:
-		var p := at[t] + Vector2.from_angle(i * TAU / n) * R
+		var p := at[t] + Vector2.from_angle(i * TAU / n) * radius
 		var y := game.world.height(p.x, p.y)
 		v.append(Vector3(p.x, y - 0.1, p.y))
 		c.append(Color(col, 0.55))

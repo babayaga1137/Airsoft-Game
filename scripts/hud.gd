@@ -514,7 +514,7 @@ func _case(font: Font, cam: Camera3D) -> void:
 func _hot(font: Font, cam: Camera3D) -> void:
 	var me := game.my_team()
 	if game.holds(player):
-		var off := player.p2().distance_to(game.hot.at[me]) - HotZones.R
+		var off := player.p2().distance_to(game.hot.at[me]) - game.hot.radius
 		_text(font, Vector2(0, size.y * 0.5 + 100), "Na Hot Zone: pontuando" if off < 0.0 else "Fora da Hot Zone, faltam %d m" % ceili(off), 18, GREEN if off < 0.0 else CASE, size.x)
 	if cam == null or player.scoped:
 		return
@@ -595,7 +595,7 @@ func _minimap(font: Font) -> void:
 	if game.hot:
 		for t in 2:
 			var z := game.hot.at[t]
-			var zr := HotZones.R * k
+			var zr := game.hot.radius * k
 			var col := Match.COLORS[t]
 			var zc := c + (z - me).rotated(player.yaw) * k
 			var off := zc.distance_to(c)

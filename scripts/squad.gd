@@ -550,7 +550,7 @@ func _split_case(live: Array) -> void:
 	var theirs := game.hot.at[1 - id]
 	var held := c.p2() if game.scoring() else mine      # já na zona: em volta de quem a carrega
 	var guard: Cell = null                # quem espera na zona adversária
-	if not own and c.holder != null and live.size() > 1 and game.bip_at.distance_to(theirs) > HotZones.R + 13.0:
+	if not own and c.holder != null and live.size() > 1 and game.bip_at.distance_to(theirs) > game.hot.radius + 13.0:
 		for q: Cell in live:
 			if not q.led_by_human() and (guard == null or q.anchor.distance_to(theirs) < guard.anchor.distance_to(theirs)):
 				guard = q
@@ -917,8 +917,8 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 	for b: Bot in bots:
 		if game.holds(b):                # com a maleta: atrás dos outros, longe do foco
 			var z := game.hot.at[id]
-			if b.p2().distance_to(z) < HotZones.R + 6.0:      # já na zona: luta sem sair dela
-				b.order("segurar", z + (mid - d * 7.0 - z).limit_length(HotZones.R - 5.0), focus)
+			if b.p2().distance_to(z) < game.hot.radius + 6.0:      # já na zona: luta sem sair dela
+				b.order("segurar", z + (mid - d * 7.0 - z).limit_length(game.hot.radius - 5.0), focus)
 			else:                        # a caminho: segue de abrigo em abrigo, mesmo sob contato
 				b.order("avançar", legal(_along(game.nav.path(b.p2(), z), 16.0)), focus)
 			bots = bots.filter(func(o: Bot) -> bool: return o != b)
