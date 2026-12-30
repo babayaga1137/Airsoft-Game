@@ -7,7 +7,8 @@ const TAKES := 3
 const STEPS := 4                 ## variações de cada piso e do arbusto
 const HEAR := 45.0               ## m: além disso o passo some
 const CRIES := 5                 ## vozes de quem pede socorro, cada uma com "médico!" e "ajuda!" em duas tomadas
-const DENIES := 2                ## tomadas de "não pegou, hein!" de cada uma dessas vozes
+const DENIERS := 5               ## vozes de highlander (tools/negou.py), mais do que os highlanders de uma partida
+const DENIES := 2                ## tomadas de "não pegou, hein!" de cada uma
 const SHOUTS := 16               ## gritos de "morto!", cada um com voz e entonação próprias
 var _s := {}
 var _last := -1
@@ -57,6 +58,7 @@ func _ready() -> void:
 		for f in 2:
 			for k in 2:
 				_s["socorro%d" % (v * 4 + f * 2 + k)] = load("res://audio/socorro_%d_%d_%d.wav" % [v, f, k])
+	for v in DENIERS:
 		for k in DENIES:
 			_s["negou%d" % (v * DENIES + k)] = load("res://audio/negou_%d_%d.wav" % [v, k])
 	# velcro e catraca do torniquete
@@ -175,9 +177,9 @@ func kill() -> void:
 func cry(who: int, r: int, pos: Vector3) -> void:
 	play("socorro%d" % (who % CRIES * 4 + absi(r) % 4), pos)
 
-## Highlander que levou o hit e não acusa: a mesma voz com que pede socorro; n alterna a tomada.
-func deny(who: int, n: int, pos: Vector3) -> void:
-	play("negou%d" % (who % CRIES * DENIES + n % DENIES), pos)
+## Highlander que levou o hit e não acusa: v é a voz dele; n alterna a tomada.
+func deny(v: int, n: int, pos: Vector3) -> void:
+	play("negou%d" % (v % DENIERS * DENIES + n % DENIES), pos)
 
 ## Passo num piso (World.surface) ou corpo num arbusto ("moita"); a variação nunca se repete em seguida.
 func step(kind: String, pos: Vector3, vol := 0.0) -> void:

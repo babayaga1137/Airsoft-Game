@@ -86,7 +86,7 @@ const CRAWL := 0.4               ## m/s do abatido se arrastando
 const CRAWL_WAIT := 0.6          ## s depois da queda até poder se arrastar
 const HARD_HITS := 3             ## Realista: hits que derrubam um highlander...
 const HARD_TIME := 2.0           ## ...se caírem todos dentro deste intervalo, s
-const DENY_GAP := 1.9            ## s entre dois "não pegou, hein!" da mesma pessoa: um termina antes do outro
+const DENY_GAP := 1.3            ## s entre dois "não pegou, hein!" da mesma pessoa: um termina antes do outro
 const CRY_EVERY := 11.0          ## s entre dois gritos do mesmo abatido, mais até 4: uns três em 30 s
 const TQ := 3                    ## torniquetes por jogador, por vida
 const TQ_TIME := 5.0             ## s para aplicar; enquanto isso a contagem para
@@ -478,11 +478,15 @@ func _deny(who: Bot, by: Node3D, weapon: String) -> bool:
 		apply_deny(who, by)
 	return true
 
+## Voz do highlander: sorteada pela semente do mapa, sem repetir na partida e igual em toda a sala.
+func _voice_of(who: Node3D) -> int:
+	return world.map_seed + units.filter(func(u: Node3D) -> bool: return u is Bot and u.hard).find(who)
+
 ## "Não pegou, hein!". Roda igual em todas as máquinas.
 func apply_deny(who: Node3D, by: Node3D) -> void:
 	var n: int = _denies.get(who, 0)
 	_denies[who] = n + 1
-	sfx.deny(who.id, n, who.global_position + Vector3.UP * who.eye)
+	sfx.deny(_voice_of(who), n, who.global_position + Vector3.UP * who.eye)
 	if by == player:                     # de longe não dá para ouvir: quem acertou também lê
 		feed.emit("%s: \"Não pegou, hein!\"" % who.nick, who.team)
 

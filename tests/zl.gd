@@ -50,6 +50,7 @@ func rules():
 	for u in g.units: if u is Bot: u.set_physics_process(false)
 	g.squads[0]._next = 1e9; g.squads[1]._next = 1e9
 	var hs = g.squads[1].units.filter(func(u): return u.hard); var f = hs[0]; var o = g.squads[1].units.filter(func(u): return not u.hard)[0]
+	var vs = g.units.filter(func(u): return u is Bot and u.hard).map(func(u): return g._voice_of(u) % Sfx.DENIERS); ok(vs.all(func(v): return vs.count(v) == 1 and v >= 0), "cada highlander com a sua voz: %s" % [vs])
 	ok(hs.size() in [1, 2] and g.squads[0].units.any(func(u): return u is Bot and u.hard), "highlanders nos dois times")
 	var said = []; g.feed.connect(func(t, _k): said.append(t)); var called = []; g.hit_called.connect(func(u, _b, _d, _e, _w): called.append(u))
 	f.global_position = p.global_position + Vector3(0, 0, -25); var hit = func(u): g.body_hit(u, p, 25.0, 1.0, 0.0, "assault")
