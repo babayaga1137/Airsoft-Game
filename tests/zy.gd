@@ -113,12 +113,19 @@ func bore():
 	for c in ["assault", "dmr", "support", "sniper", "pistol"]:
 		if c != "pistol": await begin("mata", c); await pad(); p = m.player
 		else: p.swap(1)
-		await put(p, 20.0); p.supp = 0.0; await w(60); var i0 = p.get_viewport().get_camera_3d(); var tip = p.cam.global_transform * p._tip(); var mz = p.muzzle(); var bar = -p.barrel().z
+		await put(p, 20.0); p.supp = 0.0; await w(60); var i0 = p.get_viewport().get_camera_3d(); var tip = p.cam.global_transform * p._tip(); var mz = p.muzzle()
 		var o0 = p.cam.global_position; var fw = -p.cam.global_basis.z
-		var q20 = mz + bar * ((20.0 - (mz - o0).dot(fw)) / bar.dot(fw)); var ideal = o0 + fw * 20.0
-		var elev = p.load_.zero_elev * 1e-3 * 20.0 - p.load_.sight_height; var e = q20 - ideal - p.cam.global_basis.y * elev
 		ok(mz.distance_to(tip) < 0.001 and (mz - o0).dot(p.cam.global_basis.x) > 0.1, "%s sem mirar: nasce na ponta do cano, %.2f m à direita, %.2f m abaixo e %.2f m à frente do olho" % [c, (mz - o0).dot(p.cam.global_basis.x), -(mz - o0).dot(p.cam.global_basis.y), (mz - o0).dot(fw)])
-		ok(e.length() < 0.03, "%s: o cano aponta para o centro da tela a 20 m (erro %.3f m)" % [c, e.length()])
+		# voo sem vento nem dispersão até uma parede: onde bate em relação ao centro da tela (cm: direita, acima)
+		var res = []; var worst = 0.0; p.click_e = 5.0
+		for d in [1.6, 2.0, 3.0, 5.0, 10.0, 20.0, 40.0, 60.0]:
+			var wl = m.world.box(Vector3(30, 40, 0.1), Vector3(0, Y, 20.0 - d - 0.05), Color.WHITE, "madeira"); await w(3)
+			var bb = p.load_.launch(m.bbs.air.calm(), p.muzzle(), p.barrel(), null); var f = -p.cam.global_basis.z; var o = p.cam.global_position; var c0 = o + f * ((o.z - 20.0 + d) / -f.z); var last = bb.pos
+			bb.ground_ref = p.global_position.y
+			while bb.pos.z > 20.0 - d and bb.time < 3.0: last = bb.pos; bb.step(1.0 / 960)
+			var hit = last.lerp(bb.pos, (last.z - 20.0 + d) / (last.z - bb.pos.z)); var e = hit - c0; res.append("%s m: %+.1f %+.1f" % [d, e.x * 100, e.y * 100])
+			worst = maxf(worst, maxf(absf(e.x), absf(e.y) if d <= p.load_.zero_dist else 0.0)); wl.free()
+		p.click_e = 0.0; await w(2); ok(worst < 0.03, "%s: bate no centro da tela de 1,6 a 60 m; na vertical, até o zero (%d m). Pior %.1f cm. %s" % [c, p.load_.zero_dist, worst * 100, res])
 		var s0 = m.bbs.shots.size(); p.shoot(); var sh = m.bbs.shots[-1]; ok(m.bbs.shots.size() == s0 + 1 and sh.muzzle.distance_to(p.cam.global_transform * p._tip()) < 0.06, "%s: a BB sai dali" % c); m.bbs.shots.clear()
 		p.scoped = true; await w(60); mz = p.muzzle(); o0 = p.cam.global_position; ok(mz.distance_to(o0 - p.cam.global_basis.z * 0.45 - p._level().y * p.load_.sight_height) < 0.003 and p._aimed() > 0.99, "%s mirando: como antes, sob a linha de mira" % c); p.scoped = false
 	await put(p, 20.0); var wall = m.world.box(Vector3(6, 4, 0.1), Vector3(0, Y + 2, 19.6), Color.WHITE, "madeira"); await w(20)
