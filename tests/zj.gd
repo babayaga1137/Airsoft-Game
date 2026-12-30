@@ -6,7 +6,7 @@ var m; var g; var p
 func key(x):
 	var e = InputEventKey.new(); e.physical_keycode = KEY_B; e.pressed = true; x._input(e)
 func begin(place, sd, extra := {}):
-	var cc = m.setup.cfg.duplicate(); cc.merge({"place": place, "allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": sd, "mode": "posse"}, true); cc.merge(extra, true); m.start("mata", cc); await w(3); g = m.game; p = m.player
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"place": place, "allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": sd, "mode": "posse"}, true); cc.merge(extra, true); m.start("mata", cc); await w(3); g = m.game; p = m.player
 	for u in g.units: if u is Bot: u.set_physics_process(false)
 	for q in g.squads: q._next = 1e9
 func at(u, q): u.global_position = Vector3(q.x, m.world.floor_y(q, 50.0) if false else m.world.height(q.x, q.y), q.y)
@@ -57,7 +57,7 @@ func rules():
 func room():
 	if m: m.queue_free(); await w(3)
 	var a = make(); var b = make(); await w(5); var pa = Pipe.new(); var pb = Pipe.new(); pa.other = b.net; pa.mine = "host"; pb.other = a.net; pb.mine = "amigo"; a.net._js = pa; b.net._js = pb
-	var cc = a.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "pequeno", "mode": "posse"}, true)
+	var cc = a.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "pequeno", "mode": "posse"}, true)
 	a.net.create("A", cc); b.net.cfg = b.setup.cfg.duplicate(); b.net.enter(a.net.code, "B"); b.net._event(["open", "host", ""]); await w(5); ok(b.setup.cfg.mode == "posse", "o saguão do amigo mostra o modo")
 	a._begin_net(a.net.launch(cc, a.air)); await w(60); var ga = a.game; var gb = b.game; m = a
 	for u in ga.units: if u is Bot and not u.puppet: u.set_physics_process(false)

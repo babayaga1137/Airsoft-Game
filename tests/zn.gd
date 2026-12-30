@@ -17,7 +17,7 @@ func make():
 func _ready():
 	var a = make(); var b = make(); await w(5)
 	var pa = Pipe.new(); var pb = Pipe.new(); pa.other = b.net; pa.mine = "host"; pb.other = a.net; pb.mine = "amigo"; a.net._js = pa; b.net._js = pb
-	var cc = a.setup.cfg.duplicate(); cc.merge({"allies": 1, "foes": 2, "cls": "assault", "map": "pequeno"}, true)
+	var cc = a.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 1, "foes": 2, "cls": "assault", "map": "pequeno"}, true)
 	a.net.create("A", cc); b.net.cfg = cc.duplicate(); b.net.enter(a.net.code, "B"); b.net._event(["open", "host", ""]); await w(5)
 	ok(a.net.people.size() == 2 and b.net.people.size() == 2, "os dois na sala")
 	a._begin_net(a.net.launch(cc, a.air)); await w(20)

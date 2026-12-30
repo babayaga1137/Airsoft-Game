@@ -7,7 +7,7 @@ func w(n): for i in n: await get_tree().physics_frame
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(10)
 	m._open_setup(); await w(20); await shot("setup"); m.setup.pick("sniper"); await w(20); await shot("setup2")
-	var cc = m.setup.cfg.duplicate(); cc.merge({"map": "medio", "wood": "media", "seed": 11, "allies": 7, "foes": 8, "cls": "assault"}, true)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"map": "medio", "wood": "media", "seed": 11, "allies": 7, "foes": 8, "cls": "assault"}, true)
 	m._begin(cc); await w(20); var g = m.game; var p = m.player
 	for u in g.units: if u is Bot: u.set_physics_process(false)
 	await w(5); await shot("inicio")

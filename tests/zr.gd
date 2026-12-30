@@ -4,7 +4,7 @@ extends "res://tests/zn.gd"
 func _ready():
 	var a = make(); var b = make(); await w(5)
 	var pa = Pipe.new(); var pb = Pipe.new(); pa.other = b.net; pa.mine = "host"; pb.other = a.net; pb.mine = "amigo"; a.net._js = pa; b.net._js = pb
-	var cc = a.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 3, "place": OS.get_environment("ZR_PLACE") if OS.get_environment("ZR_PLACE") != "" else "cidade", "map": "medio"}, true)
+	var cc = a.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 3, "place": OS.get_environment("ZR_PLACE") if OS.get_environment("ZR_PLACE") != "" else "cidade", "map": "medio"}, true)
 	a.net.create("A", cc); b.net.cfg = b.setup.cfg.duplicate(); b.net.enter(a.net.code, "B"); b.net._event(["open", "host", ""]); await w(5)
 	ok(b.setup.cfg.place == "cidade" and not b.setup._wood.visible, "o saguão do amigo mostra a cidade")
 	a._begin_net(a.net.launch(cc, a.air)); await w(60)

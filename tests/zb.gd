@@ -5,7 +5,7 @@ func ok(c, t): print("OK     " if c else "FALHA  ", t)
 func ids(x): return x._queue.map(func(v): return v[1])
 func _ready():
 	var m = load("res://main.tscn").instantiate(); add_child(m); await w(5)
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 1, "foes": 3, "cls": "assault", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 1, "foes": 3, "cls": "assault", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
 	var g = m.game; var p = m.player; var x: Sfx = m.sfx; x.set_process(false)
 	for u in g.units: if u is Bot: u.set_physics_process(false)
 	for k in ["granada", "abate"]: x._s[k].save_to_wav("/tmp/zb_%s.wav" % k)

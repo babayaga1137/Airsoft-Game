@@ -40,7 +40,7 @@ func _ready():
 	var t0 = Time.get_ticks_usec(); m.hop._simulate(); print("cálculo: %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 	m.hop._s.value = m.hop._hop0; m._toggle_hop()
 	# partida
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 0, "foes": 1, "cls": "dmr", "map": "medio", "seed": 7, "minutes": 40}, true)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 0, "foes": 1, "cls": "dmr", "map": "medio", "seed": 7, "minutes": 40}, true)
 	m.start("mata", cc); await w(10)
 	var g = m.game
 	var said = [0]; g.wind_changed.connect(func(): said[0] += 1)

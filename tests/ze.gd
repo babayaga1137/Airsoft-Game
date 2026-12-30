@@ -5,7 +5,7 @@ extends "res://tests/zn.gd"
 var m; var g; var p
 func grp(q): return q.men.filter(func(u): return u != p and u.alive)
 func begin(place, sd, mode := "dominio"):
-	var cc = m.setup.cfg.duplicate(); cc.merge({"place": place, "allies": 7, "foes": 8, "cls": "assault", "map": "medio", "seed": sd, "mode": mode}, true); m.start("mata", cc); await w(5); g = m.game; p = m.player; p.set_physics_process(false)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"place": place, "allies": 7, "foes": 8, "cls": "assault", "map": "medio", "seed": sd, "mode": mode}, true); m.start("mata", cc); await w(5); g = m.game; p = m.player; p.set_physics_process(false)
 	for u in g.squads[1].units: u.set_physics_process(false); u.alive = false; u.visible = false      # sem adversário
 func walk(to, sp, each):
 	var path = g.nav.path(p.p2(), to); var i = 0
@@ -73,7 +73,7 @@ func rules():
 func room():
 	m.queue_free(); await w(5); var a = make(); var b = make(); await w(5)
 	var pa = Pipe.new(); var pb = Pipe.new(); pa.other = b.net; pa.mine = "host"; pb.other = a.net; pb.mine = "amigo"; a.net._js = pa; b.net._js = pb
-	var cc = a.setup.cfg.duplicate(); cc.merge({"allies": 6, "foes": 7, "map": "pequeno"}, true)
+	var cc = a.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 6, "foes": 7, "map": "pequeno"}, true)
 	a.net.create("A", cc); b.net.cfg = b.setup.cfg.duplicate(); b.net.enter(a.net.code, "B"); b.net._event(["open", "host", ""]); await w(5); a._begin_net(a.net.launch(cc, a.air)); await w(60)
 	var f = func(x): return x.game.squads.map(func(q): return q.cells.map(func(c): return [c.name, c.men.map(func(u): return u.nick)]))
 	ok(f.call(a) == f.call(b) and f.call(a)[0].size() == 2, "sala: os mesmos esquadrões nas duas máquinas")

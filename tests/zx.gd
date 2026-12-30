@@ -10,7 +10,7 @@ func ok(c, t):
 	if not c: bad += 1
 	print("OK     " if c else "FALHA  ", t)
 func begin(place, cls, sd := 7):
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 3, "cls": cls, "map": "medio", "seed": sd, "place": place}, true); m.start("mata", cc); await w(5)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 3, "cls": cls, "map": "medio", "seed": sd, "place": place}, true); m.start("mata", cc); await w(5)
 	for u in m.game.units: if u is Bot: u.set_physics_process(false)
 	m.game._quiet = -1e9
 func box(s, p): return m.world.box(s, p, Color(0.6, 0.55, 0.5), "madeira")
