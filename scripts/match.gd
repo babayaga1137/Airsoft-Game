@@ -127,6 +127,8 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	nav.build(world.obstacles, world.posts, shut, [] if world.city else world.builds.map(func(q: Build) -> Rect2i: return Rect2i(Vector2i(q.c.round()) - Vector2i.ONE * 13, Vector2i.ONE * 27)))
 	if world.city:
 		nav.only_from(base(0))
+	for q: Build in world.builds:
+		nav.add_corners(q.corners())
 	if mode == "posse":
 		var c0 := nav.free_near(Vector2.ZERO)
 		maleta = Maleta.new()

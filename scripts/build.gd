@@ -49,6 +49,16 @@ func to_world(q: Vector2) -> Vector2:
 func to_local(p: Vector2) -> Vector2:
 	return (p - c).rotated(yaw)
 
+## Quinas de fora das construções de parede inteira: [canto, eixo para fora, outro eixo para fora].
+func corners() -> Array:
+	return _quoins(FOOT[kind]) if kind in ["cabana", "casebre", "ruina"] else []
+
+func _quoins(f: Vector2) -> Array:
+	var o := []
+	for s: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		o.append([to_world(f * s), Vector2(s.x, 0).rotated(-yaw), Vector2(0, s.y).rotated(-yaw)])
+	return o
+
 func near(p: Vector2) -> bool:
 	return p.distance_squared_to(c) < _r2
 

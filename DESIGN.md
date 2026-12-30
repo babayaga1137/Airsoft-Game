@@ -121,16 +121,24 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 - Quem conduz: a pessoa do esquadrão, se está de pé; senão, um bot. O esquadrão de uma pessoa vai aonde ela vai; o de bots escolhe um ponto, de preferência sem outro esquadrão do time.
 - Em marcha: dois aos lados, a uns 4 m, e um na retaguarda; em rua estreita, em fila por onde passou quem conduz. Cada um olha para um lado. Bot que conduz anda ou espera quando alguém fica para trás.
 - Parado: fecham um círculo de 4 a 5 m, cada um com um setor, e usam o abrigo mais próximo.
-- Em contato: o esquadrão se desloca em bloco e cada um luta a até 13 m do centro. Support e quem já vê o foco suprimem; quem segura cobre o foco, os lados e as costas. O flanco é curto, em dupla, só com o esquadrão completo e sem pessoa conduzindo.
-- Quem volta do spawn corre até o esquadrão; se a maioria está longe, os outros esperam.
+- Perto do adversário, ou de um objetivo dele, avança por lances (`_hop`): a dupla de trás escolhe o próximo abrigo antes de sair, corre até ele e para; a outra dupla cobre, já abrigada. Só então trocam. Cada lance passa 13 m da dupla da frente, ou 8 m com o adversário a menos de 42 m.
+- Antes do lance, compara o caminho direto com um desvio para cada lado e conta os metros à vista de quem se sabe onde está. Mais de 4 m descobertos (8 m com fogo de cobertura) e a dupla espera, por até 9 s. Quem espera segura ou suprime o foco. Em desvantagem numérica, luta do abrigo por até 20 s.
+- A regra vem do manual FM 7-8 do Exército dos EUA, capítulo 4: escolher o próximo abrigo antes de se mover, corridas curtas e uma parte cobrindo a outra. As distâncias acima são arbitradas.
+- Chegando à distância de combate, o esquadrão se desloca em bloco e cada um luta a até 13 m do centro. Support e quem já vê o foco suprimem; quem segura cobre o foco, os lados e as costas. O flanco em dupla é raro e não existe na Posse nem na defesa.
+- Com uma pessoa conduzindo e contato recente, os bots a acompanham de abrigo em abrigo, junto do lugar que lhes cabe.
+- O estudo do lance olha um abrigo por quadro, para não travar a imagem.
+- Quem volta do spawn espera até 7 s por um companheiro que também vai voltar e corre até o esquadrão; se a maioria está longe, os outros esperam.
 - Na tela: painel com nome, classe, direção e situação dos seus, que aparecem em verde no terreno e no minimapa. O Tab mostra o esquadrão de cada um.
 - Em 32 partidas simuladas de 8 x 8: 97% do tempo a até 20 m do centro do esquadrão (sem os esquadrões, 66% na mata e 78% na cidade) e cerca de 250 graus do horizonte vigiados pelo grupo (antes, 145). Azul 17, Amarelo 15. Teste: `tests/ze.tscn`.
 
 **Indivíduo (`bot.gd`)**, 5 vezes por segundo:
 - Enxerga por cone de visão, distância, postura, movimento e folhagem no caminho. Ouve tiros com posição aproximada. Não sabe onde você está sem ver, ouvir ou ser avisado (exceção: na Eliminação, depois de 35 s sem contato, o rádio dá uma pista com erro de até uns 16 m).
-- Usa troncos, toras e barricadas; espia inclinando o corpo, recolhe, muda de abrigo.
+- Escolhe o abrigo em três níveis (`Nav.TIERS`): 1, construção (quina, janela, parapeito, trincheira); 2, objeto firme (veículo, contêiner, muro, concreto, sacos de areia); 3, o que cobre pouco (paletes, tábuas, caixotes, toras, árvores). Por um nível 1 anda até 11 m a mais do que por um nível 3; sob fogo, metade disso. Só serve o que de fato tapa a linha até a ameaça, e arbusto não conta. Espia inclinando o corpo e recolhe. Teste: `tests/zi.tscn`.
 - BB que passa perto gera supressão: recolhe mais, espia menos e erra mais. Você também sofre: cada raspão borra a visão e dá um tranco na mira. Conta a distância da BB ao corpo: máximo colada, zero a 1,5 m. Sniper e DMR assustam o dobro por tiro. BB que para no abrigo vale metade. Rajada soma, e a visão limpa em até 4 s. Valores arbitrados em `Roster.supp_gain`, `Roster.flinch` e `BBManager.graze`; teste em `tests/zu.tscn`.
 - Compensa queda e movimento do alvo com a tabela balística da própria arma, mais um erro humano conforme o nível.
+- Agachado, o topo da cabeça fica a 1,00 m e os olhos a 0,85 m, no desenho e na área de acerto, para bots e pessoas (`Player.LOW`, `Player.EYE`). Os covers baixos têm pelo menos 1,10 m (`World.COVER`), então nada da cabeça aparece. Teste: `tests/zg.tscn`.
+- Fogo de supressão (`_guess`): sem ver ninguém, atira onde acha que o adversário está ou vai aparecer. Usa só o que o time viu ou ouviu: o último lugar conhecido, para onde ele ia, as bordas dos abrigos que ele alcançaria desde então ou, com tudo tapado, o ponto visível mais próximo. Se o lugar está à vista e vazio há mais de 3 s, procura outro. Os companheiros repartem os pontos, e cada um troca a cada 1,5 a 3 s.
+  - Quem suprime atira até 14 s depois do último contato (Support 18, DMR 6, Sniper 4); quem segura uma posição, até 8 (14, 5 e 4). Guarda um carregador para quando vir alguém. Valores arbitrados em `Bot.BLIND`. Teste: `tests/za.tscn`.
 - Não atira com companheiro na linha.
 
 Medição em lote: `godot --headless --path . --fixed-fps 60 -s tools/simulate.gd -- dominio 8 Veterano 1300 1`

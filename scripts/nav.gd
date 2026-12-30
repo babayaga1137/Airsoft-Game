@@ -6,7 +6,11 @@ static var LIM := 84            ## meia largura útil do mapa, m
 const HASH := 10.0
 
 var grid := AStarGrid2D.new()
-var covers: Array = []            ## {id, c, r, half, n, low}
+var covers: Array = []            ## {id, c, r, half, n, low, tier}
+## Qualidade do abrigo (tier): 1 construção (quina, janela, parapeito, trincheira); 2 objeto que segura bem
+## (veículo, contêiner, muro, concreto, sacos de areia); 3 o que cobre pouco (paletes e tábuas, caixotes, toras, árvores).
+## O valor é quantos metros a mais vale a pena andar por um abrigo do nível 1.
+const TIERS := [0.0, 0.0, 6.0, 11.0]
 var _hash := {}
 var walls: Array = []             ## paredes das construções: fecham o caminho, mas não servem de abrigo solto
 var claims := {}                  ## id do abrigo -> quem ocupa
@@ -31,7 +35,7 @@ func build(obst: Array, posts: Array = [], shut: Array = [], boxes: Array = []) 
 			continue
 		var low: bool = o.get("low", false)
 		if (o.has("half") or o.r >= 0.17) and absf(c.x) < LIM - 3 and absf(c.y) < LIM - 3:
-			var k := {"id": covers.size(), "c": c, "r": o.get("r", 0.0), "low": low}
+			var k := {"id": covers.size(), "c": c, "r": o.get("r", 0.0), "low": low, "tier": o.get("tier", 3)}
 			if o.has("half"):
 				k.half = o.half
 				k.n = o.n
@@ -45,8 +49,36 @@ func build(obst: Array, posts: Array = [], shut: Array = [], boxes: Array = []) 
 		_seal(b.intersection(grid.region))
 	for q in posts:
 		var k: Dictionary = q.duplicate()
-		k.merge({"id": covers.size(), "r": 0.0, "low": true, "post": true})
+		k.merge({"id": covers.size(), "r": 0.0, "low": true, "post": true, "tier": 1})
 		_keep(k)
+
+## Quinas das construções, se há chão livre dos dois lados dela para se esconder e espiar.
+func add_corners(list: Array) -> void:
+	var by := {}                           # tudo o que ocupa lugar, por célula
+	for o in walls + covers.filter(func(k: Dictionary) -> bool: return not k.has("post")):
+		var h := Vector2i(floori(o.c.x / HASH), floori(o.c.y / HASH))
+		if not by.has(h):
+			by[h] = []
+		by[h].append(o)
+	for q in list:
+		for i in 2:
+			var u: Vector2 = q[1 + i]          # fica rente à face que olha para u e espia para o lado v
+			var v: Vector2 = q[2 - i]
+			if [u - v, u, u + v, u - v * 2.0].any(func(d: Vector2) -> bool: return is_shut(q[0] + d)):
+				continue
+			var k := {"id": covers.size(), "c": q[0], "r": 0.0, "low": false, "tier": 1, "corner": true, "u": u, "v": v}
+			var s := spot(k, q[0] - u * 20.0 + v * 10.0)
+			var far := LIM - 6.0             # junto ao limite do mapa ninguém fica (Squad.legal)
+			if maxf(absf(s.hide.x), absf(s.hide.y)) < far and maxf(absf(s.peeks[0].x), absf(s.peeks[0].y)) < far and not _taken(by, s.hide) and not _taken(by, s.peeks[0]):
+				_keep(k)
+
+func _taken(by: Dictionary, p: Vector2) -> bool:
+	for i in range(-1, 2):
+		for j in range(-1, 2):
+			for o in by.get(Vector2i(floori(p.x / HASH) + i, floori(p.y / HASH) + j), []):
+				if _inside(o, p, 0.2):
+					return true
+	return false
 
 func _keep(k: Dictionary) -> void:
 	covers.append(k)
@@ -169,6 +201,13 @@ static func spot(k: Dictionary, t: Vector2) -> Dictionary:
 	if k.has("post"):              # só serve para ameaça do lado de fora (na trincheira, dos dois lados)
 		var f: float = -k.n.dot(d)
 		return {"hide": k.c, "peeks": [k.c], "low": true, "post": true, "y": k.y, "way": k.way} if (absf(f) if k.both else f) > 0.5 else {}
+	if k.has("corner"):             # a construção inteira fica entre quem se esconde e a ameaça
+		var a: float = (t - k.c).dot(k.u)
+		var b: float = (t - k.c).dot(k.v)
+		if a > -1.0 or b > -a * 2.2 or b < a * 0.5:
+			return {}
+		var at: Vector2 = k.c + k.u * 0.6
+		return {"hide": at - k.v * 0.9, "peeks": [at + k.v * 0.3], "low": false, "corner": true, "blind": b < -a * 0.05}
 	if k.has("half"):
 		var n: Vector2 = k.n
 		if absf(n.dot(d)) < 0.45:
