@@ -425,7 +425,7 @@ func _decide(dt: float) -> void:
 				return
 			var left := p2().distance_to(post)
 			var near := t if t != Vector2.INF else cell.focus
-			if left > 5.0 and near != Vector2.INF and p2().distance_to(near) < 62.0:
+			if left > 5.0 and near != Vector2.INF and p2().distance_to(near) < (62.0 if cell.route.is_empty() else 28.0):
 				# sob contato: avança por lances, de abrigo em abrigo
 				var to := (post - p2()).normalized()
 				if _seek(p2() + to * minf(left, 13.0), near, 8.5, false) and cov.hide.distance_to(post) < left - 2.0:
@@ -438,7 +438,7 @@ func _decide(dt: float) -> void:
 					dest = Vector2.INF
 					_set_stance("agachado")
 				else:
-					_go(post, left > 16.0 and (cell.lead != self or cell.lag < 8.0))
+					_go(post, left > 16.0 and (cell.lead != self or cell.lag < 8.0), cell.route.get("hot", Vector2.INF))
 			else:
 				_set_stance("agachado")
 		_:
