@@ -1,7 +1,7 @@
 # AirsoftSim: game design 0.9
 
 ## Visão
-Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit tira de combate: sem torniquete em 30 s, a pessoa é eliminada.
+Tático de equipe em que a vantagem vem de posição, ângulo e fogo de cobertura. Um hit tira de combate: sem torniquete a tempo, a pessoa é eliminada.
 Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pessoas e bots.
 
 ## Estado
@@ -73,7 +73,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 ## Modos
 - **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.
-- Volta: 5 s depois da eliminação por falta de socorro (os 30 s no chão já foram a espera). Para quem é eliminado por ficar no spawn adversário, de 10 a 25 s, proporcional à distância da própria base.
+- Volta: 5 s depois da eliminação por falta de socorro (o tempo no chão já foi a espera). Para quem é eliminado por ficar no spawn adversário, de 10 a 25 s, proporcional à distância da própria base.
 - Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
 - Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
@@ -86,7 +86,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Arbustos: toda BB que entra num arbusto desvia, e as leves desviam mais (medianas de 13° com 0,20 g a 2,4° com 0,48 g em 1,6 m de mato). O sorteio viaja com o tiro, então o desvio é o mesmo em toda a sala.
 - Volume: um limitador segura tiroteios, e o menu tem volume dos sons e das vozes. Base: Kolarik e outros, 2016 (nível, razão entre som direto e reverberante e espectro como pistas de distância). Os valores do eco, da mata e das barricadas são arbitrados.
 - **Posse da maleta** (`maleta.gd`, `Match._possess`): uma maleta no centro do mapa. Ao fim do tempo, vence o time com mais pontos; pontos inteiros iguais são empate.
-  - Pontos: o time que está com a maleta ganha 0,5 por segundo. Quem está sem ela perde 0,25 por segundo, também quando ela está no chão. Cada adversário eliminado (sem socorro em 30 s) vale 2 pontos; o hit sozinho não vale.
+  - Pontos: o time que está com a maleta ganha 0,5 por segundo. Quem está sem ela perde 0,25 por segundo, também quando ela está no chão. Cada adversário eliminado (sem socorro a tempo) vale 2 pontos; o hit sozinho não vale.
   - Piso: a cada dezena alcançada (10, 20, 30...), esse valor vira o novo limite inferior do time.
   - Pegar: passar a até 1,5 m. Soltar: B, ou SOLTAR no toque; quem soltou só pega de novo depois de se afastar 2,5 m. Quem é atingido a larga onde caiu.
   - Quem a carrega não corre, mas atira, arremessa e socorre.
@@ -104,13 +104,14 @@ Ricochete não conta como hit. Fogo amigo é opcional.
   - Precisa caber do outro lado, que pode ficar até 1 m mais baixo. Não passa por janelas nem por cima de carros.
   - Na transposição a arma baixa: não atira, não mira nem arremessa. No ar dá para atirar, com a dispersão de quem corre. A queda faz barulho.
   - Quem socorre ou puxa não pula. Quem é atingido no ar cai no chão livre mais próximo. Bots não pulam. Valores arbitrados.
-- **Tiro sem mirar**: a BB nasce na ponta visível do cano e segue o eixo dele, que cruza o centro da tela a 20 m. Mais perto que isso, bate um pouco à direita e abaixo do centro. Mirando, nada muda. Com parede no caminho do cano, ela nasce deste lado.
+- **Tiro sem mirar**: a BB nasce na ponta visível do cano e vai para o ponto que está no centro da tela, perto ou longe. A queda é compensada só até a distância do zero da réplica; além dela, a BB cai como na mira. A dispersão continua. A torre (setas) só vale na mira. Com parede no caminho do cano, a BB nasce deste lado.
 - **Granada** (`nade.gd`, tecla G): só o Assault leva, duas por vida. Vai no máximo a 15 m de quem arremessa, contando quique e rolagem; de uma torre, perde o embalo nesse limite e cai. Quica no cenário e, 2,5 s depois do arremesso, solta 50 BBs de 0,25 g a 1,0 J em direções sorteadas. No chão, as que iriam para baixo saem para cima. Só acerta BB direta, e parede protege. Vale para quem arremessou; companheiros, só com fogo amigo. Alvo em pé, em 300 explosões por distância: 69% a 2 m, 43% a 3 m, 17% a 5 m, 7% a 8 m. Os bots arremessam contra quem está abrigado a 7 a 15 m e fogem das que caem perto.
-- **Torniquete** (`match.gd`, `_care`): quem leva um hit, de BB ou de granada, fica agachado, com a mão levantada, pedindo "médico!" ou "ajuda!" a cada 11 a 15 s, com 30 s de contagem. Não anda, não atira, não conta no ponto e não leva outros tiros; só olha em volta.
+- **Torniquete** (`match.gd`, `_care`): quem leva um hit, de BB ou de granada, fica agachado, com a mão levantada, pedindo "médico!" ou "ajuda!" a cada 11 a 15 s. A contagem cai a cada queda: 30 s, 20 s, 10 s e, da quarta em diante, 5 s (`Match.BLEED`). A conta zera na volta à base; para valer pela partida inteira, `Match.FALLS_RESET = false`. Não atira, não conta no ponto e não leva outros tiros. Olha em volta e se arrasta a 0,4 m/s (`Match.CRAWL`), 0,6 s depois da queda, menos enquanto é puxado ou recebe o torniquete.
   - Cada jogador tem 3 torniquetes por vida, só para companheiros. Segurar T por 5 s, a até 2,2 m e com a mira no abatido, o devolve ao jogo no mesmo lugar, com a munição que tinha. Soltar, ou ser atingido, cancela sem gastar. Durante a aplicação a contagem para e quem socorre não anda nem atira.
   - Segurar X puxa o abatido, a 45% da velocidade de quem puxa, sem correr nem atirar. Ele segue o caminho de quem o puxa, inclusive por portas e escadas. A contagem continua.
   - A contagem aparece para o abatido e, a até 20 m, para os companheiros. De mais longe, só uma cruz, também no minimapa. O adversário não vê nada disso, mas ouve os gritos.
-  - Eliminação: quem não é socorrido em 30 s sai da rodada; o time perde quando não sobra ninguém de pé.
+  - Eliminação: quem não é socorrido a tempo sai da rodada; o time perde quando não sobra ninguém de pé.
+  - O bot abatido se arrasta para fora da vista de quem o derrubou, se há abrigo a até 8 m que dê tempo de alcançar, e para quando um companheiro chega a 4 m. Na sala, a pessoa manda a própria posição e quem hospeda limita o ritmo.
   - Bots: um por abatido, do mesmo esquadrão (até 50 m), e os outros fecham em volta. Antes de ir, cada um dos três mais próximos avalia o risco (`Bot.aid_cost`): tempo até chegar, metros do caminho à vista de adversário visto ou ouvido nos últimos 10 s, se quem derrubou ainda vê o abatido e quantos companheiros dão cobertura. Vai o de menor risco; se nenhum serve, o time segue lutando e refaz a conta a cada segundo. No caminho, larga o socorro se fica sob fogo ou se um adversário próximo o encara sem cobertura. Outro esquadrão só ajuda se o dele não pode, a até 25 m (40 m se o dele caiu inteiro). Puxam para um abrigo a até 8 m se o adversário vê o abatido, e sobem escadas para socorrer.
   - Partidas simuladas de 8 x 8 no Domínio, antes e depois da avaliação de risco (12 na mata e 8 na cidade): o socorrista era atingido durante a ida ou até 5 s depois em 64% e 60% das idas, e passou a 28% nos dois cenários. Os socorridos ficaram estáveis: de 35% a 47% antes, de 36% a 44% depois.
 - **Killcam**: começa na eliminação, não no hit. A visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para um companheiro quando ela cai.

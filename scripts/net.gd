@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 21
+const VERSION := 22
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -505,7 +505,7 @@ func _send_pose() -> void:
 	b.put_16(roundi(u.pitch * 10000.0))
 	b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
 	b.put_8(clampi(roundi(u.velocity.z * 15.0), -127, 127))
-	b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if u.slot == 1 else 0))
+	b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if u.slot == 1 else 0) | (16 if u.down else 0))
 	b.put_8(roundi(u.lean * 100.0))
 	b.put_u8(u.act)
 	b.put_u8(u.act_on.id if u.act != 0 else 0)
@@ -542,6 +542,9 @@ func _read_client(peer: String, b: StreamPeerBuffer) -> void:
 				var on := b.get_u8()
 				u.act = act if act <= 2 and on < game.units.size() else 0
 				u.act_on = game.units[on] if u.act != 0 else null
+			elif u.down and f & 16 and game.can_crawl(u) and is_finite(t) and p.distance_to(u.p2()) < 3.0 and absf(h - u.global_position.y) < 4.0:
+				u.crawl_to = Vector3(p.x, h, p.y)      # abatido: arrasta-se, no ritmo que quem hospeda permite
+				u.yaw = y
 		3:
 			var n := b.get_u8()
 			for i in n:
@@ -564,7 +567,7 @@ func _snap(team: int) -> PackedByteArray:
 	b.put_u8(game.units.size())
 	for u in game.units:
 		var pist: bool = u.pist if u is Bot else u.slot == 1
-		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0) | (16 if u.down else 0))
+		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0) | (16 if u.down else 0) | (32 if u.down and game.downed.get(u, {}).get("puller") != null else 0))
 		b.put_16(roundi(u.global_position.x * PX))
 		b.put_16(roundi(u.global_position.z * PX))
 		b.put_16(clampi(roundi(u.global_position.y * PX), -32767, 32767))
@@ -640,7 +643,11 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 			if u is Bot:
 				u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
 			else:
-				u.drag_to = Vector3(p.x, h, p.y)
+				# a posição é da pessoa enquanto ela se arrasta; de quem hospeda, na queda, puxada, socorrida ou muito longe
+				game.downed[u].hauled = f & 32 != 0
+				var at := Vector3(p.x, h, p.y)
+				var off := absf(h - u.global_position.y) > 2.5 or p.distance_to(u.p2()) > 1.0
+				u.drag_to = at if off or not game.can_crawl(u) else Vector3.INF
 		u.kills = k
 		u.deaths = d
 		if u is Bot and u.alive and f & 4:

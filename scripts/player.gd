@@ -9,7 +9,7 @@ const SWAY := {"em pé": 2.6, "agachado": 1.2, "deitado": 0.35}      # mrad
 const SPEED := {"em pé": 3.2, "agachado": 1.6, "deitado": 0.5}
 const BASE_FOV := 70.0
 const HIP := Vector3(0.16, -0.17, -0.40)
-const HIP_ZERO := 20.0      ## m: sem mirar, a BB sai do cano e cruza o centro da tela a esta distância
+const HIP_FAR := 100.0      ## m: distância usada sem mirar quando não há nada no centro da tela
 const AIR_UNREST := 5.0     ## atirar no ar dispersa como correr, m/s
 
 var load_: Loadout
@@ -20,6 +20,7 @@ var cls := "sniper"
 var nick := "Você"
 var fit := "verde_oliva"
 var alive := true
+var falls := 0              ## quedas desde a última volta: cada uma dá menos tempo para o socorro
 var down := false           ## abatido: agachado, à espera de um torniquete
 var tqs := Match.TQ         ## torniquetes
 var act := 0                ## 1 aplicando torniquete, 2 puxando
@@ -323,6 +324,7 @@ func hit(_by: Node3D) -> void:
 ## Levou o disparo: agacha, levanta a mão e espera.
 func fall(_by: Node3D) -> void:
 	deaths += 1
+	falls += 1
 	_drop_all()
 	down = true
 	drag_to = Vector3.INF
@@ -481,6 +483,8 @@ func _care_tick() -> void:
 		reload_t = 0.0
 
 func revive(p: Vector2) -> void:
+	if Match.FALLS_RESET:
+		falls = 0
 	_still()
 	alive = true
 	down = false
@@ -609,6 +613,8 @@ func _physics_process(dt: float) -> void:
 		_edge_turn(dt)
 	if down and drag_to != Vector3.INF:
 		global_position = drag_to if global_position.distance_to(drag_to) > 3.0 else global_position.lerp(drag_to, minf(1.0, dt * 12.0))
+	elif down:
+		_crawl()
 	if not alive:
 		return
 	_care_tick()
@@ -698,6 +704,21 @@ func _physics_process(dt: float) -> void:
 	if not trig:
 		_trigger_used = false
 
+## Abatido: arrasta-se bem devagar, com as mesmas teclas de andar.
+func _crawl() -> void:
+	if squad == null or not squad.game.can_crawl(self):      # puxado ou socorrido: quem manda na posição é a partida
+		velocity = Vector3.ZERO
+		speed = 0.0
+		return
+	var v := Vector3.ZERO
+	if active:
+		var f := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
+		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+		v = (Basis(Vector3.UP, yaw) * Vector3(s + t_move.x, 0, -f + t_move.y)).limit_length(1.0) * Match.CRAWL
+	velocity = Vector3(v.x, velocity.y - 9.8 * get_physics_process_delta_time() if not is_on_floor() else -0.5, v.z)
+	move_and_slide()
+	speed = Vector2(velocity.x, velocity.z).length()
+
 func _process(dt: float) -> void:
 	if alive or down:
 		_aim(dt)
@@ -777,14 +798,40 @@ func _aimed() -> float:
 func barrel() -> Basis:
 	# a cabeça tomba, mas a arma fica nivelada: hop inclinado desviaria a BB para o lado
 	var n := _level()
+	var k := _aimed()
 	var up := (load_.zero_elev + click_e) * 1e-3
 	var turn := -click_w * 1e-3
-	var k := 1.0 - _aimed()
-	if k > 0.0:                          # do quadril: do cano até o centro da tela, a HIP_ZERO m
-		var t := n.inverse() * (cam.global_basis * _tip())
-		up += k * atan((-t.y - load_.sight_height) / HIP_ZERO)
-		turn += k * atan(t.x / HIP_ZERO)
+	if k < 1.0:
+		var h := _hip_aim(n)
+		up = lerpf(h.x, up, k)
+		turn = lerpf(h.y, turn, k)
 	return n.rotated(n.x, up).rotated(n.y, turn)
+
+## Sem mirar: elevação e giro que levam a BB da ponta do cano ao que está no centro da tela, a qualquer distância.
+## A queda é compensada só até a distância do zero, como na mira: além dela, a BB cai igual.
+func _hip_aim(n: Basis) -> Vector2:
+	var o := cam.global_position
+	var m := muzzle()
+	var q := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, o - n.z * HIP_FAR, 3, [get_rid()]))
+	var far := HIP_FAR if q.is_empty() else o.distance_to(q.position)
+	var v := n.inverse() * (o - n.z * maxf(far, (m - o).dot(-n.z) + 0.3) - m)
+	var d := clampf(v.length(), 1.0, load_.zero_dist)
+	return Vector2(atan2(v.y, Vector2(v.x, v.z).length()) + _drop_angle(d), atan2(-v.x, -v.z))
+
+var _drop_key: Array = []
+var _drop: Solver.Traj
+
+## Elevação que compensa a queda (ou a subida do hop) em d metros, em rad. A curva é refeita só quando a réplica muda.
+func _drop_angle(d: float) -> float:
+	var key := [load_, load_.hop, load_.spin_mode, load_.energy, load_.mass_g, load_.zero_elev, load_.zero_dist]
+	if key != _drop_key:
+		_drop_key = key
+		_drop = Solver.run(load_, bbs.air.calm(), load_.zero_elev, load_.zero_dist + 2.0, 60.0)
+	var i := mini(int(d), _drop.y.size() - 2)
+	if i < 0:
+		return load_.zero_elev * 1e-3
+	var y := lerpf(_drop.y[i], _drop.y[i + 1], minf(d - i, 1.0)) + load_.sight_height
+	return load_.zero_elev * 1e-3 - atan(y / d)
 
 func _level() -> Basis:
 	return (cam.global_basis * Basis(Vector3.BACK, -cam.rotation.z)).orthonormalized()
