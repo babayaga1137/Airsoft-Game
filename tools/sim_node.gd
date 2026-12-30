@@ -35,6 +35,7 @@ var lost := {}                         ## time, tarefa e situação em que foi a
 var move := {}                         ## time -> [amostras andando com adversário a até 60 m, à vista dele, sem companheiro a até 15 m, com alguém abrigado cobrindo, m à vista, s]
 var pal := [0, 0, 0, 0.0]              ## atirando sem ver: amostras, palpite a até 3 m e a até 8 m de um adversário de pé, soma da distância
 var press := {}                        ## time -> [amostras de gente de pé, delas com supressão acima de 0,3, soma da supressão, amostras com o foco do esquadrão conhecido, delas atirando sem ver]
+var denies := 0                         ## hits que highlanders não acusaram, pelo menos um grito cada
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -58,6 +59,7 @@ func _ready() -> void:
 		if going(x): tries[[x, x.rescue, x.rescue.deaths]] = true
 		if g.downed.keys().any(func(d): return d.team == x.team and d.p2().distance_to(x.p2()) < 8.0): close += 1)
 	g.saved.connect(func(x, y): saves += 1; own += int(x.cell == y.cell))
+	g.denied.connect(func(_x, _y): denies += 1)
 	g.bled.connect(func(_a): bleeds += 1)
 	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
 	g.case_moved.connect(func(k, x, _p): turns[k] = turns.get(k, 0) + 1; ev.append("%5.0fs maleta %s %s placar %.0f %.0f" % [g.clock, k, x.nick if x else "", g.points[0], g.points[1]]))
@@ -131,6 +133,10 @@ func _physics_process(_d: float) -> void:
 		for t in move:
 			var v: Array = move[t]
 			print("andando perto do adversário %s: à vista %.1f%%, sozinho %.1f%%, coberto por alguém abrigado %.1f%%; exposto %.1f s por minuto de jogo perto dele" % [Match.TEAMS[t], 100.0 * v[1] / maxi(v[0], 1), 100.0 * v[2] / maxi(v[0], 1), 100.0 * v[3] / maxi(v[0], 1), 60.0 * v[4] / maxf(v[5], 1.0)])
+		if a[2] == "Realista":
+			var hs: Array = g.units.filter(func(u): return u.hard)
+			print("highlanders %d: gritos %d, caíram %d; os outros %d caíram %d" % [hs.size(), denies, hs.reduce(func(x, u): return x + u.deaths, 0), g.units.size() - hs.size(), g.units.reduce(func(x, u): return x + (0 if u.hard else u.deaths), 0)])
+			print("REAL ", JSON.stringify(g.units.map(func(u): return [snappedf(u.level, 0.01), int(u.hard), u.kills, u.deaths])))
 		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
 		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])

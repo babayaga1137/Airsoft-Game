@@ -9,6 +9,7 @@ signal wind_changed
 signal uav_called                       ## 20 s sem confronto: o mapa mostra todos por 1 s
 signal ended(winner: int, why: String)
 signal hit_called(who: Node3D, by: Node3D, dist: float, energy: float, weapon: String)
+signal denied(who: Node3D, by: Node3D)  ## highlander levou o hit e não acusou
 signal nade_thrown(n: Nade)
 signal nade_burst(n: Nade, p: Vector3, seed_: int)
 signal revived(who: Node3D, p: Vector2)
@@ -56,6 +57,9 @@ var _quiet := 0.0                ## s desde o último tiro contra alguém ou hit
 var _warned := {}
 var nades := {}                  ## chave -> Nade no ar ou no chão
 var downed := {}                 ## abatido -> {left, prog, by, dist, weapon, trail, say}
+var _tough := {}                 ## highlander -> horas dos últimos hits que não acusou
+var _deny_t := {}                ## highlander -> quando gritou pela última vez
+var _denies := {}                ## highlander -> gritos já dados
 var _cries := {}                 ## unidade -> gritos já dados
 var guns := {}
 var tables := {}
@@ -80,6 +84,9 @@ const BLEED: Array[float] = [30.0, 20.0, 10.0, 5.0]      ## s até o abatido ser
 const FALLS_RESET := true        ## a conta das quedas zera a cada volta à base; false: vale pela partida inteira
 const CRAWL := 0.4               ## m/s do abatido se arrastando
 const CRAWL_WAIT := 0.6          ## s depois da queda até poder se arrastar
+const HARD_HITS := 3             ## Realista: hits que derrubam um highlander...
+const HARD_TIME := 2.0           ## ...se caírem todos dentro deste intervalo, s
+const DENY_GAP := 1.9            ## s entre dois "não pegou, hein!" da mesma pessoa: um termina antes do outro
 const CRY_EVERY := 11.0          ## s entre dois gritos do mesmo abatido, mais até 4: uns três em 30 s
 const TQ := 3                    ## torniquetes por jogador, por vida
 const TQ_TIME := 5.0             ## s para aplicar; enquanto isso a contagem para
@@ -103,8 +110,13 @@ static func make_plan(cfg: Dictionary, humans: Array) -> Array:
 				taken.append(h.cls)
 				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer, "fit": h.get("fit", "")})
 		var bots := mini(int(cfg.allies if t == 0 else cfg.foes), 12 - taken.size())
-		for c in Roster.squad(bots, taken):
-			o.append({"team": t, "cls": c, "nick": names[o.size() % names.size()], "peer": "", "fit": Wear.random(c)})
+		var skill := str(cfg.get("skill", ""))
+		var hard := range(bots)
+		hard.shuffle()
+		hard = hard.slice(0, Roster.draw_hard(skill, bots))
+		var list := Roster.squad(bots, taken)
+		for i in list.size():
+			o.append({"team": t, "cls": list[i], "nick": names[o.size() % names.size()], "peer": "", "fit": Wear.random(list[i]), "level": Roster.draw_level(skill), "hard": i in hard})
 	return o
 
 func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> void:
@@ -186,7 +198,8 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 			k.table = tables[d.cls]
 			k.guns = guns
 			k.tables = tables
-			k.skill = cfg.skill
+			k.level = float(d.get("level", Roster.LEVELS.get(cfg.skill, 0.0)))
+			k.hard = d.get("hard", false) == true
 			k.nick = d.nick
 			k.fit = str(d.get("fit", ""))
 			k.puppet = client or d.peer != ""
@@ -395,6 +408,7 @@ func _zones(dt: float) -> void:
 
 func apply_out(who: Node3D) -> void:
 	zone.erase(who)
+	_tough.erase(who)
 	who.hit(null)
 	for q in squads:
 		q.forget(who)
@@ -439,6 +453,8 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0, w
 			_warned[by] = clock
 			too_close.emit(by, med)
 		return
+	if who is Bot and who.hard and _deny(who, by, weapon):
+		return
 	# hit de lado ou por trás: medida de que o flanco funcionou
 	var to: Vector2 = by.p2() - who.p2()
 	if by.team != who.team and absf(angle_difference(who.yaw, atan2(-to.x, -to.y))) > 1.0:
@@ -447,6 +463,28 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0, w
 		by.kills += 1
 	hit_called.emit(who, by, dist, energy, weapon)
 	apply_hit(who, by, dist, energy, weapon)
+
+## Highlander: true se ainda não acusa o hit. O terceiro dentro de HARD_TIME conta como o de qualquer um.
+func _deny(who: Bot, by: Node3D, weapon: String) -> bool:
+	var h: Array = _tough.get(who, []).filter(func(t: float) -> bool: return clock - t <= HARD_TIME)
+	h.append(clock)
+	_tough[who] = h
+	if h.size() >= HARD_HITS:
+		return false
+	who.suppress(1.0, by if by != who else null, Vector3.ZERO, weapon in ["sniper", "dmr"])      # sentiu: assusta como um raspão colado no corpo
+	if clock - _deny_t.get(who, -99.0) >= DENY_GAP:
+		_deny_t[who] = clock
+		denied.emit(who, by)
+		apply_deny(who, by)
+	return true
+
+## "Não pegou, hein!". Roda igual em todas as máquinas.
+func apply_deny(who: Node3D, by: Node3D) -> void:
+	var n: int = _denies.get(who, 0)
+	_denies[who] = n + 1
+	sfx.deny(who.id, n, who.global_position + Vector3.UP * who.eye)
+	if by == player:                     # de longe não dá para ouvir: quem acertou também lê
+		feed.emit("%s: \"Não pegou, hein!\"" % who.nick, who.team)
 
 ## Socorro. Quem hospeda decide: cada unidade diz o que faz (act: 1 torniquete, 2 puxar) e em quem (act_on).
 func can_care(u: Node3D, d: Node3D, reach: float) -> bool:
@@ -577,6 +615,7 @@ func _wind() -> void:
 
 ## Efeito do hit; roda igual em todas as máquinas.
 func apply_hit(who: Node3D, by: Node3D, dist: float, _energy: float, weapon := "") -> void:
+	_tough.erase(who)
 	who.fall(by)
 	var wait := BLEED[clampi(who.falls - 1, 0, BLEED.size() - 1)]
 	downed[who] = {"left": wait, "total": wait, "hauled": false, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "from": by.p2(), "from_y": by.global_position.y, "at": clock, "trail": [], "puller": null, "say": 0.7}

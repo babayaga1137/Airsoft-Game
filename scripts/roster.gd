@@ -40,6 +40,24 @@ const FILL := ["assault", "support", "dmr", "assault", "sniper", "assault", "dmr
 const NAMES := ["Gralha", "Pinhão", "Quati", "Jacu", "Graxaim", "Tatu", "Cutia", "Bugio", "Tucano", "Irara", "Puma", "Serelepe",
 	"Curucaca", "Caninana", "Jaguar", "Ouriço", "Surucuá", "Veado", "Lontra", "Coruja", "Paca", "Urutu", "Gavião", "Tamanduá"]
 
+## Nível da IA -> habilidade de cada bot (Bot.level). Realista: curva normal com média no Veterano;
+## com esse desvio, uns 5% ficam abaixo do Recruta, 5% acima do Elite e metade perto do Veterano [arbitrado].
+const LEVELS := {"Recruta": -1.0, "Veterano": 0.0, "Elite": 1.0}
+const REAL_SD := 0.7
+const REAL_MAX := 1.4            ## 2 desvios: ninguém passa disso
+
+static func draw_level(skill: String) -> float:
+	if skill != "Realista":
+		return LEVELS.get(skill, 0.0)
+	var x := randfn(0.0, REAL_SD)
+	while absf(x) > REAL_MAX:        # sorteia de novo, para não amontoar gente nos extremos
+		x = randfn(0.0, REAL_SD)
+	return x
+
+## Highlanders por time, só na Realista: 1 ou 2; time com menos de 4 bots tem no máximo 1.
+static func draw_hard(skill: String, bots: int) -> int:
+	return 0 if skill != "Realista" or bots < 1 else (1 if bots < 4 else randi_range(1, 2))
+
 ## Supressão [arbitrado]. k: força do raspão, de BBManager.graze. Sniper e DMR assustam mais por tiro.
 static func supp_gain(k: float, heavy: bool) -> float:
 	return k * (0.60 if heavy else 0.30)

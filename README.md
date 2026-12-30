@@ -97,6 +97,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Abrigos e avanço por lances: `nav.gd` (`TIERS`, quinas), `bot.gd` (`_seek`, `bound`), `squad.gd` (`_hop`, `_study`). Teste: `godot --headless --path . --fixed-fps 60 tests/zi.tscn`
 - Fogo de supressão dos bots: `bot.gd` (`_guess`, `BLIND`). Teste: `godot --headless --path . --fixed-fps 60 tests/za.tscn`
 - Abatido, torniquete e puxar: `match.gd` (`_care`), `player.gd`, `bot.gd` (`_help`), `squad.gd` (`_medics`). Gritos de socorro: `tools/socorro.py`. Teste local, com bots e em sala: `godot --headless --path . --fixed-fps 60 tests/zq.tscn`
+- Dificuldade Realista e highlanders: `roster.gd` (`draw_level`, `draw_hard`), `bot.gd` (`trait_of`), `match.gd` (`_deny`). Gritos: `tools/socorro.py PASTA negou`. Teste: `godot --headless --path . --fixed-fps 60 tests/zl.tscn`
 - Construções: `build.gd` (casas, torres, trincheiras; pisos em vários níveis e postos dos bots). Teste: `godot --headless --path . --fixed-fps 60 tests/zc.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
