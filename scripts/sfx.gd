@@ -273,6 +273,31 @@ func play(id: String, pos: Vector3, vol := 0.0, wait := 0.0) -> void:
 	if k < 0.98:
 		_queue.append([t, id, pos, h[0] + linear_to_db(1.0 - k), rate])
 
+## Chuva: ruído contínuo, sem direção; `inside` abafa. k = 0 desliga.
+var _rain: AudioStreamPlayer
+func rain(k: float, inside: bool) -> void:
+	var db := (-39.0 if inside else -33.0) if k > 0.0 else -80.0
+	if _js != null:
+		_js.rain(db_to_linear(db) if k > 0.0 else 0.0, 900.0 if inside else 7500.0)
+		return
+	if _rain == null:
+		if k <= 0.0:
+			return
+		var q := [0.0]
+		var st := _make(3.0, func(_x: float) -> float:
+			q[0] = lerpf(q[0], randf_range(-1.0, 1.0), 0.5)
+			return q[0])
+		st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		st.loop_end = int(3.0 * 22050)
+		_rain = AudioStreamPlayer.new()
+		_rain.stream = st
+		add_child(_rain)
+	_rain.volume_db = db
+	if k <= 0.0:
+		_rain.stop()
+	elif not _rain.playing:
+		_rain.play()
+
 func _process(dt: float) -> void:
 	_t += dt
 	if _js != null:

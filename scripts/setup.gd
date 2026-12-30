@@ -7,7 +7,7 @@ signal back
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 
-var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Realista", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": ""}
+var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Realista", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": "", "weather": ""}
 var _cards := {}
 var _name := Label.new()
 var _text := Label.new()
@@ -127,6 +127,7 @@ func _ready() -> void:
 	_num(r, "Bots no time azul", "allies", 0, 11, 1)
 	_num(r, "Bots no time amarelo", "foes", 0, 12, 1)
 	_opts(r, "Cenário", "place", World.PLACES.keys().map(func(k: String) -> Array: return [k, World.PLACES[k]]))
+	_opts(r, "Clima", "weather", [["", "Sorteado"]] + Clima.KINDS.keys().map(func(k: String) -> Array: return [k, Clima.KINDS[k]]))
 	_opts(r, "Tamanho do mapa", "map", [["", "Sorteado"], ["pequeno", "Pequeno"], ["medio", "Médio"], ["grande", "Grande"], ["enorme", "Enorme"]])
 	_wood = _opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
 	_num(r, "Tempo (min)", "minutes", 3, 40, 1)

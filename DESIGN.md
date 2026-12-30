@@ -85,6 +85,14 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Meia largura: pequeno cerca de 72 m, médio 86, grande 100, enorme 116. Peso: até cerca de 960 mil triângulos por vista (mata, 440 a 780 mil).
 - Partidas simuladas de 8 x 8: no Domínio, 24 (8 por tamanho), 12 vitórias para cada time, o perdedor com mediana de 55% dos pontos do vencedor; na Posse, já com zonas de 50 m, 36 de 10 min, Azul 15 e Amarelo 21 (compatível com acaso), mas quem domina costuma ganhar de muito: o perdedor fica com mediana de uns 15% dos pontos do vencedor. Nenhum bot preso nessas 60 partidas.
 
+## Clima (`clima.gd`, `glare.gd`)
+- Opção Clima em Partida e na sala: Sol, Nublado, Chuva, Neve, Neblina ou Sorteado (35, 25, 15, 10 e 15%). O sorteio sai da semente e é igual em toda a sala. O clima é o mesmo do começo ao fim e não muda o mapa nem a balística da BB.
+- Céu: nuvens que andam com o vento da partida; sol a 30 a 42 graus, de lado para a linha entre os spawns, para nenhum time jogar contra ele.
+- Sol: halo, raios e reflexos de lente. Olhar para ele (até 22 graus do centro da visão, máximo a 5) clareia a imagem até 62%, 85% pela luneta; some em 1 a 3 s e deixa uma mancha por até 2,6 s. Parede, tronco, copa, folhas e pessoas tapam. O HUD não é afetado e os bots não se ofuscam.
+- Neblina: extinção de 0,045/m. Pelo critério da OMM (contraste de 5%), o alcance visual é de 67 m; chuva, 214 m; neve, 176 m. Os bots seguem a mesma conta: além do alcance não veem, e antes dele demoram mais para perceber.
+- Chuva e neve não caem sob telhado; o chão a céu aberto fica molhado, com poças, ou nevado. A chuva tem som, abafado em lugar coberto. Passos não mudam de som na neve.
+- Chances, cores e tempos são arbitrados.
+
 ## Modos
 - **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.
 - Volta: 5 s depois da eliminação por falta de socorro (o tempo no chão já foi a espera). Para quem é eliminado por ficar no spawn adversário, de 10 a 25 s, proporcional à distância da própria base.

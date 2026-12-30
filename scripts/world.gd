@@ -43,6 +43,8 @@ const CHUNK := 45.0             ## a mata é desenhada em blocos, para descartar
 var mode := "estande"
 var place := "mata"
 var city: City
+var clima: Clima
+var _crowns := {}               ## bloco de 24 m -> [centro, raio, meia altura] das copas: só tapam o sol
 var spread := 21.0               ## o time nasce até isto para cada lado do centro do spawn, m
 var paper: StaticBody3D
 var paper_dist := 50.0
@@ -193,9 +195,13 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 		else:
 			_plan(opt)
 		Nav.LIM = int(half) - 1
-	_light()
+	clima = Clima.new()
+	add_child(clima)
+	clima.bbs = bbs
+	clima.light(self, "sol" if mode == "estande" else Clima.pick(opt, rng_seed))
 	if city:
 		city.raise()
+		clima.dress()
 		randomize()
 		return
 	_ground()
@@ -203,6 +209,7 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 		_range(bbs)
 	else:
 		_forest(bbs)
+	clima.dress()
 	randomize()
 
 ## Sorteia as medidas do mapa: tamanho, direção dos spawns, pontos e vegetação.
@@ -272,47 +279,6 @@ func register(b: Build) -> void:
 	for i in range(floori((at.x - r) / 24.0), floori((at.x + r) / 24.0) + 1):
 		for j in range(floori((at.y - r) / 24.0), floori((at.y + r) / 24.0) + 1):
 			_zone[Vector2i(i, j)] = _zone.get(Vector2i(i, j), []) + [b]
-
-func _light() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, 35, 0)
-	sun.light_energy = 1.1 if mode == "estande" else 0.85
-	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.shadow_enabled = not light
-	sun.directional_shadow_max_distance = 55.0
-	add_child(sun)
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.70, 0.78, 0.84)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.68, 0.76, 0.80)
-	env.ambient_light_energy = 0.65
-	if mode == "mata":
-		env.fog_enabled = true
-		env.fog_light_color = Color(0.66, 0.74, 0.76)
-		env.fog_density = 0.016 if light else 0.0085
-	if city:                             # sol alto e céu claro de poeira
-		sun.rotation_degrees = Vector3(-56, 35, 0)
-		sun.light_energy = 1.15
-		sun.light_color = Color(1.0, 0.94, 0.82)
-		env.background_color = Color(0.74, 0.81, 0.86)
-		env.ambient_light_color = Color(0.80, 0.78, 0.74)
-		env.ambient_light_energy = 0.6
-		env.fog_light_color = Color(0.82, 0.80, 0.74)
-		env.fog_sky_affect = 0.25
-		env.fog_density = 0.013 if light else 0.005
-	if place == "fabrica":                # céu nublado, luz fria
-		sun.rotation_degrees = Vector3(-50, 35, 0)
-		sun.light_energy = 0.95
-		sun.light_color = Color(1.0, 0.95, 0.86)
-		env.background_color = Color(0.70, 0.75, 0.77)
-		env.ambient_light_color = Color(0.72, 0.76, 0.78)
-		env.ambient_light_energy = 0.62
-		env.fog_light_color = Color(0.68, 0.73, 0.74)
-		env.fog_density = 0.014 if light else 0.0065
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
 
 func _ground() -> void:
 	var n := 2 if mode == "estande" else int(half * 0.85)
@@ -651,6 +617,38 @@ func draw_trees(t: Array[Transform3D], c: Array[Transform3D], small: Array[Trans
 	_multi(crown, Color(0.13, 0.24, 0.13), c, 0.12, false, 200.0)
 	_multi(tuft, Color(0.20, 0.33, 0.14), small, 0.12, false, 200.0)
 	_multi(leaf, Color(0.20, 0.32, 0.12), bush, 0.2, true, 105.0)
+
+	for q in c + small:
+		var s := q.basis.get_scale()
+		var k := Vector2i(floori(q.origin.x / 24.0), floori(q.origin.z / 24.0))
+		if not _crowns.has(k):
+			_crowns[k] = []
+		_crowns[k].append([q.origin, s.x, maxf(s.y, 0.9)])
+
+## A linha que sai de p na direção d (para cima) passa por uma copa?
+func crown_hit(p: Vector3, d: Vector3) -> bool:
+	if _crowns.is_empty():
+		return false
+	var done := {}
+	var reach := 24.0 / maxf(d.y, 0.2)       # as copas acabam uns 22 m acima do chão
+	var t := 0.0
+	while t < reach:
+		var c := p + d * t
+		t += 8.0
+		for i in 2:
+			for j in 2:
+				var k := Vector2i(floori((c.x + i * 8.0 - 4.0) / 24.0), floori((c.z + j * 8.0 - 4.0) / 24.0))
+				if done.has(k):
+					continue
+				done[k] = true
+				for q: Array in _crowns.get(k, []):
+					var e := Vector3(q[1], q[2], q[1]) * 0.9
+					var o: Vector3 = (p - q[0]) / e
+					var n := (d / e).normalized()
+					var s := -o.dot(n)
+					if s > 0.0 and o.length_squared() - s * s < 1.0:
+						return true
+	return false
 
 ## Áreas livres: spawns, pontos e volta das barricadas.
 func _reserved(x: float, z: float, m: float) -> bool:

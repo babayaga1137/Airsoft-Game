@@ -76,8 +76,26 @@
       live++; src.onended = () => { live--; g.disconnect(); w.disconnect(); };
       src.start(t);
     }
+    // chuva: 6 s de chiado com pingos soltos, em laço, diferente em cada ouvido; v é a amplitude (0 desliga), cut abafa sob teto
+    let wetGround = null;
+    function rain(v, cut) {
+      if (!wetGround) {
+        if (!v) return;
+        const sr = ctx.sampleRate, n = sr * 6, b = ctx.createBuffer(2, n, sr), src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), g = ctx.createGain();
+        for (let k = 0; k < 2; k++) {
+          const d = b.getChannelData(k); let y = 0, z = 0, e = 0;
+          for (let i = 0; i < n; i++) { const x = Math.random() * 2 - 1; y += (x - y) * .45; z += (y - z) * .02; d[i] = y - z; }
+          for (let j = 0; j < 900; j++) { const i = Math.floor(Math.random() * (n - 400)), a = .5 + Math.random() * 1.8, w = .12 + Math.random() * .35; for (let q = 0; q < 300; q++) d[i + q] += a * Math.sin(q * w) * Math.exp(-q / 45); }
+          for (const x of d) e += x * x;
+          e = Math.sqrt(e / n); for (let i = 0; i < n; i++) d[i] /= e;
+        }
+        src.buffer = b; src.loop = true; low.type = 'lowpass'; low.frequency.value = cut; g.gain.value = 0;
+        src.connect(low); low.connect(g); g.connect(fx); src.start(); wetGround = { low, g };
+      }
+      wetGround.g.gain.setTargetAtTime(v, ctx.currentTime, .3); wetGround.low.frequency.setTargetAtTime(cut, ctx.currentTime, .15);
+    }
     const vol = (a, b) => { fx.gain.setTargetAtTime(a, ctx.currentTime, .02); voice.gain.setTargetAtTime(b, ctx.currentTime, .02); };
-    return { ctx, load, ear, play, vol, voice, voiceWet, here: () => here, stat: () => [spots.length, live, lim.reduction, ctx.state].join(' ') };
+    return { ctx, load, ear, play, vol, rain, voice, voiceWet, here: () => here, stat: () => [spots.length, live, lim.reduction, ctx.state].join(' ') };
   }
   // O compressor do navegador aumenta o volume sozinho (compensação prevista na especificação do Web Audio); este valor, medido, desfaz isso.
   const MAKEUP = 5.43;
@@ -91,6 +109,6 @@
   for (const k of ['pointerdown', 'pointerup', 'keydown']) addEventListener(k, wake, true);      // o navegador só libera o som depois de um toque
   window.airsoftSom = {
     get, engine, cut, wake, ready: () => !!get(),
-    load: (...a) => e.load(...a), ear: (...a) => e.ear(...a), play: (...a) => e.play(...a), vol: (...a) => e.vol(...a), stat: () => e ? e.stat() : 'desligado',
+    load: (...a) => e.load(...a), ear: (...a) => e.ear(...a), play: (...a) => e.play(...a), vol: (...a) => e.vol(...a), rain: (...a) => e.rain(...a), stat: () => e ? e.stat() : 'desligado',
   };
 })();

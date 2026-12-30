@@ -39,6 +39,7 @@ var _was_locked := false
 var _web_active := false
 var _unlocked := 0.0
 var group := ""
+var glare: Glare                ## brilho do sol e ofuscamento
 
 func _ready() -> void:
 	_device()
@@ -50,6 +51,8 @@ func _ready() -> void:
 	bbs.air = air
 	bbs.impact.connect(_on_impact)
 	add_child(ui)
+	glare = Glare.new(self)
+	ui.add_child(glare)
 	ui.add_child(Haze.new(self))          # borra só o jogo: o que está no HUD continua legível
 	ui.add_child(hud)
 	hud.bbs = bbs
@@ -339,6 +342,9 @@ func start(m: String, cfg := {}) -> void:
 	world = World.new()
 	add_child(world)
 	world.build(m, bbs, cfg.get("seed", randi()) if m == "mata" else 1, cfg)
+	world.clima.air = air
+	world.clima.sfx = sfx
+	glare.reset()
 	player = Player.new()
 	player.load_ = gun
 	player.ammo = player.load_.mag
@@ -742,7 +748,7 @@ func _tag() -> void:
 			continue
 		for h: float in [u.eye - 0.02, u.eye * 0.62]:
 			var b: Vector3 = u.global_position + Vector3.UP * h + u.side(h)
-			if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty() and bbs.view(a, b) > 0.12:
+			if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty() and bbs.view(a, b) * world.clima.clear(d) > 0.12:
 				best = u
 				by = off
 				break

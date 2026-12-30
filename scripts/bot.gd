@@ -290,7 +290,7 @@ func _perceive(dt: float) -> void:
 	for u in foe.units:
 		if is_instance_valid(u) and u.alive:
 			var d := p2().distance_to(u.p2())
-			if d < 85.0:
+			if d < 85.0 and world.clima.clear(d) > 0.0:
 				var to: Vector2 = u.p2() - p2()
 				var ang := absf(angle_difference(yaw, atan2(-to.x, -to.y)))
 				if ang < 1.35 or d < 6.0:
@@ -306,6 +306,7 @@ func _perceive(dt: float) -> void:
 		var v := look_at_unit(u)
 		if v < 0.12:
 			continue
+		v *= world.clima.clear(e[2])      # chuva, neve e neblina
 		var st: float = {"em pé": 1.0, "agachado": 0.55, "deitado": 0.25}[u.stance]
 		var rate: float = 3.2 * v * st * (0.45 + minf(u.speed, 4.0) * 0.45) * pow(20.0 / maxf(e[2], 5.0), 1.4) * (1.0 if e[3] < 0.55 else 0.35) * _s(2)
 		if squad.contacts.has(u) and squad.now() - squad.contacts[u].t < 6.0:
