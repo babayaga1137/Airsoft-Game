@@ -38,6 +38,8 @@ var fetch := false               ## o time mandou buscar a maleta (Squad._runner
 var rescue: Node3D              ## abatido que o time mandou socorrer (Squad._medics)
 var _aid_cd := 0.0              ## s até aceitar outro socorro depois de desistir de um
 var _crawl_t := 0.0
+var den := Vector2.INF          ## abatido: lugar atrás da cobertura para onde vai
+var _den_way := PackedVector2Array()
 var _haul := Vector2.INF        ## abrigo para onde puxa o abatido antes de socorrer
 var _haul_for: Node3D
 var stance := "em pé"
@@ -557,9 +559,7 @@ func _help(t: Vector2) -> bool:
 		return true
 	if _haul_for != d:
 		_haul_for = d
-		_haul = _shelter(d, t if t != Vector2.INF else _shooter(k)) if way_flat(d) else Vector2.INF
-		if _haul != Vector2.INF and _haul.distance_to(to) / 1.2 + 2.0 > k.left:      # não dá tempo de puxar
-			_haul = Vector2.INF
+		_haul = _haul_to(d, k) if way_flat(d) else Vector2.INF
 	face = to
 	if _haul != Vector2.INF:
 		if p2().distance_to(_haul) > 0.6 and k.left > 2.0:
@@ -578,22 +578,35 @@ func _help(t: Vector2) -> bool:
 	act_on = d
 	return true
 
+## Para onde puxar o abatido, se ele está à vista: mais que uns 6 m expõe os dois por mais tempo que aplicar ali mesmo.
+func _haul_to(d: Node3D, k: Dictionary) -> Vector2:
+	var eyes := aid_threats(d.p2(), k, 20.0).slice(0, 4)
+	if eyes.is_empty() or tucked(d.p2(), eyes):
+		return Vector2.INF
+	var way := refuge(d, eyes, minf(5.0, k.left - 2.0), 1.2)
+	if way.is_empty():
+		return Vector2.INF
+	var len := 0.0
+	for i in range(1, way.size()):
+		len += way[i - 1].distance_to(way[i])
+	return way[-1] if len < 1.2 * minf(5.0, k.left - 2.0) else Vector2.INF
+
 ## De onde veio o disparo que derrubou o abatido: ele mesmo avisa. Vale por AID_WARY s, ou INF.
-func _shooter(k: Dictionary) -> Vector2:
-	return k.from if game.clock - k.at < AID_WARY and is_instance_valid(k.by) and k.by.alive and k.by.team != team else Vector2.INF
+func _shooter(k: Dictionary, wary := AID_WARY) -> Vector2:
+	return k.from if game.clock - k.at < wary and is_instance_valid(k.by) and k.by.alive and k.by.team != team else Vector2.INF
 
 const AID_WARY := 10.0          ## s de silêncio para um adversário deixar de contar como ameaça ao socorro
 
 ## Olhos dos adversários conhecidos perto de `p`: os vistos ou ouvidos há pouco e quem derrubou o abatido.
-func aid_threats(p: Vector2, k: Dictionary) -> Array:
+func aid_threats(p: Vector2, k: Dictionary, wary := AID_WARY) -> Array:
 	var o := []
 	for w in squad.contacts:
 		var c: Dictionary = squad.contacts[w]
-		if is_instance_valid(w) and w.alive and squad.now() - c.t < AID_WARY and c.pos.distance_to(p) < 70.0:
+		if is_instance_valid(w) and w.alive and squad.now() - c.t < wary and c.pos.distance_to(p) < 70.0:
 			o.append(Vector3(c.pos.x, c.y + 1.4, c.pos.y))
-	var s := _shooter(k)
-	if s != Vector2.INF and not (squad.contacts.has(k.by) and squad.now() - squad.contacts[k.by].t < AID_WARY):
-		o.append(Vector3(s.x, k.from_y + 1.4, s.y))
+	var s := _shooter(k, wary)
+	if s != Vector2.INF and not (squad.contacts.has(k.by) and squad.now() - squad.contacts[k.by].t < wary):
+		o.push_front(Vector3(s.x, k.from_y + 1.4, s.y))      # quem derrubou é a ameaça principal
 	return o
 
 ## Quantos desses olhos alcançam o ponto `p`, sem parede, tronco ou mato fechado no caminho.
@@ -1154,15 +1167,19 @@ func _physics_process(dt: float) -> void:
 func _crawl(dt: float) -> void:
 	if not game.can_crawl(self):
 		crawl_to = Vector3.INF
+		den = Vector2.INF                    # puxado para outro lugar: escolhe de novo dali
 		return
 	if not puppet:
 		_crawl_t -= dt
 		if _crawl_t <= 0.0:
-			_crawl_t = 2.0
-			var h := _shelter(self, _shooter(game.downed[self])) if way_flat(self) else Vector2.INF
-			crawl_to = _w3(h, 0.0) if h != Vector2.INF and h.distance_to(p2()) < Match.CRAWL * game.downed[self].left else Vector3.INF
-		if squad.units.any(func(u: Node3D) -> bool: return is_instance_valid(u) and u != self and u.alive and u.p2().distance_to(p2()) < 4.0):
+			_crawl_t = randf_range(0.9, 1.1)
+			_pick_den()
+		# quem vem socorrer já chegou: fica quieto, e ele aplica ali ou puxa, que é mais rápido
+		if squad.units.any(func(u: Node3D) -> bool: return is_instance_valid(u) and u is Bot and u.alive and u.rescue == self and u.p2().distance_to(p2()) < 2.5):
 			return
+		while not _den_way.is_empty() and p2().distance_to(_den_way[0]) < 0.05:
+			_den_way.remove_at(0)
+		crawl_to = _w3(_den_way[0], 0.0) if not _den_way.is_empty() else Vector3.INF
 	if crawl_to == Vector3.INF:
 		return
 	var to := Vector2(crawl_to.x, crawl_to.z) - p2()
@@ -1173,6 +1190,84 @@ func _crawl(dt: float) -> void:
 	velocity = Vector3(n.x - p2().x, 0.0, n.y - p2().y) / dt
 	speed = Vector2(velocity.x, velocity.z).length()
 	global_position = Vector3(n.x, move_toward(global_position.y, crawl_to.y, 6.0 * dt) if puppet else world.floor_y(n, global_position.y), n.y)
+
+## Escolhe atrás do que se esconder. Mantém a escolha enquanto ela esconde; se já está escondido, não sai do lugar.
+func _pick_den() -> void:
+	var k: Dictionary = game.downed[self]
+	if not way_flat(self):                   # em andar de cima, agachado no lugar
+		return
+	var eyes := aid_threats(p2(), k, 40.0).slice(0, 4)
+	if eyes.is_empty() or den != Vector2.INF and tucked(den, eyes):
+		return
+	_den_way.clear()
+	den = Vector2.INF
+	if tucked(p2(), eyes):
+		return
+	var r := refuge(self, eyes, k.left - 1.0, Match.CRAWL)
+	if not r.is_empty():
+		den = r[-1]
+		_den_way = r
+
+## Agachado em `p`, nada do corpo aparece para esses olhos.
+func tucked(p: Vector2, eyes: Array) -> bool:
+	var space := get_world_3d().direct_space_state
+	var c := _w3(p, 0.0)
+	for e: Vector3 in eyes:
+		var side := Vector3(e.z - c.z, 0.0, c.x - e.x).normalized() * 0.28
+		for o: Vector3 in [Vector3.UP * 0.9, side + Vector3.UP * 0.6, -side + Vector3.UP * 0.6]:
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(e, c + o, 1)).is_empty():
+				return false
+	return true
+
+## Caminho até o melhor lugar escondido a até 9 m do abatido `d`, onde também cabe, escondido, quem vem socorrer.
+## Prefere o mais perto, a cobertura melhor (Nav.TIERS) e o lado dos companheiros. secs, pace: tempo e m/s que há para chegar;
+## sem lugar que dê tempo, devolve o mais próximo: quem socorre encontra o abatido no meio do caminho.
+func refuge(d: Node3D, eyes: Array, secs: float, pace: float) -> PackedVector2Array:
+	var from: Vector2 = d.p2()
+	var t := Vector2(eyes[0].x, eyes[0].z)
+	var mate := Vector2.INF
+	for u in squad.units:
+		if is_instance_valid(u) and u != d and u.alive and u.p2().distance_to(from) < minf(50.0, mate.distance_to(from)):
+			mate = u.p2()
+	var list := []
+	var add := func(p: Vector2, extra: float) -> void:
+		var l := p.distance_to(from)
+		if l < 9.0 and not nav.is_shut(p):
+			list.append([l + extra + (0.25 * (p.distance_to(mate) - from.distance_to(mate)) if mate != Vector2.INF else 0.0), p])
+	for q in nav.near(from, 11.0):
+		if q.has("post") or not q.has("half") and not q.has("corner") and q.r < 0.25:
+			continue
+		var s := Nav.spot(q, t)
+		if not s.is_empty():
+			add.call(s.hide + (s.hide - t).normalized() * 0.3, Nav.TIERS[q.tier] * 0.2)
+	for l: float in [1.5, 3.0, 4.5, 6.5, 8.5]:      # atrás de paredes e desníveis, que não estão na lista de abrigos
+		for i in 12:
+			add.call(from + Vector2.from_angle((i + 0.5 * fmod(l, 1.0)) * TAU / 12) * l, 1.0)
+	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var near := PackedVector2Array()
+	var paths := 0
+	for c in list:
+		var p: Vector2 = c[1]
+		if not tucked(p, eyes):
+			continue
+		var back := (p - t).normalized()
+		if not [back, back.orthogonal(), -back.orthogonal()].any(func(v: Vector2) -> bool: return not nav.is_shut(p + v) and nav.clear(p, p + v) and tucked(p + v, eyes)):
+			continue
+		var way := nav.path(from, p)
+		var len := 0.0
+		if way.is_empty() or way[-1].distance_to(p) > 1.0:
+			continue
+		way[0] = from
+		for i in range(1, way.size()):
+			len += way[i - 1].distance_to(way[i])
+		if len < pace * secs:
+			return way
+		if near.is_empty() and len < 12.0:
+			near = way
+		paths += 1
+		if paths >= 4:
+			break
+	return near
 
 ## Marionete: interpola entre as poses recebidas, 0,1 s atrás do relógio da partida.
 func push(t: float, p: Vector2, y: float, pt: float, st: String, v: Vector2, ln: float, h: float) -> void:
@@ -1245,6 +1340,7 @@ func fall(_by: Node3D) -> void:
 	_drop_all()
 	down = true
 	crawl_to = Vector3.INF
+	den = Vector2.INF
 	_crawl_t = Match.CRAWL_WAIT
 	buf.clear()
 	stance = "agachado"

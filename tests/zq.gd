@@ -308,6 +308,7 @@ func bots():
 			hauled += 1
 	ok(done >= 5, "bot socorreu bot em %d de 6 casos; puxou antes em %d" % [done, hauled])
 	await risk()
+	await den()
 	await begin()
 	var g = m.game
 	var p = m.player
@@ -386,6 +387,42 @@ func risk():
 	ok(went == cases, "adversário fora: foi socorrer em %d de %d" % [went, cases])
 	ok(quit == cases, "sob fogo no caminho: desistiu em %d de %d" % [quit, cases])
 	ok(cries >= 1 and cries <= 3, "no máximo %d gritos em 30 s" % cries)
+
+## Caiu à vista do adversário, com cobertura por perto: arrasta-se para trás dela e fica onde cabe quem vem socorrer.
+func den():
+	var cases = 0; var hid = 0; var room_ = 0; var still = 0; var far = 0.0
+	for s in 6:
+		await begin()
+		var g = m.game
+		var b = g.squads[0].units.filter(func(u): return u is Bot)
+		m.player.place(g.base(0))
+		for u in g.squads[1].units:
+			u.global_position = Vector3(0, -50, 0)
+			u.alive = false
+		var foe = g.squads[1].units[0]
+		var at = Vector2.INF; var eye
+		for t in 600:
+			var c = g.nav.free_near(Vector2(randf_range(-40, 40), randf_range(-40, 40)))
+			var e = g.nav.free_near(c + Vector2.from_angle(randf() * TAU) * 25.0)
+			eye = foe._w3(e, 1.4)
+			b[0].global_position = b[0]._w3(c, 0)
+			if b[1].aid_seen(b[0]._w3(c, 0.8), [eye]) == 1 and not b[1].refuge(b[0], [eye], 20.0, 0.4).is_empty():
+				at = c; foe.global_position = foe._w3(e, 0); break
+		if at == Vector2.INF: continue
+		cases += 1
+		foe.alive = true; foe.collision_layer = 0
+		await w(2)
+		g.apply_hit(b[0], foe, 25.0, 1.0, "assault")
+		b[0].set_physics_process(true)
+		await w(60 * 26)
+		hid += int(b[0].down and b[0].tucked(b[0].p2(), [eye]))
+		far = maxf(far, b[0].p2().distance_to(at))
+		room_ += int(range(24).any(func(i): return b[0].tucked(b[0].p2() + Vector2.from_angle(i * TAU / 24), [eye])))
+		var stop = b[0].p2()
+		await w(60)
+		still += int(b[0].p2().distance_to(stop) < 0.05)
+	ok(cases >= 4 and hid >= cases - 1, "bot caído à vista: chegou atrás da cobertura em %d de %d, até %.1f m" % [hid, cases, far])
+	ok(room_ >= cases - 1 and still >= cases - 1, "e fica ali, com lugar escondido ao lado para quem socorre: %d e %d" % [still, room_])
 
 func make():
 	var v = SubViewport.new()

@@ -27,6 +27,7 @@ var tries := {}                        ## idas de socorro: [quem, abatido, vez] 
 var went := {}                         ## quem -> [última vez indo socorrer, chave da ida]
 var late := {}                         ## idas em que o socorrista caiu durante ou até 5 s depois
 var crawls := {}                       ## abatidos que se arrastaram
+var lie := {}                          ## abatido e vez -> [caiu à vista de quem o derrubou, saiu da vista antes de alguém o puxar, amostras no chão, delas à vista de algum adversário, s até sair, s de contagem]
 var close := 0                         ## caíram a até 8 m de um companheiro abatido
 var tiers := [[0, 0, 0, 0], [0, 0, 0, 0]]      ## por time: amostras em abrigo, por nível (Nav.TIERS)
 var where := {}                        ## time, tarefa e situação -> [s perto do adversário, s à vista dele]
@@ -74,6 +75,7 @@ func _physics_process(_d: float) -> void:
 	for d in g.downed:
 		if g.downed[d].puller == null and d.speed > 0.1: crawls[[d, d.deaths]] = true
 		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
+	if frames % 12 == 0: _lying()
 	if frames % 6 == 0:
 		for u in g.units:
 			if not u.alive or u.gone: continue
@@ -117,6 +119,12 @@ func _physics_process(_d: float) -> void:
 		print("hits por classe ", k)
 		print("granadas %d, hits de granada %d" % [booms, ev.filter(func(x): return "granada" in x).size()])
 		print("abatidos %d, socorridos %d, sem socorro %d, puxados %d" % [falls, saves, bleeds, pulls.size()])
+		var li := lie.values()
+		var ex: Array = li.filter(func(x): return x[0])
+		var ok: Array = ex.filter(func(x): return x[1])
+		var sm: int = li.reduce(func(x, q): return x + q[2], 0)
+		print("caidos expostos %d de %d, saíram da vista sozinhos %d, em média em %.1f s; tempo no chão à vista de algum adversário %.1f%%" % [ex.size(), li.size(), ok.size(), ok.reduce(func(x, q): return x + q[4], 0.0) / maxi(ok.size(), 1), 100.0 * li.reduce(func(x, q): return x + q[3], 0) / maxi(sm, 1)])
+		for t in Match.BLEED: print("  contagem de %d s: %d expostos, saíram sozinhos %d" % [t, ex.filter(func(x): return x[5] == t).size(), ok.filter(func(x): return x[5] == t).size()])
 		print("arrastaram-se %d" % crawls.size())
 		print("idas de socorro %d, socorristas atingidos %d, ou até 5 s depois %d, atingidos junto de um abatido %d" % [tries.size(), tries.values().count(true), late.size(), close])
 		print("perto: companheiro mais próximo a %.1f m, com alguém a até 15 m %d%%, setor vigiado pelo grupo %d graus" % [near[1] / maxi(near[0], 1), 100 * near[2] / maxi(near[0], 1), near[4] / maxi(near[3], 1)])
@@ -139,6 +147,21 @@ func _physics_process(_d: float) -> void:
 		f.close()
 		set_physics_process(false)
 		get_tree().quit()
+
+## Quanto os abatidos ficam à vista, e se saem dela sozinhos.
+func _lying() -> void:
+	var sp: PhysicsDirectSpaceState3D = g.get_world_3d().direct_space_state
+	var sees := func(e: Vector3, d) -> bool: return sp.intersect_ray(PhysicsRayQueryParameters3D.create(e, d.global_position + Vector3.UP * 0.8, 1)).is_empty()
+	for d in g.downed:
+		var k: Dictionary = g.downed[d]
+		var id := [d, d.deaths]
+		var by: bool = sees.call(Vector3(k.from.x, k.from_y + 1.4, k.from.y), d)
+		if not lie.has(id): lie[id] = [by and k.by != d, false, 0, 0, 0.0, k.total]
+		var l: Array = lie[id]
+		if l[0] and not l[1] and not by and k.puller == null and not pulls.has(id):
+			l[1] = true; l[4] = g.clock - k.at
+		l[2] += 1
+		l[3] += int(g.enemies_of(d.team).any(func(e): return e.alive and e.p2().distance_to(d.p2()) < 60.0 and sees.call(e.global_position + Vector3.UP * 1.5, d)))
 
 ## Indo até o abatido, puxando ou aplicando.
 func going(u) -> bool:
