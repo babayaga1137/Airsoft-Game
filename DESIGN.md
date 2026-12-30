@@ -27,6 +27,11 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 | BBs que saem na direção de um corpo a 30 m: parado / andando / correndo | 100 / 30 / 14% | 100 / 25 / 12% | 96 / 40 / 19% | 100 / 17 / 7% |
 | Limite por time | não | não | 1 | não |
 
+### Trocar de classe
+- Eliminado, durante a killcam, escolhe a classe com que volta (teclas 1 a 4, ou toque). Quem não escolhe volta com a mesma. Armas, munição, granadas, velocidade e roupa são as da classe nova.
+- Abatido à espera de socorro não troca, e quem é socorrido segue como estava. Na Eliminação ninguém volta, então não há troca.
+- O limite de um Support vale entre pessoas; a escolha fica reservada até a volta. Se o Support é um bot, ele cede o lugar: na próxima volta dele, vem com a classe que a pessoa deixou. Até lá o time pode ter dois.
+
 ### De onde vêm
 - Energia: definida no projeto. É coerente com campos que usam 1,55 J para rifle e LMG, 1,9 J para DMR em semi e até 2,81 J para sniper (xtremeairsoft.net/rules/chrono).
 - Cadência do M249: relatos de donos vão de 10 a 28 BBs/s; o teto comum em campos é 30.

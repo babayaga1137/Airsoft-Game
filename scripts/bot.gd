@@ -1441,6 +1441,18 @@ func hit(_by: Node3D) -> void:
 		sfx.play("hit", global_position + Vector3.UP * 1.6)
 	sfx.shout(global_position + Vector3.UP * 1.6)
 
+## Volta com outra classe: corpo, roupa e arma novos. Quem chama o põe em jogo em seguida (revive).
+func become(c: String, f: String) -> void:
+	_unbend()
+	reloading = false
+	hold_pistol(false)
+	cls = c
+	fit = Wear.valid(c, f)
+	gun = guns[c]
+	table = tables[c]
+	(_body.body as Node3D).queue_free()
+	_body = Kit.soldier(self, cls, Match.COLORS[team], fit)
+
 func revive(p: Vector2) -> void:
 	if Match.FALLS_RESET:
 		falls = 0
