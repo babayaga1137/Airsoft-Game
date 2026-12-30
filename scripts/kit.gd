@@ -104,7 +104,7 @@ func node(parent: Node3D = null, nm := "", shadow := true) -> MeshInstance3D:
 	return mi
 
 # ---------- armas ----------
-## Nó com a arma; filhos "mag" e "bolt" são móveis. Origem no gatilho.
+## Nó com a arma; filhos "mag", "bolt", "slide" e "lid" são móveis (Recarga). Origem no gatilho.
 static func gun(cls: String, shadow := true) -> Node3D:
 	var n := Node3D.new()
 	match cls:
@@ -164,9 +164,13 @@ static func _ar(k: Kit, long: bool) -> void:
 	k.prof([[0.10, 0.005], [0.10, 0.042], [-0.12 - l, 0.042], [-0.12 - l, 0.002]], 0.034, Color("2d3033"))
 	k.box(Vector3(0.002, 0.016, 0.055), Vector3(0.018, 0.022, -0.045), STEEL)            # janela de ejeção
 	k.cyl(0.007, 0.007, Vector3(0.015, 0.024, 0.045), Vector3(0.03, 0.028, 0.06), BLACK, 8)  # forward assist
-	k.box(Vector3(0.045, 0.006, 0.016), Vector3(0, 0.039, 0.10), STEEL)                  # alavanca de manejo
+	if not long:                                                                          # alavanca de manejo; na SR-25 é móvel
+		_handle(k)
 	k.box(Vector3(0.004, 0.012, 0.02), Vector3(0.016, -0.02, 0.03), STEEL)
 	_grip(k, BLACK)
+
+static func _handle(k: Kit) -> void:
+	k.box(Vector3(0.045, 0.006, 0.016), Vector3(0, 0.039, 0.10), STEEL)
 
 static func _m4(n: Node3D, sh: bool) -> void:
 	var k := Kit.new()
@@ -197,7 +201,7 @@ static func _m4(n: Node3D, sh: bool) -> void:
 	k.box(Vector3(0.02, 0.008, 0.03), Vector3(0, 0.05, -0.31), BLACK)      # massa rebatida
 	k.node(n, "", sh)
 	var m := Kit.new()
-	m.prof([[-0.055, -0.04], [-0.11, -0.04], [-0.118, -0.12], [-0.135, -0.195], [-0.083, -0.21], [-0.062, -0.12]], 0.022, Color("4a4d50"))
+	m.prof([[-0.055, -0.005], [-0.11, -0.005], [-0.118, -0.12], [-0.135, -0.195], [-0.083, -0.21], [-0.062, -0.12]], 0.022, Color("4a4d50"))
 	m.node(n, "mag", sh)
 
 static func _sr25(n: Node3D, sh: bool) -> void:
@@ -220,13 +224,17 @@ static func _sr25(n: Node3D, sh: bool) -> void:
 	_scope(k, 0.092, -0.10, 0.06)
 	k.node(n, "", sh)
 	var m := Kit.new()
-	m.prof([[-0.055, -0.04], [-0.145, -0.04], [-0.15, -0.165], [-0.062, -0.17]], 0.026, Color("4a4d50"))
+	m.prof([[-0.055, -0.005], [-0.145, -0.005], [-0.15, -0.165], [-0.062, -0.17]], 0.026, Color("4a4d50"))
 	m.node(n, "mag", sh)
+	var c := Kit.new()
+	_handle(c)
+	c.box(Vector3(0.012, 0.005, 0.10), Vector3(0, 0.0385, 0.05), STEEL)                   # haste, escondida no receptor
+	c.node(n, "slide", sh)
 
+const LID_AT := Vector3(0, 0.046, -0.215)      ## dobradiça da tampa da M249
 static func _m249(n: Node3D, sh: bool) -> void:
 	var k := Kit.new()
 	k.box(Vector3(0.046, 0.075, 0.38), Vector3(0, 0.005, -0.06), Color("2f3234"))           # receptor
-	k.prof([[0.09, 0.043], [0.09, 0.06], [-0.10, 0.075], [-0.20, 0.07], [-0.22, 0.043]], 0.05, BLACK)  # tampa de alimentação
 	k.box(Vector3(0.07, 0.012, 0.07), Vector3(-0.012, 0.03, -0.13), STEEL)                  # bandeja
 	_grip(k, BLACK)
 	k.prof([[-0.25, 0.03], [-0.25, -0.035], [-0.41, -0.028], [-0.43, 0.02]], 0.052, OLIVE)      # guarda-mão
@@ -245,10 +253,17 @@ static func _m249(n: Node3D, sh: bool) -> void:
 	# bipé
 	for s in [-1.0, 1.0]:
 		k.cyl(0.006, 0.005, Vector3(s * 0.01, -0.02, -0.47), Vector3(s * 0.03, -0.035, -0.26), STEEL, 6)
-	k.box(Vector3(0.028, 0.03, 0.03), Vector3(0, 0.075, 0.05), BLACK)                       # alça de mira
-	k.ring(0.0085, 0.012, 0.006, Vector3(0, 0.112, 0.05), BLACK)
-	k.box(Vector3(0.010, 0.012, 0.01), Vector3(0, 0.095, 0.05), BLACK)
 	k.node(n, "", sh)
+	# tampa de alimentação com a alça de mira; gira na dobradiça da frente
+	var t := Kit.new()
+	t.prof([[0.305, -0.003], [0.305, 0.014], [0.115, 0.029], [0.015, 0.024], [-0.005, -0.003]], 0.05, BLACK)
+	t.box(Vector3(0.028, 0.03, 0.03), Vector3(0, 0.029, 0.265), BLACK)
+	t.ring(0.0085, 0.012, 0.006, Vector3(0, 0.066, 0.265), BLACK)
+	t.box(Vector3(0.010, 0.012, 0.01), Vector3(0, 0.049, 0.265), BLACK)
+	t.node(n, "lid", sh).position = LID_AT
+	var c := Kit.new()                                                                      # alavanca do ferrolho, à direita
+	c.box(Vector3(0.026, 0.010, 0.014), Vector3(0.034, 0.008, -0.02), STEEL)
+	c.node(n, "slide", sh)
 	var m := Kit.new()
 	m.box(Vector3(0.09, 0.13, 0.15), Vector3(-0.012, -0.10, -0.135), OLIVE)
 	m.box(Vector3(0.094, 0.012, 0.154), Vector3(-0.012, -0.04, -0.135), Color("454830"))
@@ -283,48 +298,64 @@ static func _m24(n: Node3D, sh: bool) -> void:
 
 static func _pistol(n: Node3D, sh: bool) -> void:
 	var k := Kit.new()
-	k.prof([[0.045, 0.022], [0.045, -0.002], [-0.135, -0.002], [-0.135, 0.022]], 0.024, Color("3b3f42"))
+	var c := Kit.new()                                                             # ferrolho, com as miras
+	c.prof([[0.045, 0.022], [0.045, -0.002], [-0.135, -0.002], [-0.135, 0.022]], 0.024, Color("3b3f42"))
 	k.prof([[0.05, -0.002], [0.055, -0.012], [0.075, -0.095], [0.03, -0.10], [0.012, -0.03], [-0.04, -0.022], [-0.12, -0.02], [-0.12, -0.002]], 0.022, BLACK)
 	k.prof([[0.012, -0.03], [-0.035, -0.024], [-0.04, -0.045], [0.005, -0.05], [0.005, -0.044], [-0.032, -0.040], [-0.03, -0.03], [0.012, -0.034]], 0.009, BLACK)
 	for i in 5:
-		k.box(Vector3(0.026, 0.016, 0.003), Vector3(0, 0.011, 0.012 + i * 0.006), BLACK)
-	k.box(Vector3(0.0034, 0.009, 0.006), Vector3(0, 0.0265, -0.125), BLACK)       # massa
-	k.box(Vector3(0.0022, 0.0022, 0.001), Vector3(0, 0.0285, -0.1215), Color("ffd9a0"))
+		c.box(Vector3(0.026, 0.016, 0.003), Vector3(0, 0.011, 0.012 + i * 0.006), BLACK)
+	c.box(Vector3(0.0034, 0.009, 0.006), Vector3(0, 0.0265, -0.125), BLACK)       # massa
+	c.box(Vector3(0.0022, 0.0022, 0.001), Vector3(0, 0.0285, -0.1215), Color("ffd9a0"))
 	for x in [-0.0064, 0.0064]:                                                   # entalhe com pontos
-		k.box(Vector3(0.0068, 0.009, 0.007), Vector3(x, 0.0265, 0.036), BLACK)
-		k.box(Vector3(0.0022, 0.0022, 0.001), Vector3(x * 0.95, 0.0285, 0.0398), Color("ffd9a0"))
+		c.box(Vector3(0.0068, 0.009, 0.007), Vector3(x, 0.0265, 0.036), BLACK)
+		c.box(Vector3(0.0022, 0.0022, 0.001), Vector3(x * 0.95, 0.0285, 0.0398), Color("ffd9a0"))
 	k.cyl(0.006, 0.006, Vector3(0, 0.011, -0.13), Vector3(0, 0.011, -0.155), STEEL, 8)
 	k.cyl(0.0065, 0.0065, Vector3(0, 0.011, -0.155), Vector3(0, 0.011, -0.17), TIP, 8)
 	k.node(n, "", sh)
+	c.node(n, "slide", sh)
 	var m := Kit.new()
 	m.prof([[0.034, -0.09], [0.072, -0.085], [0.076, -0.108], [0.032, -0.112]], 0.02, STEEL)
+	m.prof([[0.018, -0.032], [0.046, -0.032], [0.068, -0.092], [0.036, -0.092]], 0.016, Color("4a4d50"))      # corpo, dentro do punho
 	m.node(n, "mag", sh)
 
-## Braços em primeira pessoa segurando a arma.
-static func arms(n: Node3D, cls: String, fit := "verde_oliva") -> void:
-	var k := Kit.new()
+## Braços em primeira pessoa segurando a arma: dois nós, para a recarga mover cada mão (reach_arm).
+static func arms(n: Node3D, cls: String, fit := "verde_oliva") -> Dictionary:
 	var glove := Color("33342f")
 	var fore: float = {"assault": -0.20, "dmr": -0.27, "support": -0.33, "sniper": -0.24, "pistol": 0.0}[cls]
+	var kr := Kit.new()
+	var kl := Kit.new()
 	var right := [Vector3(0.012, -0.10, 0.075), Vector3(0.12, -0.24, 0.36)]
 	var left := [Vector3(-0.02, -0.055, fore + 0.03), Vector3(-0.22, -0.26, fore + 0.42)]
+	var hr := Vector3(0.002, -0.075, 0.045)
+	var hl := Vector3(0, -0.035, fore)
 	if cls == "pistol":
 		right = [Vector3(0.01, -0.075, 0.07), Vector3(0.10, -0.20, 0.42)]
 		left = [Vector3(-0.03, -0.075, 0.06), Vector3(-0.16, -0.20, 0.40)]
-		k.box(Vector3(0.05, 0.075, 0.05), Vector3(0.004, -0.055, 0.048), glove)
-		k.box(Vector3(0.05, 0.06, 0.05), Vector3(-0.024, -0.062, 0.03), glove.lightened(0.06))
+		hr = Vector3(0.004, -0.055, 0.048)
+		hl = Vector3(-0.024, -0.062, 0.03)
+		kr.box(Vector3(0.05, 0.075, 0.05), hr, glove)
+		kl.box(Vector3(0.05, 0.06, 0.05), hl, glove.lightened(0.06))
 	else:
-		k.box(Vector3(0.05, 0.085, 0.05), Vector3(0.002, -0.075, 0.045), glove, Basis(Vector3.RIGHT, -0.35))
-		k.box(Vector3(0.016, 0.018, 0.06), Vector3(0.016, -0.035, 0.0), glove)
-		k.box(Vector3(0.066, 0.034, 0.085), Vector3(0, -0.035, fore), glove)
-		k.box(Vector3(0.014, 0.05, 0.07), Vector3(-0.032, -0.008, fore), glove)
-	k.cyl(0.036, 0.046, right[0], right[1], CLOTH, 10)
-	k.cyl(0.034, 0.046, left[0], left[1], CLOTH, 10)
+		kr.box(Vector3(0.05, 0.085, 0.05), hr, glove, Basis(Vector3.RIGHT, -0.35))
+		kr.box(Vector3(0.016, 0.018, 0.06), Vector3(0.016, -0.035, 0.0), glove)
+		kl.box(Vector3(0.066, 0.034, 0.085), hl, glove)
+		kl.box(Vector3(0.014, 0.05, 0.07), Vector3(-0.032, -0.008, fore), glove)
+	kr.cyl(0.036, 0.046, right[0], right[1], CLOTH, 10)
+	kl.cyl(0.034, 0.046, left[0], left[1], CLOTH, 10)
 	if Wear.GHILLIES.has(fit):
 		var g := RandomNumberGenerator.new()
 		g.seed = 7
-		for q in [right, left]:
-			Wear.leaves(k, fit, q[0].lerp(q[1], 0.3), q[1], 0.038, 0.046, 26, g)
-	k.node(n, "arms", false).material_override = Wear.mat(fit)
+		for q in [[kr, right], [kl, left]]:
+			Wear.leaves(q[0], fit, q[1][0].lerp(q[1][1], 0.3), q[1][1], 0.038, 0.046, 26, g)
+	var r := {"right": kr.node(n, "arm_r", false), "left": kl.node(n, "arm_l", false), "hand_r": hr, "hand_l": hl, "elbow_r": right[1], "elbow_l": left[1]}
+	for k in ["right", "left"]:
+		r[k].material_override = Wear.mat(fit)
+	return r
+
+## Leva a mão de `h0` para `h`. O cotovelo `e0`, fora da tela, acompanha só uma parte do caminho.
+static func reach_arm(arm: Node3D, h0: Vector3, e0: Vector3, h: Vector3) -> void:
+	var b := Basis(Quaternion((e0 - h0).normalized(), (e0 - h0 - (h - h0) * 0.4).normalized()))
+	arm.transform = Transform3D(b, h - b * h0)
 
 # ---------- jogador visto de fora ----------
 const NECK := 0.60               ## alturas acima do quadril em que a cabeça e os braços giram, m
@@ -339,6 +370,47 @@ static func _joint(body: Node3D, y: float) -> Node3D:
 	o.position.y = -y
 	j.add_child(o)
 	return j
+
+## Ombro, cotovelo e mão em posição de tiro; o índice 0 é o lado direito.
+const LIMB := [[Vector3(0.23, 0.50, 0), Vector3(0.25, 0.27, -0.10), Vector3(0.12, 0.40, -0.24)],
+	[Vector3(-0.23, 0.50, 0), Vector3(-0.25, 0.27, -0.10), Vector3(0.05, 0.42, -0.48)]]
+
+## Parte 0: do ombro ao cotovelo; 1: antebraço e mão. As folhas saem sempre iguais, para a troca de peças não aparecer.
+static func _limb(k: Kit, part: int, s: float, team: Color, dark: Color, hard: Color, fit: String, ghillie: bool) -> void:
+	var q: Array = LIMB[0 if s > 0.0 else 1]
+	var g := RandomNumberGenerator.new()
+	g.seed = hash([fit, part, s])
+	if part == 0:
+		k.cyl(0.066, 0.056, q[0], q[1], CLOTH, 9)
+		k.cyl(0.07, 0.068, Vector3(s * 0.235, 0.45, -0.02), Vector3(s * 0.242, 0.39, -0.045), team, 9)   # braçadeira
+		k.box(Vector3(0.08, 0.09, 0.08), Vector3(s * 0.255, 0.275, -0.085), dark, Basis(Vector3.RIGHT, 0.4))   # cotoveleira
+		if ghillie:
+			Wear.leaves(k, fit, q[0], q[1], 0.068, 0.058, 46, g)
+	else:
+		k.cyl(0.052, 0.042, q[1], q[2], CLOTH, 9)
+		k.box(Vector3(0.07, 0.07, 0.08), q[2], hard)
+		if ghillie:
+			Wear.leaves(k, fit, q[1], q[1].lerp(q[2], 0.75), 0.055, 0.045, 34, g)
+
+## Dobra o braço para a mão chegar a `h`. O cotovelo gira junto com a direção do braço; parado, cai no lugar de sempre.
+static func bend_arm(arm: Node3D, side: int, h: Vector3) -> void:
+	var s: Vector3 = LIMB[side][0]
+	var e0: Vector3 = LIMB[side][1]
+	var h0: Vector3 = LIMB[side][2]
+	var a := s.distance_to(e0)
+	var b := e0.distance_to(h0)
+	var d := clampf(s.distance_to(h), absf(a - b) + 0.01, a + b - 0.005)
+	var u := (h - s).normalized()
+	var turn := Quaternion((h0 - s).normalized(), u)
+	var pole: Vector3 = turn * (e0 - s)
+	pole = (pole - u * pole.dot(u)).normalized()
+	var along := (a * a + d * d - b * b) / (2.0 * d)
+	var e := s + u * along + pole * sqrt(maxf(0.0, a * a - along * along))
+	var end := s + u * d
+	var b0 := Basis(Quaternion((e0 - s).normalized(), (e - s).normalized()))
+	var b1 := Basis(Quaternion((h0 - e0).normalized(), (end - e).normalized()))
+	(arm.get_child(0) as Node3D).transform = Transform3D(b0, s - b0 * s)
+	(arm.get_child(1) as Node3D).transform = Transform3D(b1, e - b1 * e0)
 
 static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Dictionary:
 	var gear := Wear.gear(fit)
@@ -399,27 +471,27 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 	k.node(head.get_child(0), "cabeca").material_override = Wear.mat(fit)
 	var arms := _joint(body, SHOULDER)
 	var hold := arms.get_child(0)
-	k = Kit.new()
-	# braços já na posição de tiro; o esquerdo é uma peça à parte, trocada pela mão levantada de quem foi atingido
-	var left := Kit.new()
-	for s in [-1.0, 1.0]:
-		var a := left if s < 0.0 else k
-		a.cyl(0.066, 0.056, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), CLOTH, 9)
-		a.cyl(0.07, 0.068, Vector3(s * 0.235, 0.45, -0.02), Vector3(s * 0.242, 0.39, -0.045), team, 9)   # braçadeira
-		a.box(Vector3(0.08, 0.09, 0.08), Vector3(s * 0.255, 0.275, -0.085), dark, Basis(Vector3.RIGHT, 0.4))   # cotoveleira
-	var hands := [[Vector3(0.25, 0.27, -0.10), Vector3(0.12, 0.40, -0.24)], [Vector3(-0.25, 0.27, -0.10), Vector3(0.05, 0.42, -0.48)]]
-	for q in hands:
-		var a := left if q[0].x < 0.0 else k
-		a.cyl(0.052, 0.042, q[0], q[1], CLOTH, 9)
-		a.box(Vector3(0.07, 0.07, 0.08), q[1], hard)
-		if ghillie:
-			Wear.leaves(a, fit, q[0], q[0].lerp(q[1], 0.75), 0.055, 0.045, 34, g)
-	if ghillie:
-		for s in [-1.0, 1.0]:
-			Wear.leaves(left if s < 0.0 else k, fit, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), 0.068, 0.058, 46, g)
-	k.node(hold, "braco_d").material_override = Wear.mat(fit)
-	var arm_l := left.node(hold, "braco_e")
-	arm_l.material_override = Wear.mat(fit)
+	# braços já na posição de tiro, uma peça cada; o esquerdo dá lugar à mão levantada de quem foi atingido.
+	# Na recarga, dão lugar a versões com cotovelo (bend_arm), iguais em repouso.
+	var bent := []
+	var whole := []
+	for s: float in [1.0, -1.0]:
+		var parts := [Kit.new(), Kit.new()]
+		for i in 2:
+			_limb(parts[i], i, s, team, dark, hard, fit, ghillie)
+		var one := Kit.new()
+		for i in 2:
+			_limb(one, i, s, team, dark, hard, fit, ghillie)
+		var o := one.node(hold, "braco_d" if s > 0.0 else "braco_e")
+		o.material_override = Wear.mat(fit)
+		whole.append(o)
+		var j := Node3D.new()
+		hold.add_child(j)
+		j.visible = false
+		for i in 2:
+			parts[i].node(j).material_override = Wear.mat(fit)
+		bent.append(j)
+	var arm_l: Node3D = whole[1]
 	var w := gun(cls)
 	w.position = Vector3(0.10, 0.49, -0.24)
 	hold.add_child(w)
@@ -471,4 +543,4 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 	c.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.64, 0), Color("e0201b"))
 	c.node(rag).material_override = Wear.mat(fit)
 	rag.visible = false
-	return {"body": body, "head": head, "arms": arms, "gun": w, "pistol": pst, "legs": legs, "arm": arm_l, "up": arm, "rag": rag}
+	return {"body": body, "head": head, "arms": arms, "gun": w, "pistol": pst, "legs": legs, "arm": arm_l, "arm_r": whole[0], "bent": bent, "up": arm, "rag": rag}
