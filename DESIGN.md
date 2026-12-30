@@ -86,13 +86,14 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Arbustos: toda BB que entra num arbusto desvia, e as leves desviam mais (medianas de 13° com 0,20 g a 2,4° com 0,48 g em 1,6 m de mato). O sorteio viaja com o tiro, então o desvio é o mesmo em toda a sala.
 - Volume: um limitador segura tiroteios, e o menu tem volume dos sons e das vozes. Base: Kolarik e outros, 2016 (nível, razão entre som direto e reverberante e espectro como pistas de distância). Os valores do eco, da mata e das barricadas são arbitrados.
 - **Posse da maleta** (`maleta.gd`, `Match._possess`): uma maleta no centro do mapa. Ao fim do tempo, vence o time com mais pontos; pontos inteiros iguais são empate.
-  - Pontos: o time que está com a maleta ganha 0,5 por segundo. Quem está sem ela perde 0,25 por segundo, também quando ela está no chão. Cada adversário eliminado (sem socorro a tempo) vale 2 pontos; o hit sozinho não vale.
+  - Pontos: o time que está com a maleta ganha 0,5 por segundo, só enquanto quem a carrega está dentro da Hot Zone do próprio time; fora dela, não ganha nem perde. Quem está sem ela perde 0,25 por segundo, também quando ela está no chão. Cada adversário eliminado (sem socorro a tempo) vale 2 pontos; o hit sozinho não vale.
   - Piso: a cada dezena alcançada (10, 20, 30...), esse valor vira o novo limite inferior do time.
+  - Hot Zones (`hot.gd`): uma por time, círculo de 12 m de raio na cor dele, que anda a 0,5 m/s por onde dá para passar. As duas são espelhadas em relação ao centro, para o caminho e o terreno serem iguais para os dois times. Ficam na faixa central (até 25% do caminho entre o centro e uma base): sem esse limite, a zona parava ao lado da base de quem a defendia, o reforço chegava na hora e o placar disparava. Aparecem no terreno, na tela com a distância e no mapa com o rumo. Quem hospeda as move, e a posição vai a todos.
   - Pegar: passar a até 1,5 m. Soltar: B, ou SOLTAR no toque; quem soltou só pega de novo depois de se afastar 2,5 m. Quem é atingido a larga onde caiu.
   - Quem a carrega não corre, mas atira, arremessa e socorre.
   - Bip: a cada 3 s, com alguém ou no chão, ela pisca no mapa dos dois times e emite um bip em som 3D. Entre os bips, o mapa mostra o último lugar.
   - A maleta não entra nas áreas de spawn, onde ninguém pode ser atacado: volta ao centro. Também volta depois de 45 s esquecida no chão.
-  - Bots: o mais próximo a busca; quem a carrega não é escalado para socorrer; o esquadrão de quem a carrega a escolta para perto do centro, do seu lado, e o outro fica na frente. O time sem ela só sabe onde foi o último bip.
+  - Bots: o mais próximo a busca; quem a carrega não é escalado para socorrer; o esquadrão de quem a carrega a leva para a zona do time e a acompanha, e o outro fica entre a zona e o adversário. O time sem ela só sabe onde foi o último bip; o esquadrão mais perto da zona adversária espera lá, se a maleta ainda não chegou.
   - Em 6 partidas simuladas de 8 x 8 na mata, de 10 min: a maleta trocou de mãos de 3 a 10 vezes, ficou no chão 15% do tempo e o perdedor fez de 22% a 77% dos pontos do vencedor.
   - Teste: `tests/zj.tscn`. Os valores são arbitrados.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.

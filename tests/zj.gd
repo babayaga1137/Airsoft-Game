@@ -35,7 +35,7 @@ func zones():                              # as duas zonas ao longo de 5 min, s�
 				for i in 6000:
 					var a = h.at[0]; h.move(0.05); top = maxf(top, a.distance_to(h.at[0]) / 0.05); gone = maxf(gone, h.at[0].distance_to(from)); still += int(a == h.at[0]); n += 1
 					bad += int(not h.fits(h.at[0]) or not h.fits(h.at[1]))
-					if i % 20 == 0: for t in 2: shut += int(g.nav.free_near(h.at[t]).distance_to(h.at[t]) > 2.0)
+					if i % 20 == 0: for t in 2: shut += int(g.nav.free_near(h.at[t]).distance_to(h.at[t]) > 2.2)      # 2,12 m é a célula vizinha na diagonal, com o arredondamento
 				ok(bad == 0 and shut == 0 and top < 0.51 and gone > 25.0 and still < n * 0.02 and even < 12.0, "%s %d %s: anda até %.2f m/s, chegou a %.0f m de onde saiu, %d paradas, %d fora do lugar, %d em lugar fechado, diferença inicial %.0f m" % [place, sd, size, top, gone, still, bad, shut, even])
 func rules():
 	await begin("mata", 7); var c = g.maleta; var foe = g.squads[1].units[0]; var ally = g.squads[0].units.filter(func(u): return u != p)[0]

@@ -6,6 +6,7 @@ extends Node3D
 
 const R := 12.0                  ## m
 const SPEED := 0.5               ## m/s
+const BAND := 0.25               ## até quanto do caminho entre o centro e uma base ela se afasta do meio do mapa
 
 var game: Match
 var at: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
@@ -23,9 +24,9 @@ func setup(g: Match) -> void:
 	_rng.seed = game.world.map_seed + 7919
 	var side := game.base(0).normalized().orthogonal() * (1.0 if _rng.randf() < 0.5 else -1.0)
 	var p := Vector2.ZERO
-	for k: float in [0.40, 0.33, 0.26, 0.47]:      # começam aos lados do centro: a mesma distância para quem vem de qualquer base
+	for k: float in [0.40, 0.37, 0.34, 0.31, 0.28, 0.25, 0.43, 0.46]:      # começam aos lados do centro: a mesma distância para quem vem de qualquer base
 		p = game.nav.free_near(side * game.world.half * k)
-		if fits(p):
+		if fits(p) and _open(-p):
 			break
 	put(p)
 	var m := StandardMaterial3D.new()
@@ -53,9 +54,11 @@ func put(p: Vector2) -> void:
 func has(t: int, p: Vector2) -> bool:
 	return p.distance_to(at[t]) < R
 
-## A zona cabe aqui: longe dos dois spawns, onde a maleta não entra, e da borda do mapa.
+## A zona cabe aqui: longe dos dois spawns, onde a maleta não entra, e da borda do mapa; e na faixa do meio, para que
+## ninguém defenda ao lado da própria base, com reforço na hora, contra quem atravessa o mapa inteiro.
 func fits(p: Vector2) -> bool:
-	return maxf(absf(p.x), absf(p.y)) < Nav.LIM - 9.0 and range(2).all(func(t: int) -> bool: return p.distance_to(game.base(t)) > World.ZONE_R + R + 2.0)
+	var b := game.base(0)
+	return absf(p.dot(b.normalized())) < b.length() * BAND and maxf(absf(p.x), absf(p.y)) < Nav.LIM - 9.0 and range(2).all(func(t: int) -> bool: return p.distance_to(game.base(t)) > World.ZONE_R + R + 2.0)
 
 ## Só quem hospeda.
 func move(dt: float) -> void:
@@ -67,6 +70,10 @@ func move(dt: float) -> void:
 	put(p)
 	if p.distance_to(_way[_i]) < 0.05:
 		_i += 1
+
+## Chão livre no centro da zona, ou a um passo dele.
+func _open(p: Vector2) -> bool:
+	return game.nav.free_near(p).distance_to(p) < 1.6
 
 ## Próximo trecho: por onde dá para andar, sem passar perto dos spawns.
 func _route() -> void:
@@ -81,8 +88,9 @@ func _route() -> void:
 			continue
 		var good := true
 		for i in range(1, w.size()):
-			for j in ceili(w[i - 1].distance_to(w[i]) / 4.0):
-				good = good and fits(w[i].move_toward(w[i - 1], j * 4.0))
+			for j in ceili(w[i - 1].distance_to(w[i])):
+				var p := w[i].move_toward(w[i - 1], j)
+				good = good and fits(p) and _open(p) and _open(-p)      # a outra zona passa pelo ponto espelhado
 		if good:
 			_way = w
 			return
@@ -104,8 +112,8 @@ func _ring(t: int) -> void:
 		var p := at[t] + Vector2.from_angle(i * TAU / n) * R
 		var y := game.world.height(p.x, p.y)
 		v.append(Vector3(p.x, y - 0.1, p.y))
-		c.append(Color(col, 0.75))
-		v.append(Vector3(p.x, y + 1.5, p.y))
+		c.append(Color(col, 0.55))
+		v.append(Vector3(p.x, y + 1.1, p.y))
 		c.append(Color(col, 0.0))
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
