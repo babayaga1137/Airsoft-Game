@@ -68,7 +68,7 @@ func set_help(in_match: bool) -> void:
 	help.visible = not touch
 	_help_t = 14.0 if in_match else 1e9
 	help.text = """WASD mover   Shift correr
-C agachar   Z deitar
+C agachar   Z deitar   Espaço pular
 %s
 Roda zoom da luneta
 Shift (na luneta) prender o ar

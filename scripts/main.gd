@@ -518,7 +518,7 @@ func _case_moved(kind: String, who: Node3D, _p: Vector3) -> void:
 
 ## B: solta a maleta. Na sala, quem hospeda confirma.
 func _drop_case() -> void:
-	if game and game.holds(player) and player.alive:
+	if game and game.holds(player) and player.alive and not player.airborne():
 		if net.role == "client":
 			net.drop_case()
 		else:

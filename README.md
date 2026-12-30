@@ -8,7 +8,7 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 
 ## Partida
 Menu > Partida: cenário (mata ou cidade do Oriente Médio), classe, tamanho dos times, roupa, tamanho do mapa, nível da IA e modo. O design completo está em `DESIGN.md`.
-No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, G arremessa granada na partida (só Assault), B solta a maleta (modo Posse), T (segurar) põe o torniquete no companheiro abatido e X (segurar) o puxa, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
+No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, Espaço pula ou passa por cima de obstáculos baixos, G arremessa granada na partida (só Assault), B solta a maleta (modo Posse), T (segurar) põe o torniquete no companheiro abatido e X (segurar) o puxa, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
 
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
@@ -90,6 +90,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Som 3D: `sfx.gd` calcula distância, obstáculo e atraso; no navegador, `web/som.js` faz direção, eco e limitador. Teste: `godot --headless --path . tests/zt.tscn`
 - Passos e folhagem: `steps.gd` (quando tocam), `World.surface()` (em que piso), `tools/passos.py` (montagem). Teste: `godot --headless --path . --fixed-fps 60 tests/zp.tscn`; em sala: `tests/zn.tscn`
 - Granada: `nade.gd`. Teste de granada, killcam, dispersão em movimento e velocidades: `godot --headless --path . --fixed-fps 60 tests/zk.tscn`
+- Pulo e transposição: `vault.gd` (o que dá para passar) e `player.gd` (`jump`, `_vault_tick`); ponta do cano: `player.gd` (`muzzle`, `barrel`). Teste: `godot --headless --path . --fixed-fps 60 tests/zy.tscn`; a parte da sala, com `ZY_PARTE=4` e sem `--fixed-fps`
 - Posse da maleta: `maleta.gd` e `match.gd` (`_possess`). Teste: `godot --headless --path . --fixed-fps 60 tests/zj.tscn`; a parte da sala, com `ZJ_PARTE=3` e sem `--fixed-fps`
 - Esquadrões: `squad.gd` (divisão, ordens) e `bot.gd` (formação). Teste: `godot --headless --path . --fixed-fps 60 tests/ze.tscn`
 - Abatido, torniquete e puxar: `match.gd` (`_care`), `player.gd`, `bot.gd` (`_help`), `squad.gd` (`_medics`). Gritos de socorro: `tools/socorro.py`. Teste local, com bots e em sala: `godot --headless --path . --fixed-fps 60 tests/zq.tscn`

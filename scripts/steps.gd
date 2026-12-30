@@ -8,11 +8,18 @@ var _at := Vector3.INF
 var _gap := 0.0                  ## distância desde o último teste de arbusto
 var _brush := 0.0                ## distância dentro do arbusto desde o último som
 var _in := false
+var _air := 0.0                  ## s no ar: não há passos, e a queda faz barulho
 
 func tick(u: Node3D, bbs: BBManager, world: World, sfx: Sfx, dt: float) -> void:
 	var p := u.global_position
 	var d := Vector2(p.x - _at.x, p.z - _at.z).length() if _at != Vector3.INF else 0.0
 	_at = p
+	if u.airborne():
+		_air += dt
+		return
+	if _air > 0.2:
+		sfx.step(world.surface(Vector2(p.x, p.z), p.y), p + Vector3.UP * 0.1, 3.0)
+	_air = 0.0
 	if d < 0.2 * dt or d > 0.5:                 # parado, ou mudou de lugar de uma vez (volta ao spawn)
 		return
 	var v := d / dt

@@ -1109,6 +1109,8 @@ func fall(_by: Node3D) -> void:
 	sfx.play("hit", global_position + Vector3.UP * 1.6)
 
 func _drop_all() -> void:
+	if puppet and alive and airborne():      # pessoa atingida no meio do pulo
+		global_position = Vault.settle(get_world_3d().direct_space_state, world, global_position)
 	alive = false
 	act = 0
 	act_on = null
@@ -1138,6 +1140,10 @@ func stand() -> void:
 	collision_layer = 2
 	_show_arm(false, false)
 	_perch = world_way(self)                 # num andar de cima, sabe por onde descer
+
+## Só as pessoas pulam; os bots andam sempre no chão.
+func airborne() -> bool:
+	return puppet and alive and global_position.y > world.floor_y(p2(), global_position.y) + 0.3
 
 ## Mão esquerda levantada; com o pano vermelho, já eliminado.
 func _show_arm(up: bool, rag: bool) -> void:
