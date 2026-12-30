@@ -99,17 +99,24 @@ func _crack() -> AudioStreamWAV:
 		var ring := sin(t * TAU * 3400.0) * 0.5 + sin(t * TAU * 5250.0) * 0.4 + sin(t * TAU * 7900.0) * 0.25
 		return tanh(n * (2.6 * exp(-t * 260.0) + 0.22 * exp(-t * 24.0)) + ring * exp(-t * 95.0) * 1.1 + sin(t * TAU * 210.0) * exp(-t * 60.0) * 0.35) * 0.95, 44100)
 
-## Abate confirmado, no estilo dos jogos de tiro e feito do zero: tique, estalo metálico 45 ms depois e uma batida grave curta.
+## Acerto confirmado, feito do zero: batida de metal, outra mais forte 0,2 s depois com um grave curto, e o metal tinindo até sumir.
 func _confirm() -> AudioStreamWAV:
 	var hiss := _hiss()
-	return _make(0.34, func(t: float) -> float:
+	return _make(0.95, func(t: float) -> float:
 		var n: float = hiss.call()
-		var u := t - 0.045
-		var y := n * exp(-t * 520.0) * 0.9 + sin(t * TAU * 3100.0) * exp(-t * 240.0) * 0.4
+		var y := _clank(t, n, 1.06) * 0.62 + sin(TAU * (70.0 * t + 1.2 * (1.0 - exp(-t * 40.0)))) * exp(-t * 28.0) * 0.45
+		var u := t - 0.2
 		if u > 0.0:
-			var metal := sin(u * TAU * 2350.0) * 0.42 + sin(u * TAU * 3725.0) * 0.34 + sin(u * TAU * 5480.0) * 0.24 * exp(-u * 12.0) + sin(u * TAU * 7310.0) * 0.14 * exp(-u * 20.0)
-			y += n * exp(-u * 210.0) * 1.5 + metal * exp(-u * 21.0) + sin(TAU * (95.0 * u + 1.9 * (1.0 - exp(-u * 45.0)))) * exp(-u * 26.0) * 0.6
-		return tanh(y * 1.25) * 0.9 * minf(1.0, (0.34 - t) * 60.0), 44100)
+			y += _clank(u, n, 1.0) + sin(TAU * (58.0 * u + 1.6 * (1.0 - exp(-u * 30.0)))) * exp(-u * 7.0) * 0.8
+		return tanh(y * 1.1) * 0.92 * minf(1.0, (0.95 - t) * 12.0), 44100)
+
+## Uma batida de metal: estalo e parciais que não são múltiplas entre si; os agudos morrem antes e sobra o tinido em 3,3 kHz.
+func _clank(t: float, n: float, k: float) -> float:
+	var w := t * TAU * k
+	var y := n * (exp(-t * 170.0) * 1.3 + exp(-t * 34.0) * 0.22) + sin(w * 3310.0) * exp(-t * 5.0) * 0.27
+	if t < 0.35:
+		y += sin(w * 1890.0) * exp(-t * 30.0) * 0.26 + sin(w * 2640.0) * exp(-t * 22.0) * 0.24 + sin(w * 4720.0) * exp(-t * 10.0) * 0.25 + sin(w * 5930.0) * exp(-t * 12.0) * 0.22 + sin(w * 8870.0) * exp(-t * 20.0) * 0.12
+	return y
 
 ## Chiado só com agudos, sempre igual.
 func _hiss() -> Callable:
@@ -158,7 +165,7 @@ func kill() -> void:
 	if cam == null:
 		return
 	var at := maxf(_t, _kill_t)
-	_kill_t = at + 0.12
+	_kill_t = at + 0.15
 	play("abate", cam.global_position, 0.0, at - _t)
 
 ## Pedido de socorro: cada pessoa tem a sua voz; r sorteia a frase e a tomada.
@@ -182,7 +189,7 @@ const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "
 	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "socorro": -11.0, "torniquete": -18.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
 	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
 	"moita": -20.0, "folha": -24.0, "uav": -20.0, "bip": -15.0,
-	"granada": -4.0, "abate": -9.0, "quica": -20.0, "pino": -22.0}
+	"granada": -4.0, "abate": -10.0, "quica": -20.0, "pino": -22.0}
 const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
 const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 

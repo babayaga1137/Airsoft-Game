@@ -13,7 +13,7 @@ func _ready():
 	var foes = g.squads[1 - p.team].units
 	x._queue.clear(); g.apply_hit(foes[0], mate, 20.0, 1.0); ok(not "abate" in ids(x), "abate do companheiro não toca para você")
 	x._queue.clear(); g.apply_hit(foes[1], p, 20.0, 1.0); g.apply_hit(foes[2], p, 20.0, 1.0, "granada")
-	var q = x._queue.filter(func(v): return v[1] == "abate"); ok(q.size() == 2, "dois abates seus tocam duas vezes"); ok(q.size() == 2 and absf(q[1][0] - q[0][0] - 0.12) < 0.001 and is_equal_approx(q[0][0], x._t), "o primeiro na hora, o segundo 0,12 s depois")
+	var q = x._queue.filter(func(v): return v[1] == "abate"); ok(q.size() == 2, "dois abates seus tocam duas vezes"); ok(q.size() == 2 and absf(q[1][0] - q[0][0] - 0.15) < 0.001 and is_equal_approx(q[0][0], x._t), "o primeiro na hora, o segundo 0,15 s depois")
 	x._queue.clear(); g.apply_hit(p, foes[0], 20.0, 1.0); ok(not "abate" in ids(x), "ser abatido não toca")
 	x._queue.clear(); g.burst(1, foes[0], p.cam.global_position + Vector3(0, 0, -10), 3); ok("granada" in ids(x), "granada toca ao explodir")
 	print("FIM"); get_tree().quit()
