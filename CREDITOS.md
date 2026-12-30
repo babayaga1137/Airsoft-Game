@@ -17,3 +17,5 @@ Passos e folhagem são montados por `tools/passos.py`.
 Gritos de "morto!": voz sintética do Chatterbox (Resemble AI, MIT).
 
 Gritos de "médico!" e "ajuda!": voz sintética do Piper, modelos pt_BR faber, cadu e jeff (gravações CC0), montados por `tools/socorro.py`.
+
+Grito de "não pegou, hein!": gravação enviada pelo dono do projeto, com autorização para uso no jogo, transformada em cinco vozes por `tools/negou.py`.
