@@ -494,10 +494,10 @@ func _to_zone(t: Vector2) -> bool:
 		return false
 	var z := game.hot.at[team]
 	var l := p2().distance_to(z)
-	if l < HotZones.R - 2.5 or l > HotZones.R + 14.0 or supp > 0.6 or seen and p2().distance_to(t) < 25.0:
+	if l < game.hot.radius - 2.5 or l > game.hot.radius + 14.0 or supp > 0.6 or seen and p2().distance_to(t) < 25.0:
 		return false
 	_leave_cover()
-	_go(nav.free_near(z + (p2() - z).limit_length(HotZones.R * 0.35)), false)
+	_go(nav.free_near(z + (p2() - z).limit_length(game.hot.radius * 0.35)), false)
 	return true
 
 ## Maleta no chão: corre até ela, a não ser com um adversário em cima.
