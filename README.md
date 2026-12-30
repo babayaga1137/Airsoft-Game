@@ -8,6 +8,7 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 
 ## Partida
 Menu > Partida: cenário (mata, cidade do Oriente Médio ou fábrica abandonada), classe, tamanho dos times, roupa, tamanho do mapa e modo. A dificuldade é uma só, a Realista. O design completo está em `DESIGN.md`.
+A sensibilidade do mouse (10% a 300%; 100% é a original) fica no menu, que abre também no meio da partida com Esc, e é guardada no navegador. Com luneta, o giro continua dividido pelo zoom.
 No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, Espaço pula ou passa por cima de obstáculos baixos, G arremessa granada na partida (só Assault), B solta a maleta (modo Posse), T (segurar) põe o torniquete no companheiro abatido e X (segurar) o puxa, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho. Na Eliminação, quem foi eliminado assume um bot do time: A e D escolhem, Espaço assume.
 
 ## Jogar com amigos
