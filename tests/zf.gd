@@ -24,7 +24,7 @@ func _ready():
 		print("%-8s %.2f g no torso a 35 m com 0 / 0,5 / 1 / 2 m de mato: %s" % [c, l.mass_g, row])
 	for d in [4, 10, 20, 40, 60, 80, 100]: print("som a %d m: %.0f dB" % [d, Sfx.fall(d)])
 	var m = load("res://main.tscn").instantiate(); add_child(m); await w(5)
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 2, "cls": "sniper", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 2, "cls": "sniper", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
 	var g = m.game; var p = m.player; var sq = g.squads[0]
 	for u in g.units: if u is Bot: u.set_physics_process(false)
 	for l in m.bbs.leaves.values(): l.clear()

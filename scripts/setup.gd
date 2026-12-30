@@ -7,7 +7,7 @@ signal back
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 
-var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Veterano", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": ""}
+var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Realista", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": ""}
 var _cards := {}
 var _name := Label.new()
 var _text := Label.new()
@@ -129,7 +129,6 @@ func _ready() -> void:
 	_opts(r, "Cenário", "place", World.PLACES.keys().map(func(k: String) -> Array: return [k, World.PLACES[k]]))
 	_opts(r, "Tamanho do mapa", "map", [["", "Sorteado"], ["pequeno", "Pequeno"], ["medio", "Médio"], ["grande", "Grande"], ["enorme", "Enorme"]])
 	_wood = _opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
-	_opts(r, "Nível da IA", "skill", [["Recruta", "Recruta"], ["Veterano", "Veterano"], ["Elite", "Elite"], ["Realista", "Realista"]])
 	_num(r, "Tempo (min)", "minutes", 3, 40, 1)
 	var ff := CheckButton.new()
 	ff.text = "Fogo amigo elimina"
@@ -362,12 +361,11 @@ func show_room(people: Dictionary, me: String, c: Dictionary, running: bool) -> 
 			pick(people[me].cls)
 	_teams()
 
-const REAL := "\nRealista: cada bot tem a sua habilidade, de fraco a muito bom. Um ou dois por time são highlanders: gritam \"não pegou, hein!\" e só caem com 3 tiros em 2 s."
+const REAL := "\nCada bot tem a sua habilidade, de fraco a muito bom. Um ou dois por time são highlanders: gritam \"não pegou, hein!\" e só caem com 3 tiros em 2 s."
 
 func _teams() -> void:
 	_fill_teams()
-	if cfg.skill == "Realista":
-		_comp.text += REAL
+	_comp.text += REAL
 
 func _fill_teams() -> void:
 	var f := func(a: Array) -> String:

@@ -7,7 +7,7 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 2. Importar > escolha `project.godot` desta pasta > F5.
 
 ## Partida
-Menu > Partida: cenário (mata ou cidade do Oriente Médio), classe, tamanho dos times, roupa, tamanho do mapa, nível da IA e modo. O design completo está em `DESIGN.md`.
+Menu > Partida: cenário (mata ou cidade do Oriente Médio), classe, tamanho dos times, roupa, tamanho do mapa e modo. A dificuldade é uma só, a Realista. O design completo está em `DESIGN.md`.
 No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, Espaço pula ou passa por cima de obstáculos baixos, G arremessa granada na partida (só Assault), B solta a maleta (modo Posse), T (segurar) põe o torniquete no companheiro abatido e X (segurar) o puxa, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho.
 
 ## Jogar com amigos

@@ -3,7 +3,7 @@ extends Node
 func w(n): for i in n: await get_tree().physics_frame
 func _ready():
 	var m = load("res://main.tscn").instantiate(); add_child(m); await w(5)
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 0, "foes": 1, "cls": "assault", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 0, "foes": 1, "cls": "assault", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
 	var g = m.game; var p = m.player; var x: Sfx = m.sfx; for u in g.squads[1].units: u.set_physics_process(false); u.global_position.y = 90
 	for c in ["assault", "dmr", "support", "sniper"]:
 		p.equip(c, g.guns); x._queue.clear(); await w(3); p.shoot(); var q = x._queue.map(func(v): return [v[1], snappedf(v[0] - x._t, .01), snappedf(v[3], .1)])

@@ -14,7 +14,7 @@ func pass_by(who, from, d, cls = "assault", up := 0.0):
 func deg(a): return snappedf(rad_to_deg(a), 0.01)
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": 7, "mode": "dominio"}, true); m.start("mata", cc); await w(5)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": 7, "mode": "dominio"}, true); m.start("mata", cc); await w(5)
 	for u in m.game.units: if u is Bot: u.set_physics_process(false)
 	if OS.get_environment("ZU_IMG") != "": await images(); get_tree().quit(); return
 	var p = m.player; var foe = m.game.squads[1].units[0]; m.bbs.leaves.clear();

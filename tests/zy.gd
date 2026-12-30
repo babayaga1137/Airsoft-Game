@@ -25,7 +25,7 @@ func shot(n):
 	for i in 3: await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("/tmp/zy_%s.png" % n); RenderingServer.render_loop_enabled = false
 func begin(place, cls, sd := 7):
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 3, "cls": cls, "map": "medio", "seed": sd, "mode": "dominio", "place": place}, true); m.start("mata", cc); await w(5)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 3, "cls": cls, "map": "medio", "seed": sd, "mode": "dominio", "place": place}, true); m.start("mata", cc); await w(5)
 	for u in m.game.units: if u is Bot: u.set_physics_process(false)
 	m.game._quiet = -1e9
 const Y := 60.0
@@ -136,7 +136,7 @@ func make():
 func room():
 	m.queue_free(); await w(3); var a = make(); var b = make(); await w(5)
 	var pa = Pipe.new(); var pb = Pipe.new(); pa.other = b.net; pa.mine = "host"; pb.other = a.net; pb.mine = "amigo"; a.net._js = pa; b.net._js = pb
-	var cc = a.setup.cfg.duplicate(); cc.merge({"allies": 1, "foes": 2, "cls": "assault", "map": "pequeno", "mode": "dominio"}, true)
+	var cc = a.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 1, "foes": 2, "cls": "assault", "map": "pequeno", "mode": "dominio"}, true)
 	a.net.create("A", cc); b.net.cfg = cc.duplicate(); b.net.enter(a.net.code, "B"); b.net._event(["open", "host", ""]); await w(5)
 	a._begin_net(a.net.launch(cc, a.air)); await w(90); var ga = a.game; var gb = b.game
 	for u in ga.units: if u is Bot and not u.puppet: u.set_physics_process(false)
