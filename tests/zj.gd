@@ -36,7 +36,7 @@ func zones():                              # as duas zonas ao longo de 5 min, s�
 					var a = h.at[0]; h.move(0.05); top = maxf(top, a.distance_to(h.at[0]) / 0.05); gone = maxf(gone, h.at[0].distance_to(from)); still += int(a == h.at[0]); n += 1
 					bad += int(not h.fits(h.at[0]) or not h.fits(h.at[1]))
 					if i % 20 == 0: for t in 2: shut += int(g.nav.free_near(h.at[t]).distance_to(h.at[t]) > 2.2)      # 2,12 m é a célula vizinha na diagonal, com o arredondamento
-				ok(bad == 0 and shut == 0 and top < 0.51 and gone > 25.0 and still < n * 0.02 and even < 12.0, "%s %d %s: anda até %.2f m/s, chegou a %.0f m de onde saiu, %d paradas, %d fora do lugar, %d em lugar fechado, diferença inicial %.0f m" % [place, sd, size, top, gone, still, bad, shut, even])
+				ok(bad == 0 and shut == 0 and top < 0.51 and gone > 15.0 and still < n * 0.02 and even < 12.0, "%s %d %s: anda até %.2f m/s, chegou a %.0f m de onde saiu, %d paradas, %d fora do lugar, %d em lugar fechado, diferença inicial %.0f m" % [place, sd, size, top, gone, still, bad, shut, even])
 func rules():
 	await begin("mata", 7); var c = g.maleta; var foe = g.squads[1].units[0]; var ally = g.squads[0].units.filter(func(u): return u != p)[0]
 	var open = g.nav.free_near(g.base(0) * 0.45); c.global_position = Vector3(open.x, m.world.height(open.x, open.y), open.y); c.home = c.global_position
@@ -53,7 +53,7 @@ func rules():
 	g.downed.erase(ally); ally.stand(); await w(2); ok(c.holder == ally, "socorrido em cima dela, pega de novo")
 	# pontos
 	at(ally, g.hot.at[1]); g.points = [7.0, 0.0]; g.floors = [0, 0]; await w(120); ok(c.holder == ally and g.points[0] == 7.0 and not g.scoring(), "na zona adversária: nem ganha nem perde (%.1f)" % g.points[0])
-	at(ally, g.hot.at[0] + Vector2(14, 0)); await w(60); ok(g.points[0] == 7.0, "2 m fora da própria zona: idem")
+	at(ally, g.hot.at[0] + Vector2(HotZones.R + 2.0, 0)); await w(60); ok(g.points[0] == 7.0, "2 m fora da própria zona: idem")
 	at(ally, g.hot.at[0]); g.points = [0.0, 0.0]; g.floors = [0, 0]; await w(600); ok(near(g.points[0], 5.0, 0.1) and g.points[1] == 0.0, "10 s na própria zona: %.1f a %.1f" % [g.points[0], g.points[1]])
 	g.points = [0.0, 0.0]; g.floors = [0, 0]; g.score(0, 9.0); g.score(1, 14.0); at(ally, g.hot.at[0]); await w(120)
 	ok(near(g.points[1], 13.5, 0.05), "sem a maleta, cai: 14 a %.1f em 2 s" % g.points[1]); await w(1080); ok(g.points[1] == 10.0 and g.floors[1] == 10, "e para no piso: %.1f" % g.points[1])

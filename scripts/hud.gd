@@ -596,16 +596,31 @@ func _minimap(font: Font) -> void:
 		for t in 2:
 			var z := game.hot.at[t]
 			var zr := HotZones.R * k
-			var zc: Vector2 = to.call(z)
 			var col := Match.COLORS[t]
-			if (z - me).length() * k < r - zr:
-				draw_circle(zc, zr, Color(col, 0.28))
-				draw_arc(zc, zr, 0, TAU, 36, col, 2.0, true)
+			var zc := c + (z - me).rotated(player.yaw) * k
+			var off := zc.distance_to(c)
+			if off < r + zr - 4.0:               # a parte dela que cabe no mapa
+				var ring := PackedVector2Array()
+				var rim := PackedVector2Array()
+				for i in 72:
+					ring.append(zc + Vector2.from_angle(i * TAU / 72.0) * zr)
+					rim.append(c + Vector2.from_angle(i * TAU / 72.0) * r)
+				for part in Geometry2D.intersect_polygons(ring, rim):
+					if part.size() > 2:
+						draw_colored_polygon(part, Color(col, 0.2))
+				for i in 72:
+					var a := ring[i]
+					var b := ring[(i + 1) % 72]
+					if a.distance_to(c) < r and b.distance_to(c) < r:
+						draw_line(a, b, col, 2.0, true)
+			if off < r - 12.0:
+				draw_circle(zc, 3.0, col)
 				var h := (game.hot.heading * (1.0 if t == 0 else -1.0)).rotated(player.yaw)
 				if h != Vector2.ZERO:            # para onde ela anda
-					var tip := zc + h * (zr + 7.0)
-					draw_colored_polygon(PackedVector2Array([tip, tip - h * 6.0 + h.orthogonal() * 4.5, tip - h * 6.0 - h.orthogonal() * 4.5]), col)
-			else:                                # longe: um anel na borda, do lado em que ela está
+					var tip := zc + h * 14.0
+					draw_colored_polygon(PackedVector2Array([tip, tip - h * 7.0 + h.orthogonal() * 5.0, tip - h * 7.0 - h.orthogonal() * 5.0]), col)
+			else:                                # centro longe: um anel na borda, do lado em que ele está
+				zc = to.call(z)
 				draw_circle(zc, 6.0, Color(col, 0.35))
 				draw_arc(zc, 6.0, 0, TAU, 20, col, 2.0, true)
 	if game.maleta and game.bip_at != Vector2.INF:

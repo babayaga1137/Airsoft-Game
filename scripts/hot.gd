@@ -4,7 +4,7 @@ extends Node3D
 ## As duas são espelhadas em relação ao centro, como o mapa: a mesma distância, o mesmo terreno e o mesmo rumo para os dois times.
 ## Quem hospeda escolhe o caminho e manda o lugar aos outros (net.gd).
 
-const R := 12.0                  ## m
+const R := 50.0                  ## m
 const SPEED := 0.5               ## m/s
 const BAND := 0.25               ## até quanto do caminho entre o centro e uma base ela se afasta do meio do mapa
 
@@ -24,7 +24,7 @@ func setup(g: Match) -> void:
 	_rng.seed = game.world.map_seed + 7919
 	var side := game.base(0).normalized().orthogonal() * (1.0 if _rng.randf() < 0.5 else -1.0)
 	var p := Vector2.ZERO
-	for k: float in [0.40, 0.37, 0.34, 0.31, 0.28, 0.25, 0.43, 0.46]:      # começam aos lados do centro: a mesma distância para quem vem de qualquer base
+	for k: float in [0.42, 0.40, 0.44, 0.46, 0.49, 0.52, 0.55, 0.38]:      # começam aos lados do centro: a mesma distância para quem vem de qualquer base
 		p = game.nav.free_near(side * game.world.half * k)
 		if fits(p) and _open(-p):
 			break
@@ -54,11 +54,14 @@ func put(p: Vector2) -> void:
 func has(t: int, p: Vector2) -> bool:
 	return p.distance_to(at[t]) < R
 
-## A zona cabe aqui: longe dos dois spawns, onde a maleta não entra, e da borda do mapa; e na faixa do meio, para que
-## ninguém defenda ao lado da própria base, com reforço na hora, contra quem atravessa o mapa inteiro.
+## O centro da zona cabe aqui: longe dos dois spawns, onde a maleta não entra, e da borda do mapa; na faixa do meio, para que
+## ninguém defenda ao lado da própria base, com reforço na hora, contra quem atravessa o mapa inteiro; e longe do centro do
+## mapa, para as duas não se sobreporem. Num mapa pequeno demais para isso, sobrepõem-se em parte.
 func fits(p: Vector2) -> bool:
 	var b := game.base(0)
-	return absf(p.dot(b.normalized())) < b.length() * BAND and maxf(absf(p.x), absf(p.y)) < Nav.LIM - 9.0 and range(2).all(func(t: int) -> bool: return p.distance_to(game.base(t)) > World.ZONE_R + R + 2.0)
+	var edge := Nav.LIM - 9.0
+	return p.length() > minf(R + 1.0, edge * 0.45) and absf(p.dot(b.normalized())) < b.length() * BAND and maxf(absf(p.x), absf(p.y)) < edge \
+			and range(2).all(func(t: int) -> bool: return p.distance_to(game.base(t)) > World.ZONE_R + 14.0)
 
 ## Só quem hospeda.
 func move(dt: float) -> void:
@@ -79,8 +82,8 @@ func _open(p: Vector2) -> bool:
 func _route() -> void:
 	_way = PackedVector2Array()
 	_i = 1
-	for k in 12:
-		var to := game.nav.free_near(at[0] + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(30.0, 80.0))
+	for k in 40:
+		var to := game.nav.free_near(at[0] + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(20.0, 80.0))
 		if not fits(to) or to.distance_to(at[0]) < 20.0:
 			continue
 		var w := game.nav.path(at[0], to)
@@ -104,7 +107,7 @@ func _process(dt: float) -> void:
 
 ## Faixa de luz na cor do time, rente ao terreno.
 func _ring(t: int) -> void:
-	var n := 56
+	var n := 150
 	var v := PackedVector3Array()
 	var c := PackedColorArray()
 	var col := Match.COLORS[t]

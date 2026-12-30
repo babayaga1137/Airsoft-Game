@@ -548,15 +548,16 @@ func _split_case(live: Array) -> void:
 	var own := game.case_team() == id
 	var mine := game.hot.at[id]
 	var theirs := game.hot.at[1 - id]
+	var held := c.p2() if game.scoring() else mine      # já na zona: em volta de quem a carrega
 	var guard: Cell = null                # quem espera na zona adversária
-	if not own and c.holder != null and live.size() > 1 and game.bip_at.distance_to(theirs) > 25.0:
+	if not own and c.holder != null and live.size() > 1 and game.bip_at.distance_to(theirs) > HotZones.R + 13.0:
 		for q: Cell in live:
 			if not q.led_by_human() and (guard == null or q.anchor.distance_to(theirs) < guard.anchor.distance_to(theirs)):
 				guard = q
 	for q: Cell in live:
 		q.flag = 0
 		if own:
-			q.spot = mine if c.holder in q.men else legal(mine + _toward(mine) * 14.0)
+			q.spot = mine if c.holder in q.men else legal(held + _toward(held) * 14.0)
 		elif q == guard:
 			q.spot = theirs
 		else:
