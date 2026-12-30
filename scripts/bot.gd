@@ -3,7 +3,7 @@ extends CharacterBody3D
 ## Jogador controlado pela IA. Recebe um papel do Squad e resolve sozinho o resto:
 ## perceber, achar abrigo, espiar, atirar, recarregar, reagir à supressão.
 
-const EYE := {"em pé": 1.60, "agachado": 1.02, "deitado": 0.34}
+const EYE := {"em pé": 1.60, "agachado": Player.EYE["agachado"], "deitado": 0.34}
 const PACE := {"em pé": 1.0, "agachado": 0.5, "deitado": 0.18}
 ## Dificuldade: erro de mira (mrad), reação (s), visão, recuperação da supressão
 const SKILL := {"Recruta": [15.0, 0.85, 0.5, 0.15], "Veterano": [10.0, 0.5, 0.75, 0.22], "Elite": [5.5, 0.28, 1.15, 0.32]}
@@ -123,6 +123,9 @@ var _col := CollisionShape3D.new()
 var _step := 0.0
 var _steps := Steps.new()
 var _crouch := 0.0
+var _tuck := 0.0                ## arma baixada, 0 a 1
+var _tucked := false
+var _tuck_t := 0.0
 var _prone := 0.0
 var _out_t := 0.0
 var _snd := 0.0
@@ -1247,11 +1250,12 @@ func _walk_out(dt: float) -> void:
 	var n := p2() + to.limit_length(speed * dt)
 	global_position = Vector3(n.x, world.floor_y(n, global_position.y), n.y)
 
+const BOW := 0.70                ## quanto o tronco se curva agachado, rad: o topo do capacete fica em Player.LOW
 func _animate(dt: float) -> void:
 	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 8.0))
 	_crouch = move_toward(_crouch, 1.0 if stance == "agachado" else 0.0, dt * 4.0)
 	_prone = move_toward(_prone, 1.0 if stance == "deitado" else 0.0, dt * 2.5)
-	var h: float = {"em pé": 1.76, "agachado": 1.2, "deitado": 0.55}[stance]
+	var h: float = {"em pé": 1.76, "agachado": Player.LOW, "deitado": 0.55}[stance]
 	var off: float = lean * LEAN[stance]
 	if _cap.height != h or not is_equal_approx(_off, off):
 		_cap.height = h
@@ -1260,15 +1264,24 @@ func _animate(dt: float) -> void:
 		_col.transform = Transform3D(Basis(Quaternion(Vector3.UP, ax)), ax * h * 0.5)
 	rotation.y = yaw
 	var b: Node3D = _body.body
-	b.position.y = lerpf(lerpf(0.84, 0.48, _crouch), 0.2, _prone)
-	b.position.z = 0.0
+	b.position.y = lerpf(lerpf(0.84, 0.24, _crouch), 0.2, _prone)
+	b.position.z = 0.25 * _crouch          # curvado, a cabeça fica sobre os pés e não entra no cover
 	# quadril desloca um pouco, tronco inclina, pés ficam no lugar
 	b.position.x = off * 0.35
 	b.rotation.z = -atan2(off * 0.65, 0.75)
-	b.rotation.x = -_prone * 1.38
-	(_body.gun as Node3D).rotation.x = -0.7 if down else pitch + _prone * 1.38
+	b.rotation.x = -_prone * 1.38 - _crouch * BOW
+	(_body.head as Node3D).rotation.x = _crouch * BOW
+	_tuck_t -= dt
+	if _tuck_t <= 0.0:                     # agachado de cara para o cover: baixa a arma, senão o cano aparece do outro lado
+		_tuck_t = 0.15
+		var o := global_position + Vector3.UP * 0.6
+		_tucked = stance == "agachado" and not down and not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, o - Basis(Vector3.UP, yaw).z, 1)).is_empty()
+	_tuck = move_toward(_tuck, 1.0 if _tucked else 0.0, dt * 5.0)
+	(_body.arms as Node3D).rotation.x = _crouch * (BOW - 0.75 * _tuck)
+	var tip := -0.7 if down else pitch * (1.0 - _tuck) + _prone * 1.38
+	(_body.gun as Node3D).rotation.x = tip
 	if _body.pistol:
-		(_body.pistol as Node3D).rotation.x = -0.7 if down else pitch + _prone * 1.38
+		(_body.pistol as Node3D).rotation.x = tip
 	_steps.tick(self, bbs, world, sfx, dt)
 	_step = (_steps.phase + 0.5) * PI          # a perna está toda à frente quando o pé toca o chão
 	for i in 2:
@@ -1276,5 +1289,5 @@ func _animate(dt: float) -> void:
 		var hip: Node3D = _body.legs[i][0]
 		var knee: Node3D = _body.legs[i][1]
 		hip.rotation.z = -b.rotation.z - off * 0.35 / 0.8
-		hip.rotation.x = sw * (1.0 - _prone) + _crouch * (1.35 if i == 0 else 0.35)
-		knee.rotation.x = -maxf(0.0, -sw) * 1.1 - _crouch * (1.45 if i == 0 else 1.75)
+		hip.rotation.x = sw * (1.0 - _prone) + _crouch * (BOW + (2.05 if i == 0 else 1.10))
+		knee.rotation.x = -maxf(0.0, -sw) * 1.1 - _crouch * (2.05 if i == 0 else 2.55)

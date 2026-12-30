@@ -670,28 +670,30 @@ func _draw(q: Dictionary) -> void:
 			hull.call(Vector3(l, 2.35, 0.26), Vector3(0, 1.17, 0))
 		"jersey":
 			box.call(Vector3(2.4, 0.3, 0.6), Vector3(0, 0.15, 0), Color("a39c8e"))
-			box.call(Vector3(2.4, 0.8, 0.3), Vector3(0, 0.65, 0), Color("aea799"))
+			box.call(Vector3(2.4, 0.82, 0.3), Vector3(0, 0.69, 0), Color("aea799"))
 			box.call(Vector3(0.5, 0.18, 0.32), Vector3(-0.6, 0.8, 0), Color("c4962f"))
-			hull.call(Vector3(2.4, 1.05, 0.34), Vector3(0, 0.52, 0))
+			hull.call(Vector3(2.4, 1.1, 0.34), Vector3(0, 0.55, 0))
 		"sacos":
 			for y in 5:
 				for x in 5:
-					box.call(Vector3(0.52, 0.2, 0.56 - y * 0.02), Vector3(-1.12 + x * 0.56 + (0.14 if y % 2 else -0.02), 0.11 + y * 0.21, 0), SAND.darkened(g.randf() * 0.22))
-			hull.call(Vector3(2.8, 1.08, 0.56), Vector3(0, 0.54, 0))
+					box.call(Vector3(0.52, 0.2, 0.56 - y * 0.02), Vector3(-1.12 + x * 0.56 + (0.14 if y % 2 else -0.02), 0.11 + y * 0.22, 0), SAND.darkened(g.randf() * 0.22))
+			hull.call(Vector3(2.8, 1.1, 0.56), Vector3(0, 0.55, 0))
 		"tambores":
 			for x in 3:
 				var c: Color = [Color("2f6f8c"), RUST, Color("b5852f"), Color("4c5a4a")][g.randi() % 4]
 				var a := o + bs * Vector3(-0.63 + x * 0.63, 0, 0)
-				k.cyl(0.29, 0.29, a, a + Vector3.UP * 0.9, c, 8 if World.light else 12)
-				k.cyl(0.305, 0.305, a + Vector3.UP * 0.3, a + Vector3.UP * 0.34, c.darkened(0.25), 8 if World.light else 12)
-				k.cyl(0.305, 0.305, a + Vector3.UP * 0.6, a + Vector3.UP * 0.64, c.darkened(0.25), 8 if World.light else 12)
+				k.cyl(0.29, 0.29, a, a + Vector3.UP * 1.05, c, 8 if World.light else 12)
+				k.cyl(0.305, 0.305, a + Vector3.UP * 0.35, a + Vector3.UP * 0.39, c.darkened(0.25), 8 if World.light else 12)
+				k.cyl(0.305, 0.305, a + Vector3.UP * 0.70, a + Vector3.UP * 0.74, c.darkened(0.25), 8 if World.light else 12)
 				var sh := CylinderShape3D.new()
 				sh.radius = 0.3
-				sh.height = 0.9
-				_hull(sh, Transform3D(Basis(), a + Vector3.UP * 0.45), "metal", false)
-			box.call(Vector3(1.8, 0.05, 0.5), Vector3(0, 0.93, 0), Color("8a6a45"))
+				sh.height = 1.1
+				_hull(sh, Transform3D(Basis(), a + Vector3.UP * 0.55), "metal", false)
+			box.call(Vector3(1.8, 0.05, 0.5), Vector3(0, 1.075, 0), Color("8a6a45"))
+			box.call(Vector3(1.26, 1.05, 0.06), Vector3(0, 0.525, 0), Color("5f4a31"))      # tábua no meio: fecha as frestas
+			hull.call(Vector3(1.26, 1.05, 0.06), Vector3(0, 0.525, 0))
 		"caixotes":
-			for c in [[Vector3(1.0, 1.0, 1.0), Vector3(-0.42, 0.5, 0.05)], [Vector3(0.8, 0.8, 0.8), Vector3(0.52, 0.4, -0.1)], [Vector3(0.6, 0.35, 0.6), Vector3(-0.4, 1.17, 0)]]:
+			for c in [[Vector3(1.0, 1.1, 1.0), Vector3(-0.42, 0.55, 0.05)], [Vector3(0.88, 1.1, 0.8), Vector3(0.49, 0.55, -0.1)], [Vector3(0.6, 0.3, 0.6), Vector3(-0.4, 1.25, 0)]]:
 				box.call(c[0], c[1], Color("9a7a52").darkened(g.randf() * 0.2))
 				for y: float in [-0.42, 0.42]:
 					box.call(Vector3(c[0].x + 0.04, 0.09, c[0].z + 0.04), c[1] + Vector3.UP * c[0].y * y, Color("6f5436"))
@@ -717,28 +719,28 @@ func _draw(q: Dictionary) -> void:
 			for x in 9 if World.light else 18:
 				var z := g.randf_range(0.25, 0.7)
 				var r := Vector3(g.randf_range(-1.0, 1.0), 0, g.randf_range(-0.6, 0.6))
-				r.y = g.randf() * (1.0 - r.length() * 0.7)
+				r.y = g.randf() * (1.0 - r.length() * 0.7) if x % 2 else g.randf_range(0.85, 1.0) - r.length() * 0.1
 				box.call(Vector3(z, z * 0.5, z * 0.8), Vector3(r.x, maxf(0.08, r.y), r.z), Color("b7a88c").darkened(g.randf() * 0.35), Basis(Vector3(g.randf(), 1, g.randf()).normalized(), g.randf() * TAU))
-			box.call(Vector3(1.7, 0.7, 1.0), Vector3(0, 0.35, 0), Color("a3957b"))
-			hull.call(Vector3(2.0, 0.75, 1.3), Vector3(0, 0.37, 0))
-			hull.call(Vector3(1.2, 0.35, 0.8), Vector3(0, 0.9, 0))
+			box.call(Vector3(2.0, 1.06, 1.2), Vector3(0, 0.53, 0), Color("a3957b"))
+			hull.call(Vector3(2.0, 1.1, 1.3), Vector3(0, 0.55, 0))
 		"pneus":
 			for x in 3:
-				for y in 4 if x < 2 else 5:
+				for y in 5:
 					var a := o + bs * Vector3(-0.68 + x * 0.68 + g.randf_range(-0.03, 0.03), 0.02 + y * 0.22, 0)
 					k.cyl(0.34, 0.34, a, a + Vector3.UP * 0.2, Color("232425").lightened(g.randf() * 0.06), 8 if World.light else 12)
-			hull.call(Vector3(2.0, 0.95, 0.62), Vector3(0, 0.47, 0))
+			box.call(Vector3(1.36, 1.06, 0.12), Vector3(0, 0.55, 0), Color("1a1b1b"))      # fecha as frestas
+			hull.call(Vector3(2.0, 1.1, 0.62), Vector3(0, 0.55, 0))
 		"fonte":
-			k.cyl(1.6, 1.6, o, o + Vector3.UP * 0.75, Color("d6c5a0"), 8)
-			k.cyl(1.68, 1.68, o + Vector3.UP * 0.75, o + Vector3.UP * 0.85, Color("e8dcc0"), 8)
-			k.cyl(1.35, 1.35, o + Vector3.UP * 0.85, o + Vector3.UP * 0.86, Color("3d8a93"), 8)
-			k.cyl(0.3, 0.22, o + Vector3.UP * 0.8, o + Vector3.UP * 1.3, Color("d6c5a0"), 8)
-			k.cyl(0.3, 0.7, o + Vector3.UP * 1.2, o + Vector3.UP * 1.38, Color("e8dcc0"), 8)
+			k.cyl(1.6, 1.6, o, o + Vector3.UP * 1.0, Color("d6c5a0"), 8)
+			k.cyl(1.68, 1.68, o + Vector3.UP * 1.0, o + Vector3.UP * 1.1, Color("e8dcc0"), 8)
+			k.cyl(1.35, 1.35, o + Vector3.UP * 1.1, o + Vector3.UP * 1.11, Color("3d8a93"), 8)
+			k.cyl(0.3, 0.22, o + Vector3.UP * 1.05, o + Vector3.UP * 1.5, Color("d6c5a0"), 8)
+			k.cyl(0.3, 0.7, o + Vector3.UP * 1.4, o + Vector3.UP * 1.58, Color("e8dcc0"), 8)
 			var sh := CylinderShape3D.new()
 			sh.radius = 1.6
-			sh.height = 0.85
-			_hull(sh, Transform3D(Basis(), o + Vector3.UP * 0.42), "parede", false)
-			hull.call(Vector3(0.6, 0.55, 0.6), Vector3(0, 1.1, 0))
+			sh.height = 1.1
+			_hull(sh, Transform3D(Basis(), o + Vector3.UP * 0.55), "parede", false)
+			hull.call(Vector3(0.6, 0.5, 0.6), Vector3(0, 1.33, 0))
 		"poste":
 			k.cyl(0.09, 0.07, o, o + Vector3.UP * 6.0, Color("6f5436"), 6)
 			box.call(Vector3(1.5, 0.1, 0.1), Vector3(0, 5.95, 0), Color("6f5436"))

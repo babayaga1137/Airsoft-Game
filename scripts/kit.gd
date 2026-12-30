@@ -327,6 +327,19 @@ static func arms(n: Node3D, cls: String, fit := "verde_oliva") -> void:
 	k.node(n, "arms", false).material_override = Wear.mat(fit)
 
 # ---------- jogador visto de fora ----------
+const NECK := 0.60               ## alturas acima do quadril em que a cabeça e os braços giram, m
+const SHOULDER := 0.50
+
+## Articulação na altura y; o que se prende ao filho usa as coordenadas do corpo.
+static func _joint(body: Node3D, y: float) -> Node3D:
+	var j := Node3D.new()
+	j.position.y = y
+	body.add_child(j)
+	var o := Node3D.new()
+	o.position.y = -y
+	j.add_child(o)
+	return j
+
 static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Dictionary:
 	var gear := Wear.gear(fit)
 	var dark := gear.darkened(0.35)
@@ -356,8 +369,15 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 		k.box(Vector3(0.055, 0.12, 0.045), Vector3(-0.165, 0.40, 0.05), hard)                # rádio
 		k.cyl(0.005, 0.003, Vector3(-0.175, 0.46, 0.05), Vector3(-0.185, 0.66, 0.06), hard, 5)
 		k.box(Vector3(0.24, 0.28, 0.09), Vector3(0, 0.36, 0.185), gear.darkened(0.15))
-	# pescoço e cabeça: balaclava, máscara telada e óculos
-	k.cyl(0.06, 0.055, Vector3(0, 0.52, 0), Vector3(0, 0.63, 0), dark, 9)
+	k.cyl(0.06, 0.055, Vector3(0, 0.52, 0), Vector3(0, 0.63, 0), dark, 9)                   # pescoço
+	if ghillie:
+		Wear.leaves(k, fit, Vector3(0, 0.02, 0), Vector3(0, 0.58, 0), 0.20, 0.20, 420, g, 0.85)
+		Wear.leaves(k, fit, Vector3(-0.22, 0.52, 0), Vector3(0.22, 0.52, 0), 0.08, 0.08, 110, g, 0.8)
+	k.node(body, "torso").material_override = Wear.mat(fit)
+	# cabeça e braços giram à parte: agachado, o tronco se curva e eles seguem voltados para a frente
+	var head := _joint(body, NECK)
+	k = Kit.new()
+	# cabeça: balaclava, máscara telada e óculos
 	k.cyl(0.085, 0.09, Vector3(0, 0.62, 0), Vector3(0, 0.76, 0), dark, 11)
 	k.box(Vector3(0.15, 0.095, 0.07), Vector3(0, 0.655, -0.07), hard.lightened(0.10))        # máscara
 	k.box(Vector3(0.09, 0.055, 0.03), Vector3(0, 0.645, -0.112), hard.lightened(0.18))
@@ -367,8 +387,6 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 		for q in [[0.115, 0.125, 0.66, 0.76], [0.125, 0.105, 0.76, 0.85], [0.105, 0.05, 0.85, 0.90]]:
 			k.cyl(q[0], q[1], Vector3(0, q[2], 0.025), Vector3(0, q[3], 0.025), CLOTH2, 11)
 		Wear.leaves(k, fit, Vector3(0, 0.64, 0.02), Vector3(0, 0.90, 0.02), 0.125, 0.07, 150, g, 0.12)
-		Wear.leaves(k, fit, Vector3(0, 0.02, 0), Vector3(0, 0.58, 0), 0.20, 0.20, 420, g, 0.85)
-		Wear.leaves(k, fit, Vector3(-0.22, 0.52, 0), Vector3(0.22, 0.52, 0), 0.08, 0.08, 110, g, 0.8)
 	else:
 		# capacete com trilhos, suporte frontal e abafadores
 		for q in [[0.124, 0.128, 0.755, 0.80], [0.128, 0.112, 0.80, 0.86], [0.112, 0.07, 0.86, 0.898]]:
@@ -378,6 +396,10 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 			k.box(Vector3(0.014, 0.024, 0.14), Vector3(s * 0.127, 0.79, 0.01), hard)
 			k.box(Vector3(0.035, 0.085, 0.065), Vector3(s * 0.108, 0.70, 0.015), dark)
 			k.box(Vector3(0.012, 0.09, 0.016), Vector3(s * 0.082, 0.655, -0.03), hard)           # jugular
+	k.node(head.get_child(0), "cabeca").material_override = Wear.mat(fit)
+	var arms := _joint(body, SHOULDER)
+	var hold := arms.get_child(0)
+	k = Kit.new()
 	# braços já na posição de tiro; o esquerdo é uma peça à parte, trocada pela mão levantada de quem foi atingido
 	var left := Kit.new()
 	for s in [-1.0, 1.0]:
@@ -395,18 +417,18 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 	if ghillie:
 		for s in [-1.0, 1.0]:
 			Wear.leaves(left if s < 0.0 else k, fit, Vector3(s * 0.23, 0.50, 0), Vector3(s * 0.25, 0.27, -0.10), 0.068, 0.058, 46, g)
-	k.node(body, "torso").material_override = Wear.mat(fit)
-	var arm_l := left.node(body, "braco_e")
+	k.node(hold, "braco_d").material_override = Wear.mat(fit)
+	var arm_l := left.node(hold, "braco_e")
 	arm_l.material_override = Wear.mat(fit)
 	var w := gun(cls)
 	w.position = Vector3(0.10, 0.49, -0.24)
-	body.add_child(w)
+	hold.add_child(w)
 	var pst: Node3D = null
 	if Roster.has_pistol(cls):
 		pst = gun("pistol")
 		pst.position = Vector3(0.04, 0.47, -0.46)
 		pst.visible = false
-		body.add_child(pst)
+		hold.add_child(pst)
 	var legs := []
 	for s in [-1.0, 1.0]:
 		var hip := Node3D.new()
@@ -436,7 +458,7 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 	# mão levantada de quem foi atingido e pano vermelho de eliminado
 	var arm := Node3D.new()
 	arm.position = Vector3(-0.23, 0.50, 0)
-	body.add_child(arm)
+	hold.add_child(arm)
 	var r := Kit.new()
 	r.cyl(0.055, 0.05, Vector3.ZERO, Vector3(0, 0.55, 0), CLOTH, 8)
 	r.box(Vector3(0.07, 0.09, 0.05), Vector3(0, 0.58, 0), hard)
@@ -449,4 +471,4 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 	c.box(Vector3(0.30, 0.24, 0.02), Vector3(0.14, 0.64, 0), Color("e0201b"))
 	c.node(rag).material_override = Wear.mat(fit)
 	rag.visible = false
-	return {"body": body, "gun": w, "pistol": pst, "legs": legs, "arm": arm_l, "up": arm, "rag": rag}
+	return {"body": body, "head": head, "arms": arms, "gun": w, "pistol": pst, "legs": legs, "arm": arm_l, "up": arm, "rag": rag}

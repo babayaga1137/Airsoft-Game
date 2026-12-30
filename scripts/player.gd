@@ -4,7 +4,8 @@ extends CharacterBody3D
 signal fired(shot)
 signal was_hit(energy: float)
 
-const EYE := {"em pé": 1.60, "agachado": 1.00, "deitado": 0.32}
+const EYE := {"em pé": 1.60, "agachado": 0.85, "deitado": 0.32}
+const LOW := 1.00                ## altura de quem está agachado, m: some atrás de qualquer cover baixo (World.COVER)
 const SWAY := {"em pé": 2.6, "agachado": 1.2, "deitado": 0.35}      # mrad
 const SPEED := {"em pé": 3.2, "agachado": 1.6, "deitado": 0.5}
 const BASE_FOV := 70.0
@@ -512,7 +513,7 @@ func revive(p: Vector2) -> void:
 
 func set_stance(s: String) -> void:
 	stance = s if stance != s else "em pé"
-	var h: float = {"em pé": 1.75, "agachado": 1.15, "deitado": 0.56}[stance]
+	var h: float = {"em pé": 1.75, "agachado": LOW, "deitado": 0.56}[stance]
 	shape.height = h
 	col.position.y = h * 0.5
 
