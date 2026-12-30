@@ -14,7 +14,7 @@ func _ready():
 		print(place)
 		var tot = 0; var none = 0; var got = 0; var away = 0; var side = 0; var clean = 0; var old = 0; var few = 0; var pair = 0
 		for sd in 8:
-			var c = m.setup.cfg.duplicate(); c.merge({"place": place, "allies": 8, "foes": 8, "cls": "assault", "map": "medio", "seed": sd + 1, "mode": "dominio", "watch": true}, true)
+			var c = m.setup.cfg.duplicate(); c.skill = "Veterano"; c.merge({"place": place, "allies": 8, "foes": 8, "cls": "assault", "map": "medio", "seed": sd + 1, "mode": "dominio", "watch": true}, true)
 			m.start("mata", c); await w(3)
 			var g = m.game; var s = g.squads[1]      # só de bots
 			for u in g.units: u.set_physics_process(false)

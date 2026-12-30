@@ -250,9 +250,9 @@ func _detour(q: Cell, goal: Vector2) -> Vector2:
 	stats.desvios += 1
 	return via
 
-## Outro esquadrão está contornando agora?
-func _covering(q: Cell) -> bool:
-	return cells.any(func(o: Cell) -> bool: return o != q and not o.route.is_empty() and now() - o.route.t < 45.0 and not o.standing().is_empty())
+## Outro esquadrão está contornando agora para o mesmo objetivo?
+func _covering(q: Cell, goal: Vector2) -> bool:
+	return cells.any(func(o: Cell) -> bool: return o != q and not o.route.is_empty() and o.route.goal.distance_to(goal) < 25.0 and now() - o.route.t < 45.0 and not o.standing().is_empty())
 
 ## Contorno em marcha: longe de quem atira, juntos e correndo, porque a demora deixa os outros sozinhos.
 func _march(q: Cell, bots: Array) -> void:
@@ -614,7 +614,7 @@ func _advance(q: Cell, bots: Array) -> void:
 		_march(q, bots)
 		return
 	if bots.size() > 0 and _hot(q, obj):
-		if _covering(q) and q.anchor.distance_to(obj) > 25.0:
+		if _covering(q, obj) and q.anchor.distance_to(obj) > 25.0:
 			for b: Bot in bots:
 				b.room = 8.0
 				b.order("segurar", b.p2(), obj)
@@ -884,7 +884,7 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 			var by := _detour(q, end)
 			if by != end:
 				to = by
-			elif _covering(q) and c.distance_to(end) > 25.0:
+			elif _covering(q, end) and c.distance_to(end) > 25.0:
 				to = Vector2.INF             # segura o adversário aqui até o outro esquadrão chegar pelo lado
 		if not q.route.is_empty() and c.distance_to(focus) > 28.0:
 			_march(q, bots)
