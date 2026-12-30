@@ -5,7 +5,8 @@ extends Node3D
 ## Quem hospeda escolhe o caminho e manda o lugar aos outros (net.gd).
 
 const R := 50.0                  ## raio, m
-const R_CITY := 30.0             ## na cidade, que é bem menor: com 50 m a zona cobria quase tudo
+## Raio nos mapas bem menores, onde 50 m cobririam quase tudo.
+const R_IN := {"cidade": 30.0, "fabrica": 40.0}
 const SPEED := 0.5               ## m/s
 const BAND := 0.25               ## até quanto do caminho entre o centro e uma base ela se afasta do meio do mapa
 
@@ -23,7 +24,7 @@ var _turn := 0
 
 func setup(g: Match) -> void:
 	game = g
-	radius = R_CITY if g.world.place == "cidade" else R
+	radius = R_IN.get(g.world.place, R)
 	_rng.seed = game.world.map_seed + 7919
 	var side := game.base(0).normalized().orthogonal() * (1.0 if _rng.randf() < 0.5 else -1.0)
 	var p := Vector2.ZERO
