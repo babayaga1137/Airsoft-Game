@@ -4,6 +4,7 @@ extends PanelContainer
 
 signal play(cfg: Dictionary)
 signal back
+signal repeat                    ## a mesma partida de novo
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 
@@ -26,6 +27,7 @@ var _title := Label.new()
 var _ctl := {}
 var _rules: Array[Control] = []
 var _go: Button
+var _again := Button.new()       ## só no saguão de quem hospeda, depois de uma partida
 var _wood: Control               ## densidade da mata: só vale nesse cenário
 var _box := VBoxContainer.new()
 var _code := Label.new()
@@ -142,6 +144,13 @@ func _ready() -> void:
 	_comp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp.add_theme_color_override("font_color", Color("9aa7b2"))
 	r.add_child(_comp)
+	_again.text = "Repetir a partida"
+	_again.tooltip_text = AGAIN
+	_again.custom_minimum_size.y = 44
+	_again.focus_mode = FOCUS_NONE
+	_again.visible = false
+	_again.pressed.connect(func() -> void: repeat.emit())
+	side.add_child(_again)
 	var bt := HBoxContainer.new()
 	bt.add_theme_constant_override("separation", 10)
 	side.add_child(bt)
@@ -321,6 +330,7 @@ func _build_room() -> void:
 func set_room(on: bool, is_host := true, code := "") -> void:
 	room = on
 	host = is_host
+	_again.visible = false
 	_box.visible = on
 	_code.text = code
 	_title.text = "Sala com amigos" if on else "Partida"
@@ -331,6 +341,19 @@ func set_room(on: bool, is_host := true, code := "") -> void:
 			c.set("disabled", on and not is_host)
 	_go.text = "Jogar" if not on else ("Começar" if is_host else "Aguardando quem criou")
 	_go.disabled = on and not is_host
+	_teams()
+
+func offer_repeat() -> void:
+	_again.visible = true
+
+## Volta os controles para as regras de uma partida já jogada.
+func restore(c: Dictionary) -> void:
+	_quiet = true
+	for k in _ctl:
+		if c.has(k):
+			cfg[k] = c[k]
+			_ctl[k].call(c[k])
+	_quiet = false
 	_teams()
 
 ## Atualiza o saguão com o que veio da rede.
@@ -361,6 +384,7 @@ func show_room(people: Dictionary, me: String, c: Dictionary, running: bool) -> 
 			pick(people[me].cls)
 	_teams()
 
+const AGAIN := "Mesmo mapa e mesmas regras. Os bots são sorteados de novo."
 const REAL := "\nCada bot tem a sua habilidade, de fraco a muito bom. Um ou dois por time são highlanders: gritam \"não pegou, hein!\" e só caem com 3 tiros em 2 s."
 
 func _teams() -> void:

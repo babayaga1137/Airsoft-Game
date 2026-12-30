@@ -10,6 +10,7 @@ Simulador de airsoft em Godot 4.8 com balística de BB calculada por forças, n�
 Menu > Partida: cenário (mata, cidade do Oriente Médio ou fábrica abandonada), classe, tamanho dos times, roupa, tamanho do mapa e modo. A dificuldade é uma só, a Realista. O design completo está em `DESIGN.md`.
 A sensibilidade do mouse (10% a 300%; 100% é a original) fica no menu, que abre também no meio da partida com Esc, e é guardada no navegador. Com luneta, o giro continua dividido pelo zoom.
 No estande, as teclas 1 a 5 trocam de arma. Q e E inclinam o corpo, Espaço pula ou passa por cima de obstáculos baixos, G arremessa granada na partida (só Assault), B solta a maleta (modo Posse), T (segurar) põe o torniquete no companheiro abatido e X (segurar) o puxa, F3 abre o hop-up com a simulação do voo (altura, alcance e desvio pelo vento, atualizados a cada ajuste) e F4 mostra o desempenho. Na Eliminação, quem foi eliminado assume um bot do time: A e D escolhem, Espaço assume.
+Quando a partida acaba, "Repetir a partida" começa outra no mesmo mapa e com as mesmas regras. Na sala, o botão aparece no saguão para quem hospeda.
 
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
@@ -104,6 +105,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Dificuldade Realista e highlanders: `roster.gd` (`draw_level`, `draw_hard`), `bot.gd` (`trait_of`), `match.gd` (`_deny`). Gritos: `tools/negou.py`. Teste: `godot --headless --path . --fixed-fps 60 tests/zl.tscn`
 - Construções: `build.gd` (casas, torres, trincheiras; pisos em vários níveis e postos dos bots). Teste: `godot --headless --path . --fixed-fps 60 tests/zc.tscn`
 - Fábrica abandonada: `factory.gd` (lotes, objetos, mata), `galpao.gd` (o galpão) e `predio.gd`. Teste: `godot --headless --path . --fixed-fps 60 tests/zfa.tscn`
+- Repetir a partida: `main.gd` (`last`, `_repeat`) e `setup.gd` (`restore`). Teste, sozinho e em sala: `godot --headless --path . --fixed-fps 60 tests/repetir.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`
