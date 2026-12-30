@@ -33,6 +33,8 @@ var where := {}                        ## time, tarefa e situação -> [s perto 
 var state := {}                        ## unidade -> tarefa e situação há até 0,1 s
 var lost := {}                         ## time, tarefa e situação em que foi atingido -> vezes
 var move := {}                         ## time -> [amostras andando com adversário a até 60 m, à vista dele, sem companheiro a até 15 m, com alguém abrigado cobrindo, m à vista, s]
+var pal := [0, 0, 0, 0.0]              ## atirando sem ver: amostras, palpite a até 3 m e a até 8 m de um adversário de pé, soma da distância
+var press := {}                        ## time -> [amostras de gente de pé, delas com supressão acima de 0,3, soma da supressão, amostras com o foco do esquadrão conhecido, delas atirando sem ver]
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -73,6 +75,13 @@ func _physics_process(_d: float) -> void:
 		if g.downed[d].puller == null and d.speed > 0.1: crawls[[d, d.deaths]] = true
 		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
 	if frames % 6 == 0:
+		for u in g.units:
+			if not u.alive or u.gone: continue
+			var pr: Array = press.get_or_add(u.team, [0, 0, 0.0, 0, 0])
+			pr[0] += 1; pr[1] += int(u.supp > 0.3); pr[2] += u.supp
+			if "guess" in u and not u.seen and u.guess != Vector3.INF and u._cool > 0.0 and u._blind_fire() and u.out:
+				var l: float = u.foe.units.filter(func(o): return o.alive).map(func(o): return o.p2().distance_to(Vector2(u.guess.x, u.guess.z))).reduce(func(x, y): return minf(x, y), 99.0)
+				pal[0] += 1; pal[1] += int(l < 3.0); pal[2] += int(l < 8.0); pal[3] += l
 		for u in g.units:
 			if u.alive: state[u] = u.task + (" abrigado" if u._in_cover() else (" andando" if u.speed > 1.0 else " parado"))
 		for u in g.units:
@@ -117,10 +126,12 @@ func _physics_process(_d: float) -> void:
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
 		if g.maleta: print("maleta: %s, com Azul %.0f s, com Amarelo %.0f s, no chão %.0f s, pisos %s" % [turns, own_t[0], own_t[1], own_t[2], g.floors])
 		print("abrigo por nível: construção %d%%, objeto firme %d%%, palete e natureza %d%%" % range(1, 4).map(func(x): return 100 * (tiers[0][x] + tiers[1][x]) / maxi(cov, 1)))
+		if pal[0] > 0: print("atirando sem ver: %d amostras, palpite a até 3 m de um adversário em %d%%, a até 8 m em %d%%, em média a %.1f m" % [pal[0], 100 * pal[1] / pal[0], 100 * pal[2] / pal[0], pal[3] / pal[0]])
+		for t in press: print("%s sob supressão acima de 0,3: %.1f%% do tempo de pé" % [Match.TEAMS[t], 100.0 * press[t][1] / press[t][0]])
 		for t in move:
 			var v: Array = move[t]
 			print("andando perto do adversário %s: à vista %.1f%%, sozinho %.1f%%, coberto por alguém abrigado %.1f%%; exposto %.1f s por minuto de jogo perto dele" % [Match.TEAMS[t], 100.0 * v[1] / maxi(v[0], 1), 100.0 * v[2] / maxi(v[0], 1), 100.0 * v[3] / maxi(v[0], 1), 60.0 * v[4] / maxf(v[5], 1.0)])
-		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
+		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
 		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)

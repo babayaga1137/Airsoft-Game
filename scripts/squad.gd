@@ -152,7 +152,8 @@ func report(who: Node3D, pos: Vector2, err: float) -> void:
 	var c: Variant = contacts.get(who)
 	if c != null and err > 1.0 and now() - c.t < 2.5 and c.err < err:
 		return                       # já temos coisa melhor e recente
-	contacts[who] = {"pos": pos + Vector2(randfn(0, 1), randfn(0, 1)) * err * 0.5, "t": now(), "err": err, "y": who.global_position.y}
+	contacts[who] = {"pos": pos + Vector2(randfn(0, 1), randfn(0, 1)) * err * 0.5, "t": now(), "err": err, "y": who.global_position.y,
+		"v": Vector2(who.velocity.x, who.velocity.z) if err == 0.0 else Vector2.ZERO}      # quem o viu sabe para onde ia
 
 func forget(who: Node3D) -> void:
 	contacts.erase(who)

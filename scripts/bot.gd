@@ -112,6 +112,9 @@ var _burst := 0
 var _settle := 0.0
 var _lane := false              ## linha de tiro livre (avaliada 5x por segundo)
 var _supp_ok := false
+var guess := Vector3.INF        ## onde acha que o adversário está ou vai aparecer: mira ali, e atira para segurá-lo
+var _guess_c := {}              ## o contato que gerou o palpite
+var _guess_t := 0.0             ## s até escolher outro
 var _shots := 0
 
 var _think := 0.0
@@ -158,7 +161,7 @@ func ideal() -> float:
 	return {"assault": 24.0, "dmr": 38.0, "support": 28.0, "sniper": 52.0}[cls]
 
 func sees_focus() -> bool:
-	return seen or _supp_ok
+	return seen or _supp_ok and squad.now() - _guess_c.t < 7.0
 
 func _s(i: int) -> float:
 	return SKILL[skill][i]
@@ -362,6 +365,7 @@ func _decide(dt: float) -> void:
 			hold_pistol(true)
 		elif near > med + 7.0 or t == Vector2.INF:
 			hold_pistol(false)
+	_guess(dt)
 	_friend_line(t)
 	if cov_k != null and _in_cover():
 		_reached()
@@ -885,13 +889,88 @@ func _cover_tick(dt: float) -> void:
 		stance = "agachado" if supp > 0.25 or cls == "sniper" or not out else "em pé"
 
 # ---------- tiro ----------
+const BLIND := {"assault": [14.0, 8.0], "support": [18.0, 14.0], "dmr": [6.0, 5.0], "sniper": [4.0, 4.0]}      ## s depois do último contato em que ainda atira sem ver: suprimindo e nas outras tarefas
+
+## Sem ver ninguém, escolhe onde o adversário pode estar, só com o que o time viu ou ouviu: o último lugar conhecido e as
+## bordas dos abrigos que ele alcançaria desde então. Reparte os pontos com os companheiros e troca a cada 1,5 a 3 s.
+func _guess(dt: float) -> void:
+	_guess_t -= dt
+	if seen:
+		guess = Vector3.INF
+		_guess_t = 0.0
+		return
+	if _guess_t > 0.0 and (guess == Vector3.INF or squad.now() - _guess_c.t < 20.0):
+		return
+	guess = Vector3.INF
+	_guess_t = 0.8
+	if not task in ["suprimir", "segurar", "cobrir", "lance"] or speed > 1.0:
+		return
+	var cs := squad.recent(18.0).filter(func(c: Dictionary) -> bool: 
+		if c.err > 14.0 or p2().distance_to(c.pos) > 78.0:
+			return false
+		# quem vigia um lado só larga dele por um contato fresco
+		return task == "suprimir" or squad.now() - c.t < 4.0 or absf((face - p2()).angle_to(c.pos - p2())) < 1.0)
+	var rank := func(c: Dictionary) -> float: return squad.now() - c.t + c.err * 0.4 + p2().distance_to(c.pos) * 0.06 - (4.0 if c.pos.distance_to(cell.focus) < 15.0 else 0.0)
+	cs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return rank.call(a) < rank.call(b))
+	var mates: Array = cell.bots.filter(func(u: Variant) -> bool: return is_instance_valid(u) and u != self and u.guess != Vector3.INF).map(func(u: Bot) -> Vector3: return u.guess)
+	var from := global_position + Vector3.UP * Bot.EYE["em pé"]
+	var space := get_world_3d().direct_space_state
+	var best := INF
+	for c: Dictionary in cs.slice(0, 3):
+		var age: float = squad.now() - c.t
+		var at: Vector2 = c.pos + c.get("v", Vector2.ZERO) * minf(age, 1.5)      # ia para lá quando sumiu
+		var list := [[at, 0.95, 0.0]]
+		for k in nav.near(at, minf(3.0 + c.err * 0.5 + age, 8.0)):
+			var h := Nav.spot(k, p2())
+			if h.is_empty() or h.has("post") and h.y > c.y + 2.0:
+				continue
+			for q: Vector2 in h.peeks:
+				list.append([q, h.y - world.height(q.x, q.y) + 1.25 if h.has("post") else 1.25, 1.0 + q.distance_to(at) * 0.5])
+		for e in list:
+			var v: float = rank.call(c) + e[2] + randf() * 1.5
+			if v >= best:
+				continue
+			var g := Vector3(e[0].x, (c.y if e[2] == 0.0 else world.height(e[0].x, e[0].y)) + e[1], e[0].y)
+			if mates.any(func(m: Vector3) -> bool: return m.distance_to(g) < 2.0):
+				v += 3.0
+			if v >= best:
+				continue
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, g, 1))
+			if e[2] == 0.0:              # à vista e vazio: já não está ali; tapado por algo longe dele: não adianta
+				if hit.is_empty() and age > 3.0 and bbs.view(from, g) > 0.4 or not hit.is_empty() and g.distance_to(hit.position) > 4.0:
+					continue
+			elif not hit.is_empty() and g.distance_to(hit.position) > 0.6:
+				continue
+			best = v
+			guess = g
+			_guess_c = c
+	if guess == Vector3.INF and not cs.is_empty():      # tudo tapado: o ponto visível mais perto dele, por onde ele teria de sair
+		var c: Dictionary = cs[0]
+		for i in 12:
+			var q: Vector2 = c.pos + Vector2.from_angle(i * PI / 4.0 if i < 8 else (i - 8) * PI / 2.0) * (3.0 if i < 8 else 6.0)
+			var v := q.distance_to(c.pos) + p2().distance_to(q) * 0.15 + randf()
+			if v >= best or nav.is_shut(q):
+				continue
+			var g := _w3(q, 1.2)
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(from, g, 1)).is_empty():
+				best = v
+				guess = g
+				_guess_c = c
+	if guess != Vector3.INF:
+		_guess_t = randf_range(1.5, 3.0)
+
+## Atira sem ver? Só com contato recente, e guardando um carregador para quando vir alguém.
+func _blind_fire() -> bool:
+	var n: Array = BLIND[cls]
+	return _supp_ok and guess != Vector3.INF and not pist and (spare > 0 or ammo > gun.mag * 0.5) and squad.now() - _guess_c.t < (n[0] if task == "suprimir" else n[1])
+
 ## 5x por segundo: a linha de tiro está livre de companheiros e chega perto do alvo?
 func _friend_line(t: Vector2) -> void:
 	_lane = false
 	_supp_ok = false
-	var g := t if seen else cell.focus
-	if g == Vector2.INF:
+	if not seen and guess == Vector3.INF:
 		return
+	var g := t if seen else Vector2(guess.x, guess.z)
 	var a := p2()
 	var d := g - a
 	var len := d.length()
@@ -900,13 +979,12 @@ func _friend_line(t: Vector2) -> void:
 		if u != self and is_instance_valid(u) and u.alive:
 			var r: Vector2 = u.p2() - a
 			var x := r.dot(d)
-			if x > 0.3 and x < len and absf(r.dot(d.orthogonal())) < 0.45 + x * 0.025:
+			if x > 0.3 and x < len + (0.0 if seen else 10.0) and absf(r.dot(d.orthogonal())) < 0.45 + x * (0.025 if seen else 0.05):
 				return
 	_lane = true
-	if not seen:
-		var o := global_position + Vector3.UP * eye
-		var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, Vector3(g.x, cell.focus_y + 0.9, g.y), 1))
-		_supp_ok = h.is_empty() or o.distance_to(h.position) > len - 5.0
+	if not seen:                         # do lugar e da postura de agora, a BB chega lá?
+		var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * eye + side(eye), guess, 1))
+		_supp_ok = h.is_empty() or guess.distance_to(h.position) < 4.0
 
 func _w3(p: Vector2, h: float) -> Vector3:
 	return Vector3(p.x, world.height(p.x, p.y) + h, p.y)
@@ -929,10 +1007,10 @@ func _aim(dt: float) -> void:
 		pt = target.global_position + Vector3.UP * seen_h + target.side(seen_h)
 		_seen_t += dt
 		shoot = _lane and _settle <= 0.0
-	elif task in ["suprimir", "segurar"] and _supp_ok and cell.focus != Vector2.INF and squad.now() - cell.focus_t < 7.0 and (cls == "support" or task == "suprimir"):
-		pt = Vector3(cell.focus.x, cell.focus_y + 0.95, cell.focus.y)
+	elif guess != Vector3.INF and speed < 1.0:      # mira onde ele deve aparecer
+		pt = guess
 		supf = true
-		shoot = _lane
+		shoot = _lane and _blind_fire()
 	else:
 		var f := face
 		if dest != Vector2.INF and task in ["avançar", "lance"] and _pi < path.size() and cell.focus == Vector2.INF:
@@ -957,7 +1035,7 @@ func _aim(dt: float) -> void:
 		_err_t = randf_range(0.18, 0.4)
 		var s: float = _s(0) * (1.0 + 2.2 * exp(-_seen_t / 0.9)) * (1.0 + speed * 0.6) * (1.0 + supp * 2.0)
 		if supf:
-			s = maxf(s, 16.0)
+			s = maxf(s, 9.0 if cls in ["dmr", "sniper"] else 14.0)
 		elif cls == "sniper":
 			s *= 0.55
 		elif cls == "dmr":
@@ -993,7 +1071,7 @@ func _aim(dt: float) -> void:
 	game.shot_fired(self, at)
 	ammo -= 1
 	_cool += gun.cycle
-	if supf or cls == "support":
+	if (supf or cls == "support") and (seen or cell.focus.distance_to(_guess_c.pos) < 15.0):
 		cell.last_supp = squad.now()
 	if supf:
 		squad.stats.supressao += 1
@@ -1006,7 +1084,7 @@ func _aim(dt: float) -> void:
 	match cls:
 		"assault":
 			if _burst <= 0:
-				_burst = randi_range(3, 6) if d < 32.0 else randi_range(2, 3)
+				_burst = randi_range(3, 6) if d < 32.0 or supf else randi_range(2, 3)
 			_burst -= 1
 			_cool = randf_range(gun.cycle, 0.22)      # dedo de gente no semiautomático
 			if _burst <= 0:
