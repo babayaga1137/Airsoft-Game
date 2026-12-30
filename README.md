@@ -99,6 +99,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Fogo de supressão dos bots: `bot.gd` (`_guess`, `BLIND`). Teste: `godot --headless --path . --fixed-fps 60 tests/za.tscn`
 - Rota alternativa depois de muitas baixas: `squad.gd` (`lost`, `killzone`, `_detour`). Teste: `godot --headless --path . --fixed-fps 60 tests/zo.tscn`
 - Abatido, torniquete e puxar: `match.gd` (`_care`), `player.gd`, `bot.gd` (`_help`), `squad.gd` (`_medics`). Gritos de socorro: `tools/socorro.py`. Teste local, com bots e em sala: `godot --headless --path . --fixed-fps 60 tests/zq.tscn`
+- Trocar de classe ao morrer: `troca.gd` (tela), `match.gd` (`pick_class`, `_change`), `become` em `player.gd` e `bot.gd`. Teste, sozinho e em sala: `godot --headless --path . --fixed-fps 60 tests/troca.tscn`
 - Dificuldade Realista e highlanders: `roster.gd` (`draw_level`, `draw_hard`), `bot.gd` (`trait_of`), `match.gd` (`_deny`). Gritos: `tools/negou.py`. Teste: `godot --headless --path . --fixed-fps 60 tests/zl.tscn`
 - Construções: `build.gd` (casas, torres, trincheiras; pisos em vários níveis e postos dos bots). Teste: `godot --headless --path . --fixed-fps 60 tests/zc.tscn`
 - Fábrica abandonada: `factory.gd` (lotes, objetos, mata), `galpao.gd` (o galpão) e `predio.gd`. Teste: `godot --headless --path . --fixed-fps 60 tests/zfa.tscn`

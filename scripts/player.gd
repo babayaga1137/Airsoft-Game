@@ -239,6 +239,13 @@ func equip(c: String, guns: Dictionary) -> void:
 	spare = slots[0].spare
 	_build_gun()
 
+## Volta com outra classe. Quem chama põe a pessoa em jogo em seguida (revive).
+func become(c: String, f: String) -> void:
+	fit = Wear.valid(c, f)
+	click_e = 0.0
+	click_w = 0.0
+	equip(c, squad.game.guns)
+
 func swap(i: int) -> void:
 	if i == slot or i >= slots.size() or not alive:
 		return
