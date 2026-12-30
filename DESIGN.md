@@ -29,7 +29,7 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 
 ### Trocar de classe
 - Eliminado, durante a killcam, escolhe a classe com que volta (teclas 1 a 4, ou toque). Quem não escolhe volta com a mesma. Armas, munição, granadas, velocidade e roupa são as da classe nova.
-- Abatido à espera de socorro não troca, e quem é socorrido segue como estava. Na Eliminação ninguém volta, então não há troca.
+- Abatido à espera de socorro não troca, e quem é socorrido segue como estava. Na Eliminação ninguém volta, então não há troca: assume-se um bot, com a classe dele.
 - O limite de um Support vale entre pessoas; a escolha fica reservada até a volta. Se o Support é um bot, ele cede o lugar: na próxima volta dele, vem com a classe que a pessoa deixou. Até lá o time pode ter dois.
 
 ### De onde vêm
@@ -111,6 +111,11 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
   - Partidas simuladas de 8 x 8, de 10 min. Pontos do perdedor em relação aos do vencedor (medianas), mapa médio: na mata com 50 m, 15% (6 partidas); na cidade com 30 m, 36% (8 partidas), contra 1% com 50 m. Em 16 partidas na cidade com 30 m, em três tamanhos, o Azul venceu 7 e quem pegou a maleta primeiro venceu 9. Em 16 na fábrica com 40 m, o Azul venceu 6, quem pegou a maleta primeiro venceu 8 e a mediana ficou em 12%, perto dos 15% medidos com 50 m.
   - Teste: `tests/zj.tscn`. Os valores são arbitrados.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
+  - Assumir um bot (`assumir.gd`, `Match.take_bot`): quem foi eliminado escolhe um bot de pé do próprio time (A e D, ou setas) e joga no lugar dele (Espaço; no toque, os quadros). Recebe o corpo como está: lugar, postura, classe, roupa, munição, granadas, torniquetes, quedas e supressão. A pistola vem com os carregadores reserva completos, porque o bot não os conta.
+  - O bot sai da rodada, então o time não ganha ninguém. A pessoa entra no esquadrão dele e passa a conduzi-lo. Quem mirava ou tinha marcado o bot continua com a mesma informação.
+  - Vale quantas vezes for preciso, enquanto houver bot de pé. Abatido, à espera de socorro, ainda não troca. Os bots adversários e os abatidos não podem ser assumidos.
+  - A escolha aparece 1,3 s depois da eliminação. A câmera fica até 4 s com quem acertou e passa para o bot escolhido; mudar de bot a leva na hora.
+  - Na sala, quem hospeda confirma; se duas pessoas pedem o mesmo bot, fica com a primeira. Teste: `tests/assumir.tscn`.
 
 Ricochete não conta como hit. Fogo amigo é opcional.
 
@@ -131,7 +136,7 @@ Ricochete não conta como hit. Fogo amigo é opcional.
   - Na sala, a pessoa manda a própria posição e quem hospeda limita o ritmo.
   - Bots: um por abatido, do mesmo esquadrão (até 50 m), e os outros fecham em volta. Antes de ir, cada um dos três mais próximos avalia o risco (`Bot.aid_cost`): tempo até chegar, metros do caminho à vista de adversário visto ou ouvido nos últimos 10 s, se quem derrubou ainda vê o abatido e quantos companheiros dão cobertura. Vai o de menor risco; se nenhum serve, o time segue lutando e refaz a conta a cada segundo. No caminho, larga o socorro se fica sob fogo ou se um adversário próximo o encara sem cobertura. Outro esquadrão só ajuda se o dele não pode, a até 25 m (40 m se o dele caiu inteiro). Puxam para um abrigo a até 8 m se o adversário vê o abatido, e sobem escadas para socorrer.
   - Partidas simuladas de 8 x 8 no Domínio, antes e depois da avaliação de risco (12 na mata e 8 na cidade): o socorrista era atingido durante a ida ou até 5 s depois em 64% e 60% das idas, e passou a 28% nos dois cenários. Os socorridos ficaram estáveis: de 35% a 47% antes, de 36% a 44% depois.
-- **Killcam**: começa na eliminação, não no hit. A visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para um companheiro quando ela cai.
+- **Killcam**: começa na eliminação, não no hit. A visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para o bot que pode ser assumido depois de 4 s, ou para um companheiro quando ela cai.
 
 ## IA
 **Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e as pessoas da sala ficam juntas no Alfa. A divisão sai da lista de jogadores, então é igual em todas as máquinas.

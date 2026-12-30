@@ -20,6 +20,8 @@ var net := Net.new()
 var room := RoomPanel.new()
 var hop := HopPanel.new()
 var troca := ClassPick.new()     ## eliminado escolhe a classe da volta
+var assumir := TakeBot.new()    ## Eliminação: eliminado assume um bot do time
+var _look := false               ## a câmera já deixou quem o eliminou e mostra o bot
 var pad: TouchPad               ## só em tela de toque
 var _air_keep: Air               ## ar do estande, devolvido depois da partida
 var fired := 0
@@ -56,6 +58,10 @@ func _ready() -> void:
 	ui.add_child(troca)
 	troca.touch = pad != null
 	troca.pick.connect(_pick_class)
+	ui.add_child(assumir)
+	assumir.touch = pad != null
+	assumir.turn.connect(_turn_bot)
+	assumir.take.connect(_take_bot)
 	net.class_denied.connect(func() -> void: hud.say(CLASS_TAKEN, 2.5))
 	if not _load():
 		Roster.apply(gun, "sniper")
@@ -310,6 +316,8 @@ func start(m: String, cfg := {}) -> void:
 	hud.killcam = {}
 	_killer = null
 	troca.visible = false
+	assumir.visible = false
+	assumir.bot = null
 	hud.board.visible = false
 	hud.feed.clear()
 	hud.set_help(m == "mata")
@@ -535,6 +543,33 @@ func _pick_class(c: String) -> void:
 	else:
 		game.pick_class(player, c, Wear.chosen(c))
 
+## Eliminação: anterior ou próximo bot. A primeira tecla só leva a câmera ao que já está na tela.
+func _turn_bot(step: int) -> void:
+	var l := game.takeable(player)
+	if l.is_empty():
+		return
+	if _look:
+		assumir.bot = l[posmod(l.find(assumir.bot) + step, l.size())]
+	_look = true
+
+## Na sala, quem hospeda confirma.
+func _take_bot() -> void:
+	if net.role == "client":
+		net.take_bot(assumir.bot)
+	else:
+		game.take_bot(player, assumir.bot)
+
+## Mantém um bot escolhido enquanto houver algum de pé; de início, um do próprio esquadrão.
+func _pick_bot() -> void:
+	var l := game.takeable(player) if game and is_instance_valid(player) else []
+	if not assumir.bot in l:
+		var q := game.squads[player.team].cell_of(player) if not l.is_empty() else null
+		var near := l.filter(func(b: Bot) -> bool: return b.cell == q)
+		assumir.bot = null if l.is_empty() else (l[0] if near.is_empty() else near[0])
+	assumir.game = game
+	assumir.player = player
+	assumir.visible = assumir.bot != null and _out_t > TURN and hud.visible and not menu.visible
+
 ## B: solta a maleta. Na sala, quem hospeda confirma.
 func _drop_case() -> void:
 	if game and game.holds(player) and player.alive and not player.airborne():
@@ -552,6 +587,7 @@ func _player_down(_by: Node3D, _dist: float, _weapon: String) -> void:
 func _player_out(by: Node3D, dist: float, weapon: String) -> void:
 	_killer = by if is_instance_valid(by) and by != player else null
 	_out_t = 0.0
+	_look = false
 	hop.visible = false
 	_spect = player.cam.global_position
 	_aim_at = _spect - player.cam.global_basis.z * 10.0
@@ -583,6 +619,7 @@ func _end(w: int, why: String) -> void:
 		_show_menu(true)
 
 const TURN := 1.3                ## s olhando para quem acertou, do ponto do hit
+const KILLER_TIME := 4.0         ## s com quem acertou, na Eliminação, se há bot para assumir
 const BACK := 3.4                ## m: câmera atrás de quem é seguido
 
 ## Eliminado: primeiro a visão vira para quem acertou; depois a câmera acompanha essa pessoa até a volta.
@@ -592,6 +629,11 @@ func _spectate(dt: float) -> void:
 	var u: Node3D = _killer if is_instance_valid(_killer) and not _killer.gone else null
 	if u and not u.alive and not game.comes_back():
 		u = null                         # na Eliminação ninguém volta: passa para um companheiro
+	if assumir.bot and (u == null or _look or _out_t >= KILLER_TIME):
+		_look = true
+		hud.killcam = {}
+		_follow_cam(assumir.bot, dt)
+		return
 	if u == null:
 		hud.killcam = {}
 	elif not u.visible:
@@ -757,6 +799,7 @@ func _process(_dt: float) -> void:
 	troca.game = game
 	troca.player = player
 	troca.visible = game != null and hud.visible and not menu.visible and game.can_pick(player)
+	_pick_bot()
 	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
 		_update_active()
 	if OS.has_feature("web") and pad == null:

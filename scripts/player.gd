@@ -527,6 +527,35 @@ func revive(p: Vector2) -> void:
 		_build_gun()
 	reload_t = 0.0
 
+## Eliminação: segue a rodada no corpo de um bot (Bot.state), com o que ele tinha.
+func take_over(s: Dictionary) -> void:
+	become(str(s.cls), str(s.fit))
+	revive(p2())
+	falls = int(s.falls)
+	nades = int(s.nades)
+	tqs = int(s.tqs)
+	supp = float(s.supp)
+	slots[0].ammo = int(s.ammo)
+	slots[0].spare = int(s.spare)
+	ammo = slots[0].ammo
+	spare = slots[0].spare
+	if slots.size() > 1:
+		slots[1].ammo = int(s.ammo2)
+		if s.pist == true:
+			swap(1)
+	var space := get_world_3d().direct_space_state
+	global_position = Vault.settle(space, world, Net._v3(s.p))      # o bot passa mais rente às paredes do que uma pessoa
+	_prev = global_position
+	yaw = float(s.yaw)
+	pitch = float(s.pitch)
+	var st := str(s.st)
+	if st == "em pé" and not Vault.room(space, global_position, 1.75):
+		st = "agachado"
+	if st != "em pé":
+		set_stance(st)
+	eye = EYE[stance]
+	_clicked = false
+
 func set_stance(s: String) -> void:
 	stance = s if stance != s else "em pé"
 	var h: float = {"em pé": 1.75, "agachado": LOW, "deitado": 0.56}[stance]

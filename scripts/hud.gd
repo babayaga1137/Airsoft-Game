@@ -80,6 +80,7 @@ G granada (só Assault)   B soltar a maleta
 No companheiro abatido, segure:
 T torniquete   X puxar
 Eliminado: 1 a 4 escolhem a classe da volta
+Na Eliminação: A e D escolhem um bot, Espaço assume
 F tag no adversário   Botão do meio: indicar local
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
@@ -169,7 +170,7 @@ func _match_text() -> void:
 		for q in game.squads:
 			for u in q.units:
 				var c := "#" + Match.COLORS[q.id].to_html(false)
-				for x in ["[color=%s]%s[/color]" % [c, u.nick], q.cell_of(u).name if q.cell_of(u) else "", Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths)] + (["%d s" % game.held.get(u, 0.0)] if hold else []) + ["saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else "eliminado"))]:
+				for x in ["[color=%s]%s[/color]" % [c, u.nick], q.cell_of(u).name if q.cell_of(u) else "", Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths)] + (["%d s" % game.held.get(u, 0.0)] if hold else []) + ["saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else ("%s assumiu" % game.replaced[u] if game.replaced.has(u) else "eliminado")))]:
 					s += "[cell padding=6,2,26,2]%s[/cell]" % x
 		board.text = s + "[/table]"
 

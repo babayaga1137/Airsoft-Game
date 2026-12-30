@@ -16,6 +16,7 @@ signal revived(who: Node3D, p: Vector2)
 signal out_called(who: Node3D)          ## eliminado por ficar no spawn adversário
 signal player_down(by: Node3D, dist: float, weapon: String)
 signal class_picked(who: Node3D, cls: String)      ## eliminado escolheu a classe da volta
+signal taken(who: Node3D, bot: Node3D, state: Dictionary)      ## Eliminação: eliminado passa a jogar no lugar de um bot
 signal saved(who: Node3D, by: Node3D)   ## torniquete aplicado: volta a jogar onde está
 signal bled(who: Node3D)                ## ninguém socorreu a tempo
 signal player_out(by: Node3D, dist: float, weapon: String)
@@ -64,6 +65,7 @@ var _tough := {}                 ## highlander -> horas dos últimos hits que n�
 var _deny_t := {}                ## highlander -> quando gritou pela última vez
 var _denies := {}                ## highlander -> gritos já dados
 var _cries := {}                 ## unidade -> gritos já dados
+var replaced := {}               ## bot -> nome de quem jogou no lugar dele
 var guns := {}
 var tables := {}
 
@@ -280,6 +282,45 @@ func recast(u: Node3D, c: String, fit: String) -> void:
 	picks.erase(u)
 	if c != u.cls and Roster.CLASSES.has(c):
 		u.become(c, fit)
+
+## Eliminação: bots de pé do time que o eliminado `u` pode assumir, na ordem do time.
+func takeable(u: Node3D) -> Array:
+	if over or comes_back() or u == null or u.alive or u.down or u.gone:
+		return []
+	return squads[u.team].units.filter(func(v: Node3D) -> bool: return v is Bot and v.alive and not v.gone and not peers.values().has(v))
+
+## Só quem hospeda. O corpo do bot, com posição, classe e munição, passa a ser o da pessoa; o bot sai da rodada.
+## O time não ganha ninguém: a conta de quem está de pé fica igual.
+func take_bot(u: Node3D, b: Node3D) -> bool:
+	if client or not b in takeable(u):
+		return false
+	var s: Dictionary = b.state()
+	taken.emit(u, b, s)
+	apply_take(u, b, s)
+	return true
+
+## Roda igual em todas as máquinas.
+func apply_take(u: Node3D, b: Node3D, s: Dictionary) -> void:
+	replaced[b] = u.nick
+	replaced.erase(u)
+	squads[u.team].trade(u, b)
+	b.vanish()
+	u.take_over(s)
+	# para o adversário é a mesma pessoa em campo: quem a via, marcava ou mirava continua
+	var q := squads[1 - u.team]
+	for d: Dictionary in [q.contacts, q.tags, zone]:
+		if d.has(b):
+			d[u] = d[b]
+			d.erase(b)
+	for v in q.units:
+		if v is Bot:
+			if v.aware.has(b):
+				v.aware[u] = v.aware[b]
+				v.aware.erase(b)
+			if v.target == b:
+				v.target = u
+	_tough.erase(b)
+	feed.emit("%s assumiu %s" % [u.nick, b.nick], u.team)
 
 func holds(u: Node3D) -> bool:
 	return maleta != null and maleta.holder == u

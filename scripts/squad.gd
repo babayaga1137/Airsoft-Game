@@ -144,6 +144,24 @@ func cell_of(u: Node3D) -> Cell:
 			return q
 	return null
 
+## Eliminação: `u`, já fora, toma o lugar do bot `b` no esquadrão dele, e `b` fica com o de `u`.
+func trade(u: Node3D, b: Node3D) -> void:
+	var qu := cell_of(u)
+	var qb := cell_of(b)
+	if qu == null or qb == null:
+		return
+	var iu := qu.men.find(u)
+	var ib := qb.men.find(b)
+	qu.men[iu] = b
+	qb.men[ib] = u
+	for q: Cell in [qu, qb]:
+		for a: Array in [q.bots, q.crew, q.movers, q.flankers]:
+			a.erase(b)
+		q.job = {}
+	b.cell = qu
+	if u is Bot:
+		u.cell = qb
+
 func now() -> float:
 	return game.clock
 

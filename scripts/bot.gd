@@ -1478,6 +1478,36 @@ func revive(p: Vector2) -> void:
 	visible = true
 	global_position = _w3(p, 0.0)
 
+## O que passa para quem assume este bot. `pist`: qual das duas armas está na mão.
+func state() -> Dictionary:
+	return {"cls": cls, "fit": Wear.valid(cls, fit), "p": Net._a3(global_position), "yaw": snappedf(wrapf(yaw, -PI, PI), 0.001), "pitch": snappedf(pitch, 0.001), "st": stance, "pist": pist,
+		"ammo": _ammo2 if pist else ammo, "ammo2": ammo if pist else _ammo2, "spare": spare, "nades": nades, "tqs": tqs, "falls": falls, "supp": snappedf(supp, 0.01)}
+
+## Uma pessoa assumiu este bot: ele some da rodada.
+func vanish() -> void:
+	_unbend()
+	_drop_all()
+	down = false
+	fetch = false
+	velocity = Vector3.ZERO
+	speed = 0.0
+	buf.clear()
+	visible = false
+	_out_t = 99.0
+
+## Pessoa de outra máquina assume um bot: o boneco dela aparece no lugar dele.
+func take_over(s: Dictionary) -> void:
+	become(str(s.cls), str(s.fit))
+	revive(p2())
+	falls = int(s.falls)
+	nades = int(s.nades)
+	tqs = int(s.tqs)
+	global_position = Net._v3(s.p)
+	yaw = float(s.yaw)
+	pitch = float(s.pitch)
+	stance = str(s.st)
+	hold_pistol(s.pist == true)
+
 func _walk_out(dt: float) -> void:
 	_out_t += dt
 	if not visible:

@@ -10,7 +10,7 @@ signal finished                          ## partida acabou, de volta ao saguão
 signal class_denied                      ## outra pessoa pegou antes a classe escolhida para a volta
 signal closed(why: String)
 
-const VERSION := 31
+const VERSION := 32
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -227,6 +227,11 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				var u: Node3D = game.peers[peer]
 				if not game.pick_class(u, str(d.get("c")), str(d.get("f", "")).left(24)):      # não deu: fica a que valia antes
 					_json(peer, {"t": "cls", "a": u.id, "c": game.next_class(u), "no": 1})
+		"take":
+			if game and game.peers.has(peer):
+				var i := int(d.get("b", -1))
+				if i >= 0 and i < game.units.size():
+					game.take_bot(game.peers[peer], game.units[i])
 		"mark":
 			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
 				_mark(game.peers[peer].squad, Vector2(d.x, d.y))
@@ -298,6 +303,9 @@ func _from_host(d: Dictionary) -> void:
 					game.picks[u] = {"cls": str(d.c), "fit": u.fit}      # a roupa certa vem na volta
 				if d.has("no") and u == game.player and not u.alive:
 					class_denied.emit()
+		"take":
+			if game:
+				game.apply_take(game.units[int(d.a)], game.units[int(d.b)], d.s)
 		"uav":
 			if game:
 				game.uav()
@@ -357,6 +365,10 @@ func pick_class(c: String, fit: String) -> void:
 	game.picks[game.player] = {"cls": c, "fit": fit}
 	_json("host", {"t": "cls", "c": c, "f": fit})
 
+## Eliminação: pede para assumir um bot; quem hospeda decide e avisa a sala.
+func take_bot(b: Node3D) -> void:
+	_json("host", {"t": "take", "b": b.id})
+
 func mark(p: Vector2) -> void:
 	_mark(game.player.squad, p)
 	if role == "client":
@@ -396,6 +408,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 		g.out_called.connect(func(u: Node3D) -> void: _all({"t": "out", "a": u.id, "r": snappedf(g.back_time(u.team, u.p2()), 0.1)}))
 		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y, "c": u.cls, "f": u.fit}))
 		g.class_picked.connect(func(u: Node3D, c: String) -> void: _all({"t": "cls", "a": u.id, "c": c}))
+		g.taken.connect(func(u: Node3D, b: Node3D, s: Dictionary) -> void: _all({"t": "take", "a": u.id, "b": b.id, "s": s}))
 		g.case_moved.connect(func(k: String, u: Node3D, p: Vector3) -> void: _all({"t": "mala", "k": k, "a": u.id if u else -1, "p": _a3(p)}))
 		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
