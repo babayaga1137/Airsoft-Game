@@ -76,7 +76,10 @@ const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
 const WIND_TIME := 300.0         ## o vento muda a cada 5 min
 const WIND_TURN := 10.0          ## s para passar de um vento ao outro
 const WIND_GUST := 0.10          ## rajada máxima na partida: entre as mudanças o vento fica estável
-const BLEED := 30.0              ## s até o abatido ser eliminado
+const BLEED: Array[float] = [30.0, 20.0, 10.0, 5.0]      ## s até o abatido ser eliminado: 1a queda, 2a, 3a, da 4a em diante
+const FALLS_RESET := true        ## a conta das quedas zera a cada volta à base; false: vale pela partida inteira
+const CRAWL := 0.4               ## m/s do abatido se arrastando
+const CRAWL_WAIT := 0.6          ## s depois da queda até poder se arrastar
 const CRY_EVERY := 11.0          ## s entre dois gritos do mesmo abatido, mais até 4: uns três em 30 s
 const TQ := 3                    ## torniquetes por jogador, por vida
 const TQ_TIME := 5.0             ## s para aplicar; enquanto isso a contagem para
@@ -84,7 +87,7 @@ const CARE_R := 2.2              ## m: alcance de quem socorre
 const DRAG_GAP := 1.0            ## m entre quem puxa e o abatido
 const DRAG_PACE := 0.45          ## fração da velocidade normal de quem puxa
 const SEE_BLEED := 20.0          ## m: distância em que o time vê a contagem
-const BLED_BACK := 5.0           ## s entre a eliminação por falta de socorro e a volta (os 30 s já foram a espera)
+const BLED_BACK := 5.0           ## s entre a eliminação por falta de socorro e a volta (o tempo no chão já foi a espera)
 const BACK_MIN := 10.0           ## volta: s na própria base
 const BACK_MAX := 25.0           ## volta: s na base adversária ou além
 
@@ -447,6 +450,11 @@ func body_hit(who: Node3D, by: Node3D, dist: float, energy: float, med := 0.0, w
 func can_care(u: Node3D, d: Node3D, reach: float) -> bool:
 	return u != d and u.alive and not u.gone and d.down and u.team == d.team and absf(u.global_position.y - d.global_position.y) < 1.4 and u.p2().distance_to(d.p2()) < reach
 
+## O abatido pode se arrastar: ninguém o puxa nem aplica o torniquete nele.
+func can_crawl(d: Node3D) -> bool:
+	var k: Dictionary = downed.get(d, {})
+	return not k.is_empty() and k.prog <= 0.0 and k.puller == null and not k.hauled and clock - k.at >= CRAWL_WAIT
+
 func helper(d: Node3D, what: int) -> Node3D:
 	for u in squads[d.team].units:
 		if u.act == what and u.act_on == d and can_care(u, d, CARE_R + (0.6 if what == 1 else 1.2)) and (what == 2 or u.tqs > 0):
@@ -568,7 +576,8 @@ func _wind() -> void:
 ## Efeito do hit; roda igual em todas as máquinas.
 func apply_hit(who: Node3D, by: Node3D, dist: float, _energy: float, weapon := "") -> void:
 	who.fall(by)
-	downed[who] = {"left": BLEED, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "from": by.p2(), "from_y": by.global_position.y, "at": clock, "trail": [], "puller": null, "say": 0.7}
+	var wait := BLEED[clampi(who.falls - 1, 0, BLEED.size() - 1)]
+	downed[who] = {"left": wait, "total": wait, "hauled": false, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "from": by.p2(), "from_y": by.global_position.y, "at": clock, "trail": [], "puller": null, "say": 0.7}
 	squads[1 - who.team].forget(who)
 	feed.emit("%s caiu na própria granada" % who.nick if who == by else "%s  >  %s%s" % [by.nick, who.nick, "  (granada)" if weapon == "granada" else ""], by.team)
 	if by == player and who.team != by.team:

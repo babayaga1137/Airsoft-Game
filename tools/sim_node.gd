@@ -26,6 +26,7 @@ var mates := [0, 0, 0.0]               ## do esquadrão: amostras, a até 20 m d
 var tries := {}                        ## idas de socorro: [quem, abatido, vez] -> caiu no caminho ou aplicando
 var went := {}                         ## quem -> [última vez indo socorrer, chave da ida]
 var late := {}                         ## idas em que o socorrista caiu durante ou até 5 s depois
+var crawls := {}                       ## abatidos que se arrastaram
 var close := 0                         ## caíram a até 8 m de um companheiro abatido
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
@@ -63,6 +64,7 @@ func _physics_process(_d: float) -> void:
 		var m := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		ms += m; msmax = maxf(msmax, m)
 	for d in g.downed:
+		if g.downed[d].puller == null and d.speed > 0.1: crawls[[d, d.deaths]] = true
 		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
 	if frames % 6 == 0:
 		for u in g.units:
@@ -96,6 +98,7 @@ func _physics_process(_d: float) -> void:
 		print("hits por classe ", k)
 		print("granadas %d, hits de granada %d" % [booms, ev.filter(func(x): return "granada" in x).size()])
 		print("abatidos %d, socorridos %d, sem socorro %d, puxados %d" % [falls, saves, bleeds, pulls.size()])
+		print("arrastaram-se %d" % crawls.size())
 		print("idas de socorro %d, socorristas atingidos %d, ou até 5 s depois %d, atingidos junto de um abatido %d" % [tries.size(), tries.values().count(true), late.size(), close])
 		print("perto: companheiro mais próximo a %.1f m, com alguém a até 15 m %d%%, setor vigiado pelo grupo %d graus" % [near[1] / maxi(near[0], 1), 100 * near[2] / maxi(near[0], 1), near[4] / maxi(near[3], 1)])
 		print("esquadrão: a até 20 m do centro %d%%, distância média %.1f m, socorros do próprio esquadrão %d de %d" % [100 * mates[1] / maxi(mates[0], 1), mates[2] / maxi(mates[0], 1), own, saves])

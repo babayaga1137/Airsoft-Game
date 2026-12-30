@@ -187,10 +187,22 @@ func solo():
 	await w(5)
 	key(KEY_W, true)
 	key(KEY_T, true)
-	await w(40)
-	key(KEY_W, false)
+	await w(152)                             # 0,6 s parado e 2 s se arrastando
 	key(KEY_T, false)
-	ok(p.down and p.p2().distance_to(at) < 0.05 and p.active and get_viewport().get_camera_3d() == p.cam and p.act == 0, "abatido: não anda, não se socorre, vê pelos próprios olhos")
+	var cr = p.p2().distance_to(at)
+	ok(p.down and cr > 0.6 and cr < 0.9 and p.active and get_viewport().get_camera_3d() == p.cam and p.act == 0, "abatido: arrasta-se %.2f m em 2 s, não se socorre, vê pelos próprios olhos" % cr)
+	g.downed[p].prog = 0.01                  # alguém começou a aplicar
+	at = p.p2()
+	al[0].alive = true
+	al[0].tqs = 3
+	al[0].global_position = p.global_position + Vector3(1, 0, 0)
+	al[0].act = 1
+	al[0].act_on = p
+	await w(40)
+	ok(p.p2().distance_to(at) < 0.02 and g.downed[p].prog > 0.1, "durante o torniquete, não sai do lugar")
+	al[0].act = 0
+	key(KEY_W, false)
+	await w(3)
 	var ev = InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_LEFT
 	ev.pressed = true
@@ -207,6 +219,18 @@ func solo():
 	g.respawn[p] = 0.02
 	await w(5)
 	ok(p.alive and p.tqs == 3 and get_viewport().get_camera_3d() == p.cam, "volta com a própria visão")
+	# cada queda dá menos tempo; a volta à base zera a conta
+	var waits = []
+	for i in 5:
+		g.apply_hit(p, foe, 20.0, 1.0, "assault")
+		waits.append(g.downed[p].left)
+		g.apply_save(p, al[1])
+	p.revive(p.p2())
+	g.apply_hit(p, foe, 20.0, 1.0, "assault")
+	waits.append(g.downed[p].left)
+	g.apply_save(p, al[1])
+	p.revive(p.p2())
+	ok(waits == [30.0, 20.0, 10.0, 5.0, 5.0, 30.0], "tempo por queda e depois da volta: %s" % [waits])
 	# granada também abate
 	g.burst(-1, p, p.global_position + Vector3(0.4, 0.1, 0), 5)
 	await w(12)
@@ -426,10 +450,22 @@ func room():
 	for i in 60:
 		await w(1)
 	ok(absf(ga.downed[hf].left - gb.downed[f].left) < 0.35, "mesma contagem: %.1f e %.1f s" % [ga.downed[hf].left, gb.downed[f].left])
+	f.active = true                          # o abatido se arrasta: a mesma posição nos dois lados
+	f.t_move = Vector2(1, 0)
+	var f0 = f.p2()
+	await w(120)
+	f.t_move = Vector2.ZERO
+	await w(30)
+	ok(f.p2().distance_to(f0) > 0.6 and f.p2().distance_to(f0) < 1.0 and hf.p2().distance_to(f.p2()) < 0.08, "o amigo abatido se arrasta %.2f m, com %.2f m de diferença" % [f.p2().distance_to(f0), hf.p2().distance_to(f.p2())])
+	f.t_move = Vector2(-1, 0)
+	await w(120)
+	f.t_move = Vector2.ZERO
+	f.active = false
+	await w(20)
 	h.active = true
 	h.t_care = 2
 	h.t_move = Vector2(0, 1)
-	var f0 = f.p2()
+	f0 = f.p2()
 	await w(100)
 	h.t_move = Vector2.ZERO
 	await w(40)
