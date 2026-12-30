@@ -17,6 +17,7 @@ signal player_down(by: Node3D, dist: float, weapon: String)
 signal saved(who: Node3D, by: Node3D)   ## torniquete aplicado: volta a jogar onde está
 signal bled(who: Node3D)                ## ninguém socorreu a tempo
 signal player_out(by: Node3D, dist: float, weapon: String)
+signal case_moved(kind: String, who: Node3D, p: Vector3)      ## maleta: "pega", "solta", "cai" ou "volta"
 
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
 const TEAMS := ["Azul", "Amarelo"]
@@ -36,6 +37,11 @@ var left := 0.0
 var points := [0.0, 0.0]
 var flags: Array = []            ## {id, name, pos, owner, prog}; prog de -1 (amarelo) a +1 (azul)
 var over := false
+var maleta: Maleta               ## objeto do modo Posse; null nos outros
+var floors := [0, 0]             ## piso de cada time: os pontos não caem abaixo dele
+var bip_at := Vector2.INF        ## onde a maleta estava no último bip
+var bip_t := -99.0
+var held := {}                   ## unidade -> s com a maleta
 var respawn := {}
 var zone := {}                   ## unidade -> s dentro do spawn adversário
 var client := false              ## true: quem manda é a máquina que hospeda
@@ -58,12 +64,20 @@ const UAV_QUIET := 20.0
 const UAV_SHOW := 1.0
 const FLAG_R := 9.0
 const GOAL := 300.0
+const HOLD_RATE := 0.5           ## Posse: pontos por segundo do time que está com a maleta
+const LOSS_RATE := 0.25          ## Posse: pontos por segundo que perde quem está sem ela, até o piso
+const OUT_POINTS := 2.0          ## Posse: pontos por adversário eliminado
+const STEP := 10                 ## Posse: a cada 10 pontos alcançados, um novo piso
+const BIP := 3.0                 ## s entre os bips da maleta
+const GRAB_R := 1.5              ## m: quem passa a essa distância pega a maleta do chão
+const CASE_BACK := 45.0          ## s esquecida no chão até voltar ao centro
 const RATE := 0.5                ## pontos por segundo, por bandeira
 const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
 const WIND_TIME := 300.0         ## o vento muda a cada 5 min
 const WIND_TURN := 10.0          ## s para passar de um vento ao outro
 const WIND_GUST := 0.10          ## rajada máxima na partida: entre as mudanças o vento fica estável
 const BLEED := 30.0              ## s até o abatido ser eliminado
+const CRY_EVERY := 11.0          ## s entre dois gritos do mesmo abatido, mais até 4: uns três em 30 s
 const TQ := 3                    ## torniquetes por jogador, por vida
 const TQ_TIME := 5.0             ## s para aplicar; enquanto isso a contagem para
 const CARE_R := 2.2              ## m: alcance de quem socorre
@@ -110,6 +124,12 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	nav.build(world.obstacles, world.posts, shut, [] if world.city else world.builds.map(func(q: Build) -> Rect2i: return Rect2i(Vector2i(q.c.round()) - Vector2i.ONE * 13, Vector2i.ONE * 27)))
 	if world.city:
 		nav.only_from(base(0))
+	if mode == "posse":
+		var c0 := nav.free_near(Vector2.ZERO)
+		maleta = Maleta.new()
+		add_child(maleta)
+		maleta.home = Vector3(c0.x, world.floor_y(c0, world.height(c0.x, c0.y)), c0.y)
+		maleta.global_position = maleta.home
 	for i in 2:
 		var q := Squad.new()
 		q.id = i
@@ -187,6 +207,99 @@ func _aimed(s: BBManager.Shot, _origin: String) -> void:
 func uav() -> void:
 	uav_until = clock + UAV_SHOW
 	uav_called.emit()
+
+## Na Eliminação quem sai não volta; nos outros modos, sim.
+func comes_back() -> bool:
+	return mode != "eliminacao"
+
+func holds(u: Node3D) -> bool:
+	return maleta != null and maleta.holder == u
+
+## Time que está com a maleta; -1 se ela está no chão.
+func case_team() -> int:
+	return maleta.holder.team if maleta and is_instance_valid(maleta.holder) else -1
+
+## Pontos do modo Posse: cada dezena alcançada vira o novo piso.
+func score(t: int, n: float) -> void:
+	points[t] += n
+	floors[t] = maxi(floors[t], int(points[t] + 1e-6) / STEP * STEP)
+
+## O que cada máquina faz sozinha: a maleta acompanha quem a leva e dá o bip, no mesmo instante em toda a sala.
+func _case_tick(dt: float) -> void:
+	maleta.follow()
+	if is_instance_valid(maleta.holder):
+		held[maleta.holder] = held.get(maleta.holder, 0.0) + dt
+	if int(clock / BIP) != int(bip_t / BIP) or bip_t < 0.0:
+		bip_t = clock
+		bip_at = maleta.p2()
+		sfx.play("bip", maleta.global_position + Vector3.UP * 0.3)
+		if not client and is_instance_valid(maleta.holder):      # o bip entrega quem a carrega
+			squads[1 - maleta.holder.team].report(maleta.holder, bip_at, 2.0)
+	maleta.glow(clock - bip_t)
+
+## Regras da maleta. Só quem hospeda.
+func _possess(dt: float) -> void:
+	var h: Variant = maleta.holder
+	if h != null and (not is_instance_valid(h) or not h.alive):
+		if is_instance_valid(h):
+			move_case("cai", h, _case_floor(h.global_position))
+		else:
+			move_case("volta", null, maleta.home)
+	if maleta.holder == null:
+		if maleta.global_position.distance_to(maleta.home) > 0.5:
+			maleta.loose += dt
+		if is_instance_valid(maleta.from) and maleta.from.p2().distance_to(maleta.p2()) > GRAB_R + 1.0:
+			maleta.from = null
+		var best := GRAB_R
+		var pick: Node3D = null
+		for u in units:
+			if u.alive and u != maleta.from and absf(u.global_position.y - maleta.global_position.y) < 1.2 and u.p2().distance_to(maleta.p2()) < best \
+					and _free_line(u.global_position + Vector3.UP * 0.7, maleta.global_position + Vector3.UP * 0.3):
+				best = u.p2().distance_to(maleta.p2())
+				pick = u
+		if pick:
+			move_case("pega", pick, maleta.global_position)
+	# nos spawns ninguém pode ser atacado: a maleta não entra neles
+	if range(2).any(func(t: int) -> bool: return maleta.p2().distance_to(base(t)) < World.ZONE_R) or maleta.loose > CASE_BACK:
+		move_case("volta", maleta.holder, maleta.home)
+	var own := case_team()
+	for t in 2:
+		if t == own:
+			score(t, HOLD_RATE * dt)
+		else:
+			points[t] = maxf(floors[t], points[t] - LOSS_RATE * dt)
+
+func _free_line(a: Vector3, b: Vector3) -> bool:
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty()
+
+func _case_floor(p: Vector3) -> Vector3:
+	return Vector3(p.x, world.floor_y(Vector2(p.x, p.z), p.y), p.z)
+
+func move_case(kind: String, who: Node3D, p: Vector3) -> void:
+	case_moved.emit(kind, who, p)
+	apply_case(kind, who, p)
+
+## Roda igual em todas as máquinas.
+func apply_case(kind: String, who: Node3D, p: Vector3) -> void:
+	maleta.holder = who if kind == "pega" else null
+	maleta.from = who if kind == "solta" else null
+	maleta.loose = 0.0
+	if kind != "pega":
+		maleta.global_position = p
+	maleta.follow()
+	sfx.play("pino", maleta.global_position)
+	feed.emit("A maleta voltou ao centro" if kind == "volta" else "%s %s a maleta" % [who.nick, {"pega": "pegou", "solta": "soltou", "cai": "perdeu"}[kind]], who.team if who else 0)
+
+## Tecla B: deixa a maleta no chão, um passo à frente se houver espaço.
+func drop_case(u: Node3D) -> void:
+	if client or over or not holds(u) or not u.alive:
+		return
+	var a: Vector3 = u.global_position
+	var b: Vector3 = a - Basis(Vector3.UP, u.yaw).z * 0.9
+	if not _free_line(a + Vector3.UP * 0.7, b + Vector3.UP * 0.7) or nav.is_shut(Vector2(b.x, b.z)):
+		b = a
+	var f := _case_floor(b)
+	move_case("solta", u, f if absf(f.y - a.y) < 0.8 else _case_floor(a))
 
 ## Time de quem está jogando nesta máquina.
 func my_team() -> int:
@@ -283,7 +396,7 @@ func apply_out(who: Node3D) -> void:
 	feed.emit("%s ficou no spawn adversário" % who.nick, who.team)
 	if who == player:
 		player_out.emit(null, 0.0, "")
-	if mode == "dominio" and not client:
+	if comes_back() and not client:
 		respawn[who] = back_time(who.team, who.p2())
 
 ## Tempo de volta: cresce com a distância entre o ponto do hit e a própria base.
@@ -406,7 +519,7 @@ func _cry(d: Node3D, k: Dictionary, dt: float, helped: bool) -> void:
 	var n: int = _cries.get(d, 0)
 	_cries[d] = n + 1
 	var r := hash([d.id, n])
-	k.say = 3.0 + (r >> 8) % 20 * 0.1
+	k.say = CRY_EVERY + (r >> 8) % 40 * 0.1
 	sfx.cry(d.id, r, d.global_position + Vector3.UP * 0.95)
 
 ## Torniquete posto: o abatido volta a jogar ali mesmo, com o que tinha.
@@ -420,10 +533,14 @@ func apply_bleed(who: Node3D) -> void:
 	var k: Dictionary = downed.get(who, {})
 	downed.erase(who)
 	who.hit(null)
-	feed.emit("%s ficou sem socorro" % who.nick, who.team)
+	var by: Variant = k.get("by")
+	var worth: bool = mode == "posse" and is_instance_valid(by) and by.team != who.team
+	if worth and not client:
+		score(by.team, OUT_POINTS)
+	feed.emit("%s ficou sem socorro%s" % [who.nick, "  (%s +%d)" % [TEAMS[1 - who.team], OUT_POINTS] if worth else ""], who.team)
 	if who == player:
 		player_out.emit(k.get("by"), k.get("dist", 0.0), k.get("weapon", ""))
-	if mode == "dominio" and not client:
+	if comes_back() and not client:
 		respawn[who] = BLED_BACK
 
 ## Vento da partida: um sorteado no começo e outro a cada 5 min, sem mudar no intervalo.
@@ -451,9 +568,11 @@ func _wind() -> void:
 ## Efeito do hit; roda igual em todas as máquinas.
 func apply_hit(who: Node3D, by: Node3D, dist: float, _energy: float, weapon := "") -> void:
 	who.fall(by)
-	downed[who] = {"left": BLEED, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "trail": [], "puller": null, "say": 0.7}
+	downed[who] = {"left": BLEED, "prog": 0.0, "by": by, "dist": dist, "weapon": weapon, "from": by.p2(), "from_y": by.global_position.y, "at": clock, "trail": [], "puller": null, "say": 0.7}
 	squads[1 - who.team].forget(who)
 	feed.emit("%s caiu na própria granada" % who.nick if who == by else "%s  >  %s%s" % [by.nick, who.nick, "  (granada)" if weapon == "granada" else ""], by.team)
+	if by == player and who.team != by.team:
+		sfx.kill()
 	if who == player:
 		player_down.emit(by, dist, weapon)
 
@@ -516,6 +635,8 @@ func _physics_process(dt: float) -> void:
 	_wind()
 	_zones(dt)
 	_care(dt)
+	if maleta:
+		_case_tick(dt)
 	if client:
 		for u in respawn.keys():
 			respawn[u] = maxf(0.1, respawn[u] - dt)      # a ordem de voltar vem de quem hospeda
@@ -532,6 +653,9 @@ func _physics_process(dt: float) -> void:
 		for t in 2:
 			if points[t] >= GOAL and not over:
 				_end(t, "%d pontos" % GOAL)
+	if maleta:
+		_possess(dt)
+	if comes_back():
 		for u in respawn.keys():
 			respawn[u] -= dt
 			if respawn[u] <= 0.0:
@@ -552,8 +676,11 @@ func _physics_process(dt: float) -> void:
 		if n[0] == 0 or n[1] == 0:
 			_end(0 if n[1] == 0 and n[0] > 0 else (1 if n[0] == 0 and n[1] > 0 else -1), "Time adversário eliminado")
 	if left <= 0.0 and not over:
-		var a: float = points[0] if mode == "dominio" else float(squads[0].alive().size())
-		var b: float = points[1] if mode == "dominio" else float(squads[1].alive().size())
+		var a: float = points[0] if comes_back() else float(squads[0].alive().size())
+		var b: float = points[1] if comes_back() else float(squads[1].alive().size())
+		if mode == "posse":              # vale o que o placar mostra
+			a = floorf(a)
+			b = floorf(b)
 		_end(-1 if is_equal_approx(a, b) else (0 if a > b else 1), "Tempo esgotado")
 
 func _flag(i: int, dt: float) -> void:

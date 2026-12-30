@@ -21,7 +21,7 @@ func _buttons() -> Dictionary:
 	var w := size.x
 	var h := size.y
 	var o := {"fogo": [Vector2(w - 125, h - 175), 64.0, "ATIRAR"], "mira": [Vector2(w - 262, h - 118), 46.0, "MIRA"],
-		"recarga": [Vector2(w - 62, h - 312), 36.0, "RECAR."], "agacha": [Vector2(w - 372, h - 62), 34.0, "AGACHA"], "deita": [Vector2(w - 450, h - 62), 34.0, "DEITA"],
+		"recarga": [Vector2(w - 62, h - 312), 36.0, "RECAR."], "pula": [Vector2(w - 56, h - 56), 36.0, "PULAR"], "agacha": [Vector2(w - 372, h - 62), 34.0, "AGACHA"], "deita": [Vector2(w - 450, h - 62), 34.0, "DEITA"],
 		"esq": [Vector2(64, h - 330), 36.0, "< Q"], "dir": [Vector2(150, h - 330), 36.0, "E >"],
 		"menu": [Vector2(w - 262, 42), 30.0, "MENU"]}
 	if player.down:
@@ -34,6 +34,8 @@ func _buttons() -> Dictionary:
 		o.tag = [Vector2(w - 152, h - 302), 36.0, "TAG"]
 		if player.cls == "assault":
 			o.granada = [Vector2(w - 332, h - 312), 34.0, "GRAN. %d" % player.nades]
+		if game.holds(player):
+			o.solta = [Vector2(w - 420, h - 312), 38.0, "SOLTAR"]
 		o.placar = [Vector2(w - 332, 42), 30.0, "PLACAR"]
 		o.hop = [Vector2(w - 402, 42), 30.0, "HOP"]
 	if player.slots.size() > 1:
@@ -88,6 +90,7 @@ func _press(i: int, p: Vector2) -> void:
 				"mira": player.scoped = not player.scoped
 				"recarga": player._reload()
 				"agacha": player.set_stance("agachado")
+				"pula": player.jump()
 				"deita": player.set_stance("deitado")
 				"esq": player.t_lean = 0.0 if player.t_lean < 0.0 else -1.0
 				"dir": player.t_lean = 0.0 if player.t_lean > 0.0 else 1.0

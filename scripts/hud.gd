@@ -22,7 +22,6 @@ var mic := -1.0                  ## nível do microfone aberto na sala; -1 = sem
 var talking := {}                ## unidade -> nível da voz
 var board := RichTextLabel.new()
 var killcam := {}                ## {who, title, how}: quem acertou, para a câmera de eliminado
-var _open := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -69,7 +68,7 @@ func set_help(in_match: bool) -> void:
 	help.visible = not touch
 	_help_t = 14.0 if in_match else 1e9
 	help.text = """WASD mover   Shift correr
-C agachar   Z deitar
+C agachar   Z deitar   Espaço pular
 %s
 Roda zoom da luneta
 Shift (na luneta) prender o ar
@@ -77,7 +76,7 @@ Setas torre 0.1 mrad   0 zera torre
 R recarregar   F3 hop-up
 """ % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
 Q e E inclinam o corpo
-G granada (só Assault)
+G granada (só Assault)   B soltar a maleta
 No companheiro abatido, segure:
 T torniquete   X puxar
 F tag no adversário   Botão do meio: indicar local
@@ -119,6 +118,8 @@ func _process(dt: float) -> void:
 		if player.cls == "assault":
 			s += "   Granadas %d%s" % [player.nades, " (G)" if not touch and player.nades > 0 else ""]
 		s += "   Torniquetes %d" % player.tqs
+		if game.holds(player):
+			s += "   COM A MALETA%s" % ("" if touch else " (B solta)")
 		if player.click_e != 0.0 or player.click_w != 0.0:
 			s += "   Torre %+.1f / %+.1f mrad" % [player.click_e, player.click_w]
 	else:
@@ -147,18 +148,23 @@ func _match_text() -> void:
 	var b := game.squads[1].alive().size()
 	if game.mode == "dominio":
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\n\n" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1]]
+	elif game.maleta:
+		var h := game.maleta.holder
+		var who := "Maleta no chão" if h == null else ("Você está com a maleta" if h == player else "Maleta com %s (%s)" % [h.nick, Match.TEAMS[h.team]])
+		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\npiso %d   |   %s   |   piso %d" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1], game.floors[0], who, game.floors[1]]
 	else:
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo" % [a, int(t) / 60, int(t) % 60, b]
 	if game.player and not game.player.alive and game.respawn.has(game.player):
 		top.text += "\nVocê volta em %d s" % ceili(game.respawn[game.player])
 	if board.visible:
-		var s := "[table=6]"
-		for h in ["Jogador", "Esquadrão", "Classe", "Hits dados", "Hits levados", "Situação"]:
+		var hold := game.maleta != null
+		var s := "[table=%d]" % (7 if hold else 6)
+		for h in ["Jogador", "Esquadrão", "Classe", "Hits dados", "Hits levados"] + (["Posse"] if hold else []) + ["Situação"]:
 			s += "[cell padding=6,3,26,3][color=#9aa7b2]%s[/color][/cell]" % h
 		for q in game.squads:
 			for u in q.units:
 				var c := "#" + Match.COLORS[q.id].to_html(false)
-				for x in ["[color=%s]%s[/color]" % [c, u.nick], q.cell_of(u).name if q.cell_of(u) else "", Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths), "saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else "eliminado"))]:
+				for x in ["[color=%s]%s[/color]" % [c, u.nick], q.cell_of(u).name if q.cell_of(u) else "", Roster.CLASSES[u.cls].title, str(u.kills), str(u.deaths)] + (["%d s" % game.held.get(u, 0.0)] if hold else []) + ["saiu" if u.gone else ("em jogo" if u.alive else ("abatido" if u.down else "eliminado"))]:
 					s += "[cell padding=6,2,26,2]%s[/cell]" % x
 		board.text = s + "[/table]"
 
@@ -170,12 +176,7 @@ func _draw() -> void:
 	if not player.active or not player.alive:
 		return
 	var c := size * 0.5
-	if not player.scoped:
-		# a cruz abre com a dispersão de atirar em movimento
-		var open := tan(1.5 * Roster.move_spread(player.wep, player.unrest)) * size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5)
-		_open = lerpf(_open, open, 0.35)
-		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			draw_line(c + d * (6 + _open), c + d * (14 + _open), Color(1, 1, 1, 0.6), 1.5)
+	if not player.scoped:                # sem cruz na tela: quem quer precisão usa a mira da arma
 		return
 	if player.optic == "holo":
 		# retículo colimado: fica no eixo da mira. Anel de 65 MOA e ponto central, em tamanho real
@@ -241,6 +242,8 @@ func _match_draw() -> void:
 		var s := "Área do spawn adversário. Saia em %d" % ceili(Match.ZONE_TIME - game.zone[player])
 		draw_rect(Rect2(0, size.y * 0.30, size.x, 62), Color(0.55, 0.05, 0.03, 0.78))
 		draw_string(font, Vector2(0, size.y * 0.30 + 41), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, Color.WHITE)
+	if game.maleta:
+		_case(font, cam)
 	for i in game.flags.size():
 		var f: Dictionary = game.flags[i]
 		_flag_box(font, Vector2(size.x * 0.5 + (i - (game.flags.size() - 1) * 0.5) * 44.0, 62.0), f, 15.0)
@@ -481,6 +484,38 @@ func _flag_box(font: Font, at: Vector2, f: Dictionary, h: float) -> void:
 	draw_rect(r, Color(0, 0, 0, 0.6), false, 1.5)
 	draw_string(font, at + Vector2(-h, h * 0.45), f.id, HORIZONTAL_ALIGNMENT_CENTER, h * 2.0, int(h * 1.25), Color("15181b") if f.owner == 1 else Color.WHITE)
 
+const CASE := Color("ff8a2a")
+
+## Maleta no terreno: onde ela estava no último bip, para os dois times. Quem a carrega é avisado perto dos spawns.
+func _case(font: Font, cam: Camera3D) -> void:
+	if game.holds(player):
+		if range(2).any(func(t: int) -> bool: return player.p2().distance_to(game.base(t)) < World.ZONE_R + 8.0):
+			_text(font, Vector2(0, size.y * 0.36), "A maleta não entra no spawn: ela voltaria ao centro", 20, CASE, size.x)
+		return
+	if cam == null or player.scoped or game.bip_at == Vector2.INF:
+		return
+	var y := game.maleta.global_position.y if game.maleta.p2().distance_to(game.bip_at) < 1.0 else game.world.height(game.bip_at.x, game.bip_at.y)
+	var p := Vector3(game.bip_at.x, y + 2.6, game.bip_at.y)
+	if cam.is_position_behind(p):
+		return
+	var s := cam.unproject_position(p)
+	s.y = maxf(s.y, 150.0)
+	if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s):
+		_case_mark(s, 9.0)
+		_text(font, s + Vector2(-60, 28), "%d m" % roundi(player.p2().distance_to(game.bip_at)), 13, Color.WHITE, 120.0)
+
+## Símbolo da maleta na cor de quem está com ela; o anel se abre a cada bip.
+func _case_mark(s: Vector2, r: float) -> void:
+	var since := game.clock - game.bip_t
+	var t := game.case_team()
+	var col := Match.COLORS[t] if t >= 0 else Color.WHITE
+	if since < 0.9:
+		draw_arc(s, r + 26.0 * since, 0, TAU, 32, Color(CASE, 1.0 - since / 0.9), 3.0, true)
+	var on := clampf(1.3 - since * 0.35, 0.45, 1.0)      # apaga aos poucos até o próximo bip
+	draw_rect(Rect2(s - Vector2(r, r * 0.6), Vector2(r * 2.0, r * 1.4)), Color(CASE, on))
+	draw_rect(Rect2(s - Vector2(r, r * 0.6), Vector2(r * 2.0, r * 1.4)), Color(col, on), false, 2.0)
+	draw_rect(Rect2(s - Vector2(r * 0.4, r), Vector2(r * 0.8, r * 0.4)), Color(col, on), false, 2.0)
+
 ## Mapa girado com o jogador: companheiros e adversários com tag.
 func _minimap(font: Font) -> void:
 	var r := 104.0
@@ -526,6 +561,8 @@ func _minimap(font: Font) -> void:
 	if game.mode == "dominio":
 		for f in game.flags:
 			_flag_box(font, to.call(f.pos), f, 8.0)
+	if game.maleta and game.bip_at != Vector2.INF:
+		_case_mark(to.call(game.bip_at), 7.0)
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:
 			var p: Vector2 = to.call(u.p2())

@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 19
+const VERSION := 21
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -218,6 +218,9 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				var v := _v3(d.get("v"))
 				if p.is_finite() and v.is_finite() and v.length() < 25.0 and p.distance_to(u.global_position) < 5.0:
 					game.throw_nade(u, p, v, game.clock - float(d.get("c", 0.0)), u.id * 1000 + posmod(int(d.get("k", 0)), 1000))
+		"solta":
+			if game and game.peers.has(peer):
+				game.drop_case(game.peers[peer])
 		"mark":
 			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
 				_mark(game.peers[peer].squad, Vector2(d.x, d.y))
@@ -264,13 +267,13 @@ func _from_host(d: Dictionary) -> void:
 		"bled":
 			if game:
 				var who: Node3D = game.units[int(d.a)]
-				if game.mode == "dominio":
+				if game.comes_back():
 					game.respawn[who] = Match.BLED_BACK
 				game.apply_bleed(who)
 		"out":
 			if game:
 				var u: Node3D = game.units[int(d.a)]
-				if game.mode == "dominio":
+				if game.comes_back():
 					game.respawn[u] = float(d.r)
 				game.apply_out(u)
 		"rev":
@@ -290,6 +293,10 @@ func _from_host(d: Dictionary) -> void:
 		"boom":
 			if game:
 				game.burst(int(d.k), game.units[int(d.a)], _v3(d.p), int(d.s), maxf(0.0, game.clock - float(d.c)))
+		"mala":
+			if game and game.maleta:
+				var i := int(d.a)
+				game.move_case(str(d.k), game.units[i] if i >= 0 else null, _v3(d.p))
 		"near":
 			if game:
 				game.too_close.emit(game.player, float(d.m))
@@ -324,6 +331,9 @@ func tag(u: Node3D) -> void:
 	game.player.squad.tag(u)
 	if role == "client":
 		_json("host", {"t": "tag", "i": u.id})
+
+func drop_case() -> void:
+	_json("host", {"t": "solta"})
 
 func mark(p: Vector2) -> void:
 	_mark(game.player.squad, p)
@@ -362,6 +372,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 		g.bled.connect(func(who: Node3D) -> void: _all({"t": "bled", "a": who.id}))
 		g.out_called.connect(func(u: Node3D) -> void: _all({"t": "out", "a": u.id, "r": snappedf(g.back_time(u.team, u.p2()), 0.1)}))
 		g.revived.connect(func(u: Node3D, p: Vector2) -> void: _all({"t": "rev", "a": u.id, "x": p.x, "y": p.y}))
+		g.case_moved.connect(func(k: String, u: Node3D, p: Vector3) -> void: _all({"t": "mala", "k": k, "a": u.id if u else -1, "p": _a3(p)}))
 		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
 		g.too_close.connect(func(by: Node3D, m: float) -> void:
@@ -543,8 +554,9 @@ func _snap(team: int) -> PackedByteArray:
 	b.put_u8(1)
 	b.put_float(game.clock)
 	b.put_u16(roundi(maxf(0.0, game.left)))
-	b.put_u16(roundi(game.points[0] * 10.0))
-	b.put_u16(roundi(game.points[1] * 10.0))
+	for t in 2:                          # para baixo: o placar mostra o mesmo inteiro em todas as máquinas
+		b.put_u16(floori(game.points[t] * 10.0 + 1e-3))
+		b.put_u8(game.floors[t] / Match.STEP)
 	b.put_u8(game.flags.size())
 	for f in game.flags:
 		b.put_8(f.owner)
@@ -587,13 +599,18 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	var fresh := t > _last                 # o canal rápido pode entregar fora de ordem
 	_last = maxf(_last, t)
 	var left := b.get_u16()
-	var pts := [b.get_u16() / 10.0, b.get_u16() / 10.0]
+	var pts := []
+	var low := []
+	for i in 2:
+		pts.append(b.get_u16() / 10.0)
+		low.append(b.get_u8() * Match.STEP)
 	var fl := []
 	for i in b.get_u8():
 		fl.append([b.get_8(), b.get_8() / 100.0])
 	if fresh and not game.over:
 		game.left = left
 		game.points = pts
+		game.floors = low
 		for i in mini(fl.size(), game.flags.size()):
 			game.flags[i].prog = fl[i][1]
 			if fl[i][0] != game.flags[i].owner:

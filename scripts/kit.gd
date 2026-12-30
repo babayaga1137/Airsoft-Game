@@ -118,6 +118,9 @@ static func gun(cls: String, shadow := true) -> Node3D:
 static func muzzle_z(cls: String) -> float:
 	return {"assault": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80, "pistol": -0.17}[cls]
 
+## Altura do eixo do cano no modelo.
+const BORE := {"assault": 0.018, "dmr": 0.018, "support": 0.03, "sniper": 0.025, "pistol": 0.011}
+
 ## Massa de mira com abas de proteção; a ponta fica na altura `y1`.
 static func _front(k: Kit, y0: float, y1: float, z: float, wing: float) -> void:
 	k.box(Vector3(0.0034, y1 - y0, 0.004), Vector3(0, (y0 + y1) * 0.5, z), BLACK)

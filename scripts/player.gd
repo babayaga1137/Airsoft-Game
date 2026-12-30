@@ -9,6 +9,8 @@ const SWAY := {"em pé": 2.6, "agachado": 1.2, "deitado": 0.35}      # mrad
 const SPEED := {"em pé": 3.2, "agachado": 1.6, "deitado": 0.5}
 const BASE_FOV := 70.0
 const HIP := Vector3(0.16, -0.17, -0.40)
+const HIP_ZERO := 20.0      ## m: sem mirar, a BB sai do cano e cruza o centro da tela a esta distância
+const AIR_UNREST := 5.0     ## atirar no ar dispersa como correr, m/s
 
 var load_: Loadout
 # campos comuns a Player e Bot
@@ -90,6 +92,13 @@ var _noise := FastNoiseLite.new()
 var _agit := 0.0
 var _recoil := 0.0
 var _steps := Steps.new()
+var _vault := {}            ## transposição em curso: {a, to, top, t, dur, v}
+var _air_t := 0.0           ## s no ar
+var _jump_y := 0.0          ## chão de onde pulou
+var _reach_t := 0.0         ## s depois do pulo em que ainda agarra um obstáculo à frente
+var _press_t := 0.0         ## espaço apertado um instante antes de tocar o chão ainda vale
+var _land_t := 0.0          ## s até poder pular de novo
+var _dip := 0.0             ## a visão abaixa um pouco na queda
 
 func _ready() -> void:
 	set_meta("kind", "corpo")
@@ -252,7 +261,7 @@ func side(h: float) -> Vector3:
 func _lean_tick(dt: float, run: bool) -> void:
 	_lean_prev = lean
 	var want := 0.0
-	if active and not run:
+	if active and not run and _vault.is_empty():
 		want = clampf(float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q)) + t_lean, -1.0, 1.0)
 	if want != 0.0:
 		var q := PhysicsShapeQueryParameters3D.new()
@@ -322,6 +331,10 @@ func fall(_by: Node3D) -> void:
 	sfx.play("hit", cam.global_position)
 
 func _drop_all() -> void:
+	if alive and airborne():
+		global_position = Vault.settle(get_world_3d().direct_space_state, world, _vault.a.lerp(_vault.to, roundf(_vault.t / _vault.dur)) if not _vault.is_empty() else global_position)
+		_prev = global_position
+	_still()
 	alive = false
 	calm_down()
 	act = 0
@@ -350,6 +363,85 @@ func stand() -> void:
 	collision_layer = 2
 	_prev = global_position
 
+func _still() -> void:
+	_vault = {}
+	_air_t = 0.0
+	_reach_t = 0.0
+	_land_t = 0.0
+	_press_t = 0.0
+	_dip = 0.0
+
+func airborne() -> bool:
+	return not _vault.is_empty() or _air_t > 0.05
+
+## Espaço: levanta se está deitado, passa por cima do que houver logo à frente ou pula.
+func jump() -> void:
+	if not alive or act != 0 or not _vault.is_empty():
+		return
+	if airborne() or _land_t > 0.0 or not is_on_floor():
+		if _press_t <= 0.0:
+			_press_t = 0.12
+		return
+	_press_t = 0.0
+	if stance == "deitado":
+		if Vault.room(get_world_3d().direct_space_state, global_position, 1.75):
+			set_stance("em pé")
+		return
+	_jump_y = global_position.y
+	if _try_vault():
+		return
+	if stance == "agachado":
+		if not Vault.room(get_world_3d().direct_space_state, global_position, 1.75):
+			return
+		set_stance("em pé")
+	velocity.y = Vault.JUMP
+	_reach_t = 0.6
+	_air_t = 0.06
+
+## Direção: a do movimento, se for para a frente; parado, a do olhar.
+func _try_vault() -> bool:
+	var f := -Basis(Vector3.UP, yaw).z
+	var v := Vector3(velocity.x, 0, velocity.z)
+	var d := v.normalized() if v.length() > 0.8 else f
+	if d.dot(f) < 0.5:
+		return false
+	var o := Vault.find(get_world_3d().direct_space_state, global_position, d, _jump_y, shape.height, v.length() * 0.06)
+	if o.is_empty():
+		return false
+	var h: float = o.top - _jump_y
+	o.a = global_position
+	o.t = 0.0
+	o.dur = (0.36 + 0.26 * h + 0.12 * o.deep) / sqrt(Roster.CLASSES[cls].speed)
+	o.v = d * minf(v.length(), 3.0)
+	_vault = o
+	scoped = false
+	_burst = 0
+	velocity = Vector3.ZERO
+	sfx.step(world.surface(p2(), global_position.y), global_position + Vector3.UP * 0.4, 0.0)
+	return true
+
+## Sobe, passa por cima e desce. O caminho já foi conferido em Vault.find.
+func _vault_tick(dt: float) -> void:
+	_vault.t += dt
+	var s: float = clampf(_vault.t / _vault.dur, 0.0, 1.0)
+	var a: Vector3 = _vault.a
+	var b: Vector3 = _vault.to
+	var p := a.lerp(b, smoothstep(0.05, 1.0, s) * 0.5 + s * 0.5)
+	var over: float = maxf(_vault.top + 0.04, a.y)
+	p.y = lerpf(a.y, over, smoothstep(0.0, 0.42, s)) if s < 0.55 else lerpf(over, b.y, smoothstep(0.55, 1.0, s))
+	velocity = (p - global_position) / dt       # os outros e a dispersão veem o movimento real
+	global_position = p
+	scoped = false
+	_air_t += dt
+	if s >= 1.0:
+		velocity = _vault.v
+		_vault = {}
+		_landed(0.5)
+
+func _landed(k: float) -> void:
+	_land_t = 0.25
+	_dip = maxf(_dip, 0.10 * k)
+
 ## Abatido do time na mira e ao alcance da mão.
 func care_target() -> Node3D:
 	if squad == null or not alive:
@@ -372,7 +464,7 @@ func care_target() -> Node3D:
 ## T aplica o torniquete, X puxa: só enquanto a tecla estiver apertada.
 func _care_tick() -> void:
 	var want := 0
-	if active and squad:
+	if active and squad and not airborne():
 		if Input.is_physical_key_pressed(KEY_T) or t_care == 1:
 			want = 1
 		elif Input.is_physical_key_pressed(KEY_X) or t_care == 2:
@@ -389,6 +481,7 @@ func _care_tick() -> void:
 		reload_t = 0.0
 
 func revive(p: Vector2) -> void:
+	_still()
 	alive = true
 	down = false
 	calm_down()
@@ -454,10 +547,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_Z: if not ev.echo: set_stance("deitado")
 			KEY_R: if not ev.echo: _reload()
 			KEY_G: if not ev.echo: throw_nade()
+			KEY_SPACE: if not ev.echo: jump()
 
 ## Granada: sai na direção da mira, um pouco para cima.
 func throw_nade() -> void:
-	if squad == null or not alive or nades <= 0 or _throw_t > 0.0 or reload_t > 0.0 or act != 0:
+	if squad == null or not alive or nades <= 0 or _throw_t > 0.0 or reload_t > 0.0 or act != 0 or not _vault.is_empty():
 		return
 	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, minf(pitch + Nade.LOFT, 1.4))
 	var a := cam.global_position
@@ -524,24 +618,42 @@ func _physics_process(dt: float) -> void:
 		var f := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
 		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		dir = (Basis(Vector3.UP, yaw) * Vector3(s + t_move.x, 0, -f + t_move.y)).limit_length(1.0)
-		run = (Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -0.5) and not scoped and stance == "em pé" and act == 0
+		run = (Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -0.5) and not scoped and stance == "em pé" and act == 0 and not (squad and squad.game.holds(self))      # com a maleta não se corre
 	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0) * Roster.CLASSES[cls].speed
 	_lean_tick(dt, run)
 	sp *= 1.0 - 0.4 * absf(lean)
 	sp *= [1.0, 0.0, Match.DRAG_PACE][act]
-	velocity.x = move_toward(velocity.x, dir.x * sp, 18 * dt)
-	velocity.z = move_toward(velocity.z, dir.z * sp, 18 * dt)
-	velocity.y = velocity.y - 9.8 * dt if not is_on_floor() else -0.5
 	# anda com o corpo reto; a cápsula que recebe os hits acompanha a inclinação
 	col.transform = Transform3D(Basis(), Vector3.UP * shape.height * 0.5)
-	move_and_slide()
+	_land_t = maxf(0.0, _land_t - dt)
+	_press_t = maxf(0.0, _press_t - dt)
+	_reach_t = maxf(0.0, _reach_t - dt)
+	if not _vault.is_empty():
+		_vault_tick(dt)
+	elif not (_reach_t > 0.0 and dir.length() > 0.3 and _try_vault()):      # pulou andando: ainda agarra o obstáculo
+		var rising := _reach_t > 0.0 and velocity.y > 0.0
+		var grip := 18.0 if is_on_floor() and not rising else 4.0      # no ar quase não se muda de direção
+		velocity.x = move_toward(velocity.x, dir.x * sp, grip * dt)
+		velocity.z = move_toward(velocity.z, dir.z * sp, grip * dt)
+		velocity.y = velocity.y - 9.8 * dt if not is_on_floor() or rising else -0.5
+		var fall_v := -velocity.y
+		move_and_slide()
+		if rising or not is_on_floor():
+			_air_t += dt
+		else:
+			if _air_t > 0.2:
+				_landed(clampf(fall_v / 5.0, 0.3, 1.0))
+			_reach_t = 0.0
+			_air_t = 0.0
+			if _press_t > 0.0:
+				jump()
 	if absf(lean) > 0.01:
 		var off := side(eye)
 		var ax := Vector3(off.x, shape.height, off.z).normalized()
 		col.transform = Transform3D(Basis(Quaternion(Vector3.UP, ax)), ax * shape.height * 0.5)
 	move_speed = Vector2(velocity.x, velocity.z).length()
 	speed = move_speed
-	unrest = maxf(speed, unrest - Roster.SETTLE * dt)
+	unrest = maxf(maxf(speed, AIR_UNREST) if airborne() else speed, unrest - Roster.SETTLE * dt)
 	_throw_t = maxf(0.0, _throw_t - dt)
 	_steps.tick(self, bbs, world, sfx, dt)
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
@@ -566,7 +678,7 @@ func _physics_process(dt: float) -> void:
 	if _clicked:
 		_clicked = false
 		_trigger_used = false
-	if _throw_t > 0.0 or act != 0:
+	if _throw_t > 0.0 or act != 0 or not _vault.is_empty():      # as mãos estão ocupadas
 		trig = false
 		_burst = 0
 	if load_.fire_mode == "burst":
@@ -591,7 +703,8 @@ func _process(dt: float) -> void:
 		_aim(dt)
 
 func _aim(dt: float) -> void:
-	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 7.0))
+	_dip = move_toward(_dip, 0.0, dt * 0.35)
+	eye = lerpf(eye, EYE[stance] - _dip if _vault.is_empty() else minf(EYE[stance], 1.15), minf(1.0, dt * 7.0))
 	# a física roda a 60 Hz; a câmera interpola para telas mais rápidas
 	cam.position = (_prev - global_position) * (1.0 - Engine.get_physics_interpolation_fraction()) + Vector3.UP * eye
 	var ln := lerpf(_lean_prev, lean, Engine.get_physics_interpolation_fraction())
@@ -607,7 +720,7 @@ func _aim(dt: float) -> void:
 	# sobe em uns 50 ms e volta em uns 0,4 s
 	_jolt_to *= exp(-dt * 2.8)
 	_jolt = _jolt.lerp(_jolt_to, 1.0 - exp(-dt * 28.0))
-	cam.rotation = Vector3(pitch + sx + _recoil + _jolt.x, yaw + sy + _jolt.y, -ln * 0.11)
+	cam.rotation = Vector3(pitch + sx + _recoil + _jolt.x, yaw + sy + _jolt.y, -ln * 0.11 + (sin(PI * minf(1.0, _vault.t / _vault.dur)) * 0.07 if not _vault.is_empty() else 0.0))
 	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
 	var z := (1.1 if optic == "scope" else zoom) if scoped else 1.0
 	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))
@@ -626,7 +739,7 @@ func _gun_pose(dt: float) -> void:
 	var to := HIP
 	if scoped:
 		to = aim_pos()
-	elif act != 0:                       # as mãos estão no companheiro
+	elif act != 0 or not _vault.is_empty():      # as mãos estão no companheiro ou no obstáculo
 		to = HIP + Vector3(0.05, -0.30, 0.08)
 	elif move_speed > 4.0:
 		to = HIP + Vector3(0.02, -0.05, 0.03)
@@ -650,28 +763,47 @@ func _gun_pose(dt: float) -> void:
 		bolt.position.z = 0.075 * smoothstep(0.2, 0.45, g) * (1.0 - smoothstep(0.55, 0.8, g))
 		bolt.rotation.z = lift * 0.9
 
+## Boca do cano como aparece na tela, na base da câmera.
+func _tip() -> Vector3:
+	return gun.transform * Vector3(0.0, Kit.BORE[wep], Kit.muzzle_z(wep))
+
+## 0: arma no quadril; 1: na linha de mira.
+func _aimed() -> float:
+	if not scoped:
+		return 0.0
+	var a := aim_pos()
+	return smoothstep(0.0, 0.9, 1.0 - gun.position.distance_to(a) / HIP.distance_to(a))
+
 func barrel() -> Basis:
 	# a cabeça tomba, mas a arma fica nivelada: hop inclinado desviaria a BB para o lado
-	var b := _level()
-	b = b.rotated(b.x, (load_.zero_elev + click_e) * 1e-3)
-	return b.rotated(_level().y, -click_w * 1e-3)
+	var n := _level()
+	var up := (load_.zero_elev + click_e) * 1e-3
+	var turn := -click_w * 1e-3
+	var k := 1.0 - _aimed()
+	if k > 0.0:                          # do quadril: do cano até o centro da tela, a HIP_ZERO m
+		var t := n.inverse() * (cam.global_basis * _tip())
+		up += k * atan((-t.y - load_.sight_height) / HIP_ZERO)
+		turn += k * atan(t.x / HIP_ZERO)
+	return n.rotated(n.x, up).rotated(n.y, turn)
 
 func _level() -> Basis:
 	return (cam.global_basis * Basis(Vector3.BACK, -cam.rotation.z)).orthonormalized()
 
+## De onde sai a BB: sem mirar, da ponta visível do cano; mirando, logo abaixo da linha de mira, que é onde o zero foi calculado.
 func muzzle() -> Vector3:
 	var o := cam.global_position
-	var m := o - cam.global_basis.z * 0.45 - _level().y * load_.sight_height
-	# encostado numa parede fina, o cano não passa para o outro lado
-	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, m, 1))
+	var m := (cam.global_transform * _tip()).lerp(o - cam.global_basis.z * 0.45 - _level().y * load_.sight_height, _aimed())
+	# encostado numa parede fina ou em alguém, o cano não passa para o outro lado
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, m, 3, [get_rid()]))
 	return m if h.is_empty() else o.lerp(h.position, 0.8)
 
 func shoot() -> void:
 	ammo -= 1
 	# só a rajada compensa a fração de quadro; no semi e no ferrolho o intervalo é um mínimo
 	cooldown = load_.cycle + (minf(cooldown, 0.0) if load_.fire_mode in ["auto", "burst"] else 0.0)
-	var s := bbs.fire(load_, muzzle(), barrel(), self, true, global_position.y)
+	var from := muzzle()
+	var s := bbs.fire(load_, from, barrel(), self, true, global_position.y)
 	gun.position.z += 0.012 if load_.fire_mode in ["auto", "burst"] else (0.012 if scoped else 0.03)
 	_recoil += 0.0016 if wep == "support" and stance == "em pé" else 0.0006
-	sfx.shot(wep, muzzle())
+	sfx.shot(wep, from)
 	fired.emit(s)

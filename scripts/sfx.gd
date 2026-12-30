@@ -13,6 +13,7 @@ var _last := -1
 var _foot := 0
 var _take := 0
 var _t := 0.0
+var _kill_t := 0.0               ## quando pode tocar o próximo som de abate
 var _queue: Array = []
 var _voices: Array[AudioStreamPlayer3D] = []
 var _v := 0
@@ -33,6 +34,7 @@ func _ready() -> void:
 	for i in 3:
 		_s["folha%d" % i] = load("res://audio/folha_%d.wav" % (i + 1))
 	_s["uav"] = _make(0.22, func(t: float) -> float: return sin(t * TAU * (1250.0 if t < 0.09 else 1670.0)) * minf(1.0, t * 200.0) * exp(-fmod(t, 0.09) * 14.0) * minf(1.0, (0.22 - t) * 30.0) * 0.5)
+	_s["bip"] = _make(0.26, func(t: float) -> float: return sin(t * TAU * 2350.0) * (1.0 if fmod(t, 0.15) < 0.09 else 0.0) * minf(1.0, fmod(t, 0.15) * 400.0) * minf(1.0, maxf(0.0, 0.09 - fmod(t, 0.15)) * 400.0) * 0.5)
 	_s["ferrolho"] = load("res://audio/ferrolho.wav")
 	_s["vazio_aeg"] = load("res://audio/vazio_aeg.wav")
 	_s["pistola"] = _make(0.13, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 45) * 0.6 + sin(t * 1500) * exp(-t * 30) * 0.4)
@@ -40,7 +42,8 @@ func _ready() -> void:
 	_s["papel"] = _make(0.05, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 110) * 0.6)
 	_s["madeira"] = _make(0.08, func(t: float) -> float: return sin(t * 3900) * exp(-t * 70) * 0.8)
 	_s["corpo"] = _make(0.09, func(t: float) -> float: return sin(t * 900) * exp(-t * 50) * 0.9)
-	_s["granada"] = _make(0.55, func(t: float) -> float: return clampf((randf() * 2 - 1) * (exp(-t * 60) * 1.4 + exp(-t * 11) * 0.35) + sin(TAU * (95.0 * t - 60.0 * t * t)) * exp(-t * 13) * 0.9, -1, 1))
+	_s["granada"] = _crack()
+	_s["abate"] = _confirm()
 	_s["quica"] = _make(0.09, func(t: float) -> float: return (sin(t * 7200) * 0.5 + sin(t * 2300) * 0.6) * exp(-t * 60))
 	_s["pino"] = _make(0.12, func(t: float) -> float: return (sin(t * 31000) * 0.5 + (randf() * 2 - 1) * 0.4) * (exp(-t * 90) + 0.7 * exp(-absf(t - 0.06) * 200)) * 0.6)
 	_s["zunido"] = _make(0.14, func(t: float) -> float: return (randf() * 2 - 1) * exp(-pow((t - 0.05) * 30, 2)) * 0.5)
@@ -88,15 +91,46 @@ func set_volume(a: float, b: float) -> void:
 	else:
 		AudioServer.set_bus_volume_db(0, linear_to_db(pow(a / 0.7, 2.0)))
 
-func _make(dur: float, f: Callable) -> AudioStreamWAV:
-	var n := int(dur * 22050)
+## Granada: estalo seco e agudo. Quase tudo acima de 2 kHz, com só um toque de corpo para não soar como um clique.
+func _crack() -> AudioStreamWAV:
+	var hiss := _hiss()
+	return _make(0.32, func(t: float) -> float:
+		var n: float = hiss.call()
+		var ring := sin(t * TAU * 3400.0) * 0.5 + sin(t * TAU * 5250.0) * 0.4 + sin(t * TAU * 7900.0) * 0.25
+		return tanh(n * (2.6 * exp(-t * 260.0) + 0.22 * exp(-t * 24.0)) + ring * exp(-t * 95.0) * 1.1 + sin(t * TAU * 210.0) * exp(-t * 60.0) * 0.35) * 0.95, 44100)
+
+## Abate confirmado, no estilo dos jogos de tiro e feito do zero: tique, estalo metálico 45 ms depois e uma batida grave curta.
+func _confirm() -> AudioStreamWAV:
+	var hiss := _hiss()
+	return _make(0.34, func(t: float) -> float:
+		var n: float = hiss.call()
+		var u := t - 0.045
+		var y := n * exp(-t * 520.0) * 0.9 + sin(t * TAU * 3100.0) * exp(-t * 240.0) * 0.4
+		if u > 0.0:
+			var metal := sin(u * TAU * 2350.0) * 0.42 + sin(u * TAU * 3725.0) * 0.34 + sin(u * TAU * 5480.0) * 0.24 * exp(-u * 12.0) + sin(u * TAU * 7310.0) * 0.14 * exp(-u * 20.0)
+			y += n * exp(-u * 210.0) * 1.5 + metal * exp(-u * 21.0) + sin(TAU * (95.0 * u + 1.9 * (1.0 - exp(-u * 45.0)))) * exp(-u * 26.0) * 0.6
+		return tanh(y * 1.25) * 0.9 * minf(1.0, (0.34 - t) * 60.0), 44100)
+
+## Chiado só com agudos, sempre igual.
+func _hiss() -> Callable:
+	var r := RandomNumberGenerator.new()
+	r.seed = 11
+	var q := [0.0, 0.0]               # amostra anterior e filtro: a energia fica entre 2 e 9 kHz, onde o ouvido é mais sensível
+	return func() -> float:
+		var x := r.randf_range(-1.0, 1.0)
+		q[1] += ((x - q[0]) - q[1]) * 0.42
+		q[0] = x
+		return q[1] * 1.3
+
+func _make(dur: float, f: Callable, rate := 22050) -> AudioStreamWAV:
+	var n := int(dur * rate)
 	var d := PackedByteArray()
 	d.resize(n * 2)
 	for i in n:
-		d.encode_s16(i * 2, int(clampf(f.call(i / 22050.0), -1, 1) * 32000))
+		d.encode_s16(i * 2, int(clampf(f.call(i / float(rate)), -1, 1) * 32000))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = 22050
+	w.mix_rate = rate
 	w.data = d
 	return w
 
@@ -118,6 +152,15 @@ func shout(pos: Vector3) -> void:
 	_last = i
 	play("morto%d" % i, pos)
 
+## Você derrubou um adversário. Toca no centro, sem distância nem atraso; dois de uma vez saem em sequência.
+func kill() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var at := maxf(_t, _kill_t)
+	_kill_t = at + 0.12
+	play("abate", cam.global_position, 0.0, at - _t)
+
 ## Pedido de socorro: cada pessoa tem a sua voz; r sorteia a frase e a tomada.
 func cry(who: int, r: int, pos: Vector3) -> void:
 	play("socorro%d" % (who % CRIES * 4 + absi(r) % 4), pos)
@@ -138,8 +181,8 @@ const FAR := 130.0
 const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
 	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "socorro": -11.0, "torniquete": -18.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
 	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
-	"moita": -20.0, "folha": -24.0, "uav": -20.0,
-	"granada": -4.0, "quica": -20.0, "pino": -22.0}
+	"moita": -20.0, "folha": -24.0, "uav": -20.0, "bip": -15.0,
+	"granada": -4.0, "abate": -9.0, "quica": -20.0, "pino": -22.0}
 const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
 const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 

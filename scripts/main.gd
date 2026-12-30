@@ -110,6 +110,7 @@ func _pad_act(id: String) -> void:
 			menu_title.text = "AirsoftSim"
 			_show_menu(true)
 		"tag": _tag()
+		"solta": _drop_case()
 		"hop": _toggle_hop()
 		"placar": hud.board.visible = not hud.board.visible
 
@@ -364,7 +365,8 @@ func start(m: String, cfg := {}) -> void:
 		game.too_close.connect(func(by: Node3D, _med: float) -> void:
 			if by == player:
 				hud.say("Não valeu: perto demais. Use a pistola (2)", 2.5))
-		hud.say("Tome e segure os três pontos" if game.mode == "dominio" else "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower(), 5)
+		game.case_moved.connect(_case_moved)
+		hud.say({"dominio": "Tome e segure os três pontos", "posse": "Pegue a maleta e segure com o seu time"}.get(game.mode, "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower()), 5)
 	_update_active()
 
 # ---------- sala com código ----------
@@ -508,6 +510,20 @@ func _stats() -> void:
 	group = "Grupo a %d m   %d tiros   dispersão extrema %.1f cm (%.1f MOA)   raio médio %.1f cm   centro %+.1f / %+.1f cm" % [
 		world.paper_dist, holes.size(), es * 100, es / world.paper_dist * 3437.75, mr * 100, c.x * 100, c.y * 100]
 
+func _case_moved(kind: String, who: Node3D, _p: Vector3) -> void:
+	if who == player and kind == "pega":
+		hud.say("Você está com a maleta. %s solta" % ("O botão SOLTAR" if pad else "B"), 3.5)
+	elif who == player and kind == "volta":
+		hud.say("A maleta não entra no spawn: voltou ao centro", 3.5)
+
+## B: solta a maleta. Na sala, quem hospeda confirma.
+func _drop_case() -> void:
+	if game and game.holds(player) and player.alive and not player.airborne():
+		if net.role == "client":
+			net.drop_case()
+		else:
+			game.drop_case(player)
+
 ## Abatido: continua vendo pelos próprios olhos até ser socorrido ou eliminado.
 func _player_down(_by: Node3D, _dist: float, _weapon: String) -> void:
 	hop.visible = false
@@ -555,7 +571,7 @@ const BACK := 3.4                ## m: câmera atrás de quem é seguido
 func _spectate(dt: float) -> void:
 	_out_t += dt
 	var u: Node3D = _killer if is_instance_valid(_killer) and not _killer.gone else null
-	if u and not u.alive and game.mode != "dominio":
+	if u and not u.alive and not game.comes_back():
 		u = null                         # na Eliminação ninguém volta: passa para um companheiro
 	if u == null:
 		hud.killcam = {}
@@ -635,6 +651,7 @@ func _input(ev: InputEvent) -> void:
 		KEY_T when game == null: bbs.show_trail = not bbs.show_trail
 		KEY_G when game == null: follow = not follow
 		KEY_B when game == null: _rangefinder()
+		KEY_B when player.active: _drop_case()
 		KEY_X: _new_paper(world.paper_dist)
 		KEY_PAGEUP: _new_paper(minf(world.paper_dist + 5, 110))
 		KEY_PAGEDOWN: _new_paper(maxf(world.paper_dist - 5, 10))
