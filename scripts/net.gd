@@ -10,7 +10,7 @@ signal finished                          ## partida acabou, de volta ao saguão
 signal class_denied                      ## outra pessoa pegou antes a classe escolhida para a volta
 signal closed(why: String)
 
-const VERSION := 26
+const VERSION := 27
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
