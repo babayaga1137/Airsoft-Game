@@ -8,7 +8,7 @@ func ok(c, t):
 	if not c: bad += 1
 	print("OK     " if c else "FALHA  ", t)
 func open(sd, place, n):
-	var c = m.setup.cfg.duplicate(); c.merge({"place": place, "allies": n, "foes": n, "cls": "assault", "map": "medio", "seed": sd, "mode": "dominio", "watch": true}, true)
+	var c = m.setup.cfg.duplicate(); c.skill = "Veterano"; c.merge({"place": place, "allies": n, "foes": n, "cls": "assault", "map": "medio", "seed": sd, "mode": "dominio", "watch": true}, true)
 	m.start("mata", c); await w(3)
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false

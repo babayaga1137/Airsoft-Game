@@ -34,7 +34,7 @@ func key(k, on):
 	Input.parse_input_event(e)
 
 func begin(mode := "dominio"):
-	var cc = m.setup.cfg.duplicate()
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"
 	cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": 7, "mode": mode}, true)
 	m.start("mata", cc)
 	await w(5)
@@ -447,7 +447,7 @@ func room():
 	pb.mine = "amigo"
 	a.net._js = pa
 	b.net._js = pb
-	var cc = a.setup.cfg.duplicate()
+	var cc = a.setup.cfg.duplicate(); cc.skill = "Veterano"
 	cc.merge({"allies": 2, "foes": 2, "cls": "assault", "map": "pequeno", "mode": "dominio"}, true)
 	a.net.create("A", cc)
 	b.net.cfg = cc.duplicate()

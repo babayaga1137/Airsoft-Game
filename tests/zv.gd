@@ -13,7 +13,7 @@ func _ready():
 	add_child(m); await w(5)
 	m.setup.cfg.merge({"allies": 0, "foes": 1, "cls": "dmr"}, true)
 	m.menu.visible = false
-	var cc = m.setup.cfg.duplicate(); cc.map = "medio"; cc.seed = 7; m.start("mata", cc)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.map = "medio"; cc.seed = 7; m.start("mata", cc)
 	await w(10)
 	var p = m.player; p.active = true; p.free_look = true
 	var g = m.game; for u in g.squads[1].units: u.set_physics_process(false); u.global_position = Vector3(0, 90, 0)

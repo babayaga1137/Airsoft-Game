@@ -17,7 +17,7 @@ func open(kinds: Array, size := "medio", bots := [2, 3]):
 		seed(s); var t = World.new(); t.mode = "mata"; t.map_seed = s; t._hills.seed = s; t._hills.frequency = 0.012; t._plan({"map": size})
 		var hit = t.flags[1].kind == kinds[0] and (kinds.size() < 2 or t.flags[0].kind == kinds[1]); t.free()
 		if hit:
-			var cc = m.setup.cfg.duplicate(); cc.merge({"allies": bots[0], "foes": bots[1], "cls": "assault", "map": size, "seed": s}, true); m.start("mata", cc); await w(6); return s
+			var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": bots[0], "foes": bots[1], "cls": "assault", "map": size, "seed": s}, true); m.start("mata", cc); await w(6); return s
 func find(k): for b in m.world.builds: if b.kind == k: return b
 func at(b, x, z): return b.to_world(Vector2(x, z))
 ## anda com W do ponto a na direção de b e devolve o caminho
@@ -35,7 +35,7 @@ func _ready():
 	# 1. todo mapa: espelhado, postos alcançáveis, chão desenhado igual ao calculado
 	var worst = 0.0; var shut = 0; var npost = 0; var asym = 0; var gap = 0.0; var few = 99
 	for s in range(1, 9):
-		var size = ["pequeno", "medio", "grande", "enorme"][s % 4]; var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 1, "foes": 1, "map": size, "seed": s}, true)
+		var size = ["pequeno", "medio", "grande", "enorme"][s % 4]; var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 1, "foes": 1, "map": size, "seed": s}, true)
 		m.start("mata", cc); await w(3); var wd = m.world; var nav = m.game.nav; few = mini(few, wd.builds.size())
 		for i in range(-Nav.LIM + 2, Nav.LIM - 1, 1): for j in range(0, Nav.LIM - 1, 3): if nav.grid.is_point_solid(Vector2i(i, j)) != nav.grid.is_point_solid(Vector2i(-i, -j)): asym += 1
 		for k in wd.posts:

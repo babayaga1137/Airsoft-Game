@@ -144,11 +144,11 @@ Ricochete não conta como hit. Fogo amigo é opcional.
   - Quem suprime atira até 14 s depois do último contato (Support 18, DMR 6, Sniper 4); quem segura uma posição, até 8 (14, 5 e 4). Guarda um carregador para quando vir alguém. Valores arbitrados em `Bot.BLIND`. Teste: `tests/za.tscn`.
 - Não atira com companheiro na linha.
 
-**Dificuldade**: Recruta, Veterano e Elite dão a todos os bots a mesma habilidade (erro de mira, reação, visão, recuperação da supressão, leitura do vento e rapidez do giro). Teste: `tests/zl.tscn`.
+**Dificuldade**: o jogo só tem a Realista. Recruta, Veterano e Elite saíram do menu e ficam como régua e para testes: dão a todos os bots a mesma habilidade (erro de mira, reação, visão, recuperação da supressão, leitura do vento e rapidez do giro). Teste: `tests/zl.tscn`.
 - **Realista**: cada bot sorteia a sua numa curva normal, com média no Veterano. Metade fica perto dele, uns 5% abaixo do Recruta e uns 5% acima do Elite; ninguém passa de 2 desvios. O sorteio não equilibra os times. Desvio arbitrado (`Roster.REAL_SD`).
 - **Highlander**, só na Realista: 1 ou 2 bots por time (no máximo 1 com menos de 4 bots), sorteados à parte da habilidade. Não acusa o hit e grita "não pegou, hein!"; só cai com 3 hits dentro de 2 s, de qualquer adversário, contando BB de granada. Daí em diante é um abatido como os outros. O hit não acusado o assusta como um raspão colado no corpo e não dá ponto nem som de acerto; quem acertou lê o grito na tela. O jogo não diz quem é highlander. Cada um mantém a mesma voz na partida, diferente da dos outros.
 
-Medição em lote: `godot --headless --path . --fixed-fps 60 -s tools/simulate.gd -- dominio 8 Veterano 1300 1`
+Medição em lote: `godot --headless --path . --fixed-fps 60 -s tools/simulate.gd -- dominio 8 Realista 1300 1`
 
 ## Roupas
 30 estampas para todas as classes e 13 ghillies para o Sniper: Novritsch (7 cores), Oak Master (4) e KTN (2). As cores do MultiCam vêm da paleta publicada na Wikipédia; as demais são aproximações minhas. Os bots sorteiam a roupa. Os times se distinguem só pelas braçadeiras.

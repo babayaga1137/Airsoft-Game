@@ -45,7 +45,8 @@ func draw():
 
 func rules():
 	var m = load("res://main.tscn").instantiate(); add_child(m); await w(5)
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 4, "foes": 5, "cls": "assault", "map": "pequeno", "skill": "Realista", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
+	ok(not m.setup._ctl.has("skill") and m.setup.cfg.skill == "Realista", "menu sem escolha de nível: sempre Realista")
+	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 4, "foes": 5, "cls": "assault", "map": "pequeno", "seed": 5}, true); m.menu.visible = false; m.start("mata", cc); await w(5)
 	var g = m.game; var p = m.player; var x: Sfx = m.sfx; x.set_process(false); p.active = false
 	for u in g.units: if u is Bot: u.set_physics_process(false)
 	g.squads[0]._next = 1e9; g.squads[1]._next = 1e9
@@ -79,7 +80,7 @@ func rules():
 func room():
 	var a = make(); var b = make(); await w(5)
 	var pa = Pipe.new(); var pb = Pipe.new(); pa.other = b.net; pa.mine = "host"; pb.other = a.net; pb.mine = "amigo"; a.net._js = pa; b.net._js = pb
-	var cc = a.setup.cfg.duplicate(); cc.merge({"allies": 4, "foes": 4, "cls": "assault", "map": "pequeno", "skill": "Realista"}, true)
+	var cc = a.setup.cfg.duplicate(); cc.merge({"allies": 4, "foes": 4, "cls": "assault", "map": "pequeno"}, true)
 	a.net.create("A", cc); b.net.cfg = cc.duplicate(); b.net.enter(a.net.code, "B"); b.net._event(["open", "host", ""]); await w(5)
 	a._begin_net(a.net.launch(cc, a.air)); await w(30)
 	var ga = a.game; var gb = b.game

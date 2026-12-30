@@ -60,7 +60,7 @@ func _ready():
 	# parede antes do arbusto segura a BB
 	m.bbs.clear(); m.bbs.add_leaf(Vector3(0, 30, 50), 0.8); var wall = m.world.box(Vector3(4, 4, 0.2), Vector3(0, 30, 51.5), Color.WHITE, "madeira"); await w(2); touched.clear(); m.bbs.fire(l2, Vector3(0, 30, 70), Basis(), null, true, 0.0); await w(30); ok(touched.is_empty(), "parede antes da moita: não toca a folhagem"); wall.free()
 	# 3. partida: pisos e UAV
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": 7}, true); m.start("mata", cc); await w(10); p = m.player
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": 7}, true); m.start("mata", cc); await w(10); p = m.player
 	var g = m.game; var seen = {}
 	for x in range(-150, 151, 3): for z in range(-150, 151, 3): var k = m.world.surface(Vector2(x, z)); seen[k] = seen.get(k, 0) + 1
 	var tot = 0; for k in seen: tot += seen[k]
@@ -81,7 +81,7 @@ func _ready():
 func images():
 	RenderingServer.render_loop_enabled = false
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": 7}, true); m.start("mata", cc); await w(10); var p = m.player; var g = m.game
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 2, "foes": 3, "cls": "assault", "map": "medio", "seed": 7}, true); m.start("mata", cc); await w(10); var p = m.player; var g = m.game
 	for u in g.units: if u is Bot: u.set_physics_process(false)
 	p.place(m.world.bases[0]); p.yaw = g.facing(0); p.pitch = -0.35; await w(20); await shot("base"); g.uav(); await w(2); await shot("uav"); await w(9); await shot("uav2"); await w(60); await shot("depois")
 	for i in 2:
