@@ -9,7 +9,7 @@ signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal closed(why: String)
 
-const VERSION := 23
+const VERSION := 24
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -257,6 +257,9 @@ func _from_host(d: Dictionary) -> void:
 				var who: Node3D = game.units[int(d.a)]
 				var by: Node3D = game.units[int(d.b)]
 				game.apply_hit(who, by, float(d.d), float(d.e), str(d.get("w", "")))
+		"nega":
+			if game:
+				game.apply_deny(game.units[int(d.a)], game.units[int(d.b)])
 		"save":
 			if game:
 				var who: Node3D = game.units[int(d.a)]
@@ -368,6 +371,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 			_all({"t": "boom", "k": n.key, "a": n.from.id, "p": _a3(p), "s": s, "c": snappedf(g.clock, 0.001)}))
 		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float, wp: String) -> void:
 			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "w": wp}))
+		g.denied.connect(func(who: Node3D, by: Node3D) -> void: _all({"t": "nega", "a": who.id, "b": by.id}))
 		g.saved.connect(func(who: Node3D, by: Node3D) -> void: _all({"t": "save", "a": who.id, "b": by.id, "p": _a3(who.global_position)}))
 		g.bled.connect(func(who: Node3D) -> void: _all({"t": "bled", "a": who.id}))
 		g.out_called.connect(func(u: Node3D) -> void: _all({"t": "out", "a": u.id, "r": snappedf(g.back_time(u.team, u.p2()), 0.1)}))

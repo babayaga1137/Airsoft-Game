@@ -7,6 +7,7 @@ const TAKES := 3
 const STEPS := 4                 ## variações de cada piso e do arbusto
 const HEAR := 45.0               ## m: além disso o passo some
 const CRIES := 5                 ## vozes de quem pede socorro, cada uma com "médico!" e "ajuda!" em duas tomadas
+const DENIES := 2                ## tomadas de "não pegou, hein!" de cada uma dessas vozes
 const SHOUTS := 16               ## gritos de "morto!", cada um com voz e entonação próprias
 var _s := {}
 var _last := -1
@@ -56,6 +57,8 @@ func _ready() -> void:
 		for f in 2:
 			for k in 2:
 				_s["socorro%d" % (v * 4 + f * 2 + k)] = load("res://audio/socorro_%d_%d_%d.wav" % [v, f, k])
+		for k in DENIES:
+			_s["negou%d" % (v * DENIES + k)] = load("res://audio/negou_%d_%d.wav" % [v, k])
 	# velcro e catraca do torniquete
 	_s["torniquete"] = _make(0.55, func(t: float) -> float: return (randf() * 2 - 1) * (0.5 * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.16, 0.24, t)) * (0.6 + 0.4 * signf(sin(t * 700.0))) + 0.9 * exp(-fmod(maxf(0.0, t - 0.28), 0.085) * 220.0) * float(t > 0.28)))
 	_s["hit"] = _make(0.5, func(t: float) -> float: return signf(sin(t * TAU * (210 - 60 * t))) * exp(-pow((t - 0.2) * 5, 2)) * 0.25)
@@ -172,6 +175,10 @@ func kill() -> void:
 func cry(who: int, r: int, pos: Vector3) -> void:
 	play("socorro%d" % (who % CRIES * 4 + absi(r) % 4), pos)
 
+## Highlander que levou o hit e não acusa: a mesma voz com que pede socorro; n alterna a tomada.
+func deny(who: int, n: int, pos: Vector3) -> void:
+	play("negou%d" % (who % CRIES * DENIES + n % DENIES), pos)
+
 ## Passo num piso (World.surface) ou corpo num arbusto ("moita"); a variação nunca se repete em seguida.
 func step(kind: String, pos: Vector3, vol := 0.0) -> void:
 	_foot = (_foot + 1 + randi() % (STEPS - 1)) % STEPS
@@ -186,7 +193,7 @@ const NEAR := 2.0                ## m: distância em que valem os níveis abaixo
 const FAR := 130.0
 ## Nível a 2 m, em dB. Entre as armas, segue a distância em que cada uma denuncia a posição (Match.shot_fired).
 const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
-	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "socorro": -11.0, "torniquete": -18.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
+	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "socorro": -11.0, "negou": -9.0, "torniquete": -18.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
 	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
 	"moita": -20.0, "folha": -24.0, "uav": -20.0, "bip": -15.0,
 	"granada": -4.0, "abate": -10.0, "quica": -20.0, "pino": -22.0}

@@ -9,7 +9,7 @@ const PACE := {"em pé": 1.0, "agachado": 0.5, "deitado": 0.18}
 const SKILL := {"Recruta": [15.0, 0.85, 0.5, 0.15], "Veterano": [10.0, 0.5, 0.75, 0.22], "Elite": [5.5, 0.28, 1.15, 0.32]}
 
 const TAG_EVERY := 12.0         ## s entre dois tags do mesmo bot
-const WINDAGE := {"Recruta": 0.3, "Veterano": 0.75, "Elite": 0.95}
+const WINDAGE := [0.3, 0.75, 0.95]      ## parte do vento que compensa: Recruta, Veterano, Elite
 
 var game: Match
 var squad: Squad
@@ -23,7 +23,8 @@ var table: Array = []
 var team := 0
 var cls := "assault"
 var nick := ""
-var skill := "Veterano"
+var level := 0.0                ## habilidade: -1 Recruta, 0 Veterano, 1 Elite; na Realista, cada um tem a sua
+var hard := false               ## highlander: não acusa o hit (Match.body_hit)
 var fit := ""                   ## roupa
 
 # estado comum a Player e Bot
@@ -171,7 +172,15 @@ func sees_focus() -> bool:
 	return seen or _supp_ok and squad.now() - _guess_c.t < 7.0
 
 func _s(i: int) -> float:
-	return SKILL[skill][i]
+	return trait_of(level, i)
+
+## Entre os níveis fixos, e um pouco além deles, muda em proporção constante.
+static func trait_of(l: float, i: int) -> float:
+	var a: float = SKILL["Veterano"][i]
+	return a * pow(SKILL["Elite" if l > 0.0 else "Recruta"][i] / a, absf(l))
+
+static func windage(l: float) -> float:
+	return clampf(WINDAGE[1] + l * (WINDAGE[2] - WINDAGE[1] if l > 0.0 else WINDAGE[1] - WINDAGE[0]), 0.0, 1.0)
 
 func _wr() -> Array:
 	return Roster.PISTOL.range if pist else Roster.CLASSES[cls].range
@@ -1046,7 +1055,7 @@ func _aim(dt: float) -> void:
 		pt += Vector3(target.velocity.x, 0, target.velocity.z) * sol.y * 0.85
 	# vento: compensa a deriva lateral, melhor quanto mais experiente
 	var across := Vector3(pt.z - mz.z, 0, mz.x - pt.x).normalized() * -1.0
-	pt -= across * (bbs.air.mean(mz, 2.0).dot(across) * sol.z * WINDAGE[skill])
+	pt -= across * (bbs.air.mean(mz, 2.0).dot(across) * sol.z * windage(level))
 	# erro de mira: vagueia, diminui com o tempo no alvo, cresce com movimento e supressão
 	_err_t -= dt
 	if _err_t <= 0.0:
@@ -1065,7 +1074,7 @@ func _aim(dt: float) -> void:
 	var v := pt - mz
 	var ty := atan2(-v.x, -v.z)
 	var tp := atan2(v.y, Vector2(v.x, v.z).length())
-	var turn := dt * (7.5 if skill == "Elite" else 5.5)
+	var turn := dt * (5.5 + 2.0 * maxf(0.0, level))
 	yaw = rotate_toward(yaw, ty, turn * clampf(absf(angle_difference(yaw, ty)) * 2.0 + 0.25, 0.25, 1.0))
 	pitch = move_toward(pitch, tp, turn * 0.5)
 	if not shoot or act != 0 or reload_t > 0.0 or ammo <= 0 or _cool > 0.0:

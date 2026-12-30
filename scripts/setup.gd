@@ -129,7 +129,7 @@ func _ready() -> void:
 	_opts(r, "Cenário", "place", World.PLACES.keys().map(func(k: String) -> Array: return [k, World.PLACES[k]]))
 	_opts(r, "Tamanho do mapa", "map", [["", "Sorteado"], ["pequeno", "Pequeno"], ["medio", "Médio"], ["grande", "Grande"], ["enorme", "Enorme"]])
 	_wood = _opts(r, "Mata", "wood", [["", "Sorteada"], ["aberta", "Aberta"], ["media", "Média"], ["fechada", "Fechada"]])
-	_opts(r, "Nível da IA", "skill", [["Recruta", "Recruta"], ["Veterano", "Veterano"], ["Elite", "Elite"]])
+	_opts(r, "Nível da IA", "skill", [["Recruta", "Recruta"], ["Veterano", "Veterano"], ["Elite", "Elite"], ["Realista", "Realista"]])
 	_num(r, "Tempo (min)", "minutes", 3, 40, 1)
 	var ff := CheckButton.new()
 	ff.text = "Fogo amigo elimina"
@@ -254,6 +254,7 @@ func _opts(p: Node, t: String, k: String, list: Array) -> Control:
 	o.item_selected.connect(func(i: int) -> void:
 		cfg[k] = o.get_item_metadata(i)
 		_wood.visible = cfg.place == "mata"
+		_teams()
 		_cfg())
 	_rules.append(o)
 	_ctl[k] = func(x: Variant) -> void:
@@ -361,7 +362,14 @@ func show_room(people: Dictionary, me: String, c: Dictionary, running: bool) -> 
 			pick(people[me].cls)
 	_teams()
 
+const REAL := "\nRealista: cada bot tem a sua habilidade, de fraco a muito bom. Um ou dois por time são highlanders: gritam \"não pegou, hein!\" e só caem com 3 tiros em 2 s."
+
 func _teams() -> void:
+	_fill_teams()
+	if cfg.skill == "Realista":
+		_comp.text += REAL
+
+func _fill_teams() -> void:
 	var f := func(a: Array) -> String:
 		var n := {}
 		for c in a:
