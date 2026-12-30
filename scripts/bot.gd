@@ -1443,6 +1443,8 @@ func hit(_by: Node3D) -> void:
 
 ## Volta com outra classe: corpo, roupa e arma novos. Quem chama o põe em jogo em seguida (revive).
 func become(c: String, f: String) -> void:
+	_unbend()
+	reloading = false
 	hold_pistol(false)
 	cls = c
 	fit = Wear.valid(c, f)
