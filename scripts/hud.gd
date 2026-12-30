@@ -153,6 +153,8 @@ func _match_text() -> void:
 	elif game.maleta:
 		var h := game.maleta.holder
 		var who := "Maleta no chão" if h == null else ("Você está com a maleta" if h == player else "Maleta com %s (%s)" % [h.nick, Match.TEAMS[h.team]])
+		if h:
+			who += ", pontuando" if game.scoring() else ", fora da zona"
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\npiso %d   |   %s   |   piso %d" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1], game.floors[0], who, game.floors[1]]
 	else:
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo" % [a, int(t) / 60, int(t) % 60, b]
@@ -490,6 +492,7 @@ const CASE := Color("ff8a2a")
 
 ## Maleta no terreno: onde ela estava no último bip, para os dois times. Quem a carrega é avisado perto dos spawns.
 func _case(font: Font, cam: Camera3D) -> void:
+	_hot(font, cam)
 	if game.holds(player):
 		if range(2).any(func(t: int) -> bool: return player.p2().distance_to(game.base(t)) < World.ZONE_R + 8.0):
 			_text(font, Vector2(0, size.y * 0.36), "A maleta não entra no spawn: ela voltaria ao centro", 20, CASE, size.x)
@@ -505,6 +508,31 @@ func _case(font: Font, cam: Camera3D) -> void:
 	if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s):
 		_case_mark(s, 9.0)
 		_text(font, s + Vector2(-60, 28), "%d m" % roundi(player.p2().distance_to(game.bip_at)), 13, Color.WHITE, 120.0)
+
+## Hot Zones: marca e distância no terreno. Quem carrega a maleta vê se está pontuando.
+func _hot(font: Font, cam: Camera3D) -> void:
+	var me := game.my_team()
+	if game.holds(player):
+		var off := player.p2().distance_to(game.hot.at[me]) - HotZones.R
+		_text(font, Vector2(0, size.y * 0.5 + 100), "Na Hot Zone: pontuando" if off < 0.0 else "Fora da Hot Zone, faltam %d m" % ceili(off), 18, GREEN if off < 0.0 else CASE, size.x)
+	if cam == null or player.scoped:
+		return
+	for t in 2:
+		if game.hot.has(t, player.p2()):
+			continue
+		var p2 := game.hot.at[t]
+		var p := Vector3(p2.x, game.world.height(p2.x, p2.y) + 3.4, p2.y)
+		if cam.is_position_behind(p):
+			continue
+		var s := cam.unproject_position(p)
+		s.y = maxf(s.y, 170.0)
+		if not Rect2(Vector2.ZERO, size).grow(-30.0).has_point(s):
+			continue
+		var col := Match.COLORS[t]
+		draw_arc(s, 11.0, 0, TAU, 28, Color(0, 0, 0, 0.6), 6.0, true)
+		draw_arc(s, 11.0, 0, TAU, 28, col, 3.0, true)
+		draw_circle(s, 3.5, col)
+		_text(font, s + Vector2(-90, 30), "%s %d m" % ["Sua zona" if t == me else "Zona adversária", roundi(player.p2().distance_to(p2))], 13, col.lightened(0.45), 180.0)
 
 ## Símbolo da maleta na cor de quem está com ela; o anel se abre a cada bip.
 func _case_mark(s: Vector2, r: float) -> void:
@@ -563,6 +591,22 @@ func _minimap(font: Font) -> void:
 	if game.mode == "dominio":
 		for f in game.flags:
 			_flag_box(font, to.call(f.pos), f, 8.0)
+	if game.hot:
+		for t in 2:
+			var z := game.hot.at[t]
+			var zr := HotZones.R * k
+			var zc: Vector2 = to.call(z)
+			var col := Match.COLORS[t]
+			if (z - me).length() * k < r - zr:
+				draw_circle(zc, zr, Color(col, 0.28))
+				draw_arc(zc, zr, 0, TAU, 36, col, 2.0, true)
+				var h := (game.hot.heading * (1.0 if t == 0 else -1.0)).rotated(player.yaw)
+				if h != Vector2.ZERO:            # para onde ela anda
+					var tip := zc + h * (zr + 7.0)
+					draw_colored_polygon(PackedVector2Array([tip, tip - h * 6.0 + h.orthogonal() * 4.5, tip - h * 6.0 - h.orthogonal() * 4.5]), col)
+			else:                                # longe: um anel na borda, do lado em que ela está
+				draw_circle(zc, 6.0, Color(col, 0.35))
+				draw_arc(zc, 6.0, 0, TAU, 20, col, 2.0, true)
 	if game.maleta and game.bip_at != Vector2.INF:
 		_case_mark(to.call(game.bip_at), 7.0)
 	for u in game.squads[game.my_team()].units:

@@ -1,5 +1,5 @@
 extends "res://tests/zn.gd"
-## Modo Posse: pegar, carregar, soltar (B), bip de 3 s, pontos com pisos de 10 em 10, eliminações e sala.
+## Modo Posse: pegar, carregar, soltar (B), bip de 3 s, Hot Zones, pontos com pisos de 10 em 10, eliminações e sala.
 ## godot --headless --path . --fixed-fps 60 tests/zj.tscn   (ZJ_PARTE=1 lugares, 2 regras, 3 sala, esta sem --fixed-fps)
 ## Imagens em /tmp/zj_*.png: ZJ_IMG=1 xvfb-run -a godot --rendering-driver opengl3 --fixed-fps 60 --path . tests/zj.tscn
 var m; var g; var p
@@ -16,6 +16,7 @@ func _ready():
 	if OS.get_environment("ZJ_IMG") != "": await images(); get_tree().quit(); return
 	if only != "3": m = make(); await w(3)
 	if only in ["", "1"]: await places()
+	if only in ["", "1", "4"]: await zones()
 	if only in ["", "2"]: await rules()
 	if only in ["", "3"]: await room()
 	print("FIM"); get_tree().quit()
@@ -25,6 +26,17 @@ func places():
 			await begin(place, sd); var h = g.maleta.home; var far = []
 			for t in 2: var r = g.nav.path(g.base(t), Vector2(h.x, h.z)); far.append(r[-1].distance_to(Vector2(h.x, h.z)) if r.size() else INF)
 			ok(far.max() < 1.0 and Vector2(h.x, h.z).length() < 12.0 and absf(h.y - m.world.floor_y(Vector2(h.x, h.z), h.y)) < 0.05, "%s %d (%s): a maleta nasce a %.0f m do centro e os dois times chegam a ela" % [place, sd, m.world.flags[1].name, Vector2(h.x, h.z).length()])
+func zones():                              # as duas zonas ao longo de 5 min, só com as contas
+	for place in ["mata", "cidade"]:
+		for sd in [1, 2, 3]:
+			for size in ["pequeno", "medio"]:
+				await begin(place, sd, {"map": size}); var h = g.hot; var from = h.at[0]; var bad = 0; var shut = 0; var top = 0.0; var gone = 0.0; var still = 0; var n = 0
+				var even = absf(from.distance_to(g.base(0)) - from.distance_to(g.base(1)))
+				for i in 6000:
+					var a = h.at[0]; h.move(0.05); top = maxf(top, a.distance_to(h.at[0]) / 0.05); gone = maxf(gone, h.at[0].distance_to(from)); still += int(a == h.at[0]); n += 1
+					bad += int(not h.fits(h.at[0]) or not h.fits(h.at[1]))
+					if i % 20 == 0: for t in 2: shut += int(g.nav.free_near(h.at[t]).distance_to(h.at[t]) > 2.0)
+				ok(bad == 0 and shut == 0 and top < 0.51 and gone > 25.0 and still < n * 0.02 and even < 12.0, "%s %d %s: anda até %.2f m/s, chegou a %.0f m de onde saiu, %d paradas, %d fora do lugar, %d em lugar fechado, diferença inicial %.0f m" % [place, sd, size, top, gone, still, bad, shut, even])
 func rules():
 	await begin("mata", 7); var c = g.maleta; var foe = g.squads[1].units[0]; var ally = g.squads[0].units.filter(func(u): return u != p)[0]
 	var open = g.nav.free_near(g.base(0) * 0.45); c.global_position = Vector3(open.x, m.world.height(open.x, open.y), open.y); c.home = c.global_position
@@ -40,8 +52,10 @@ func rules():
 	g.apply_hit(ally, foe, 30.0, 1.0, "assault"); at(p, open + Vector2(20, 0)); await w(2); ok(c.holder == null and c.p2().distance_to(ally.p2()) < 0.7, "quem cai larga a maleta onde está")
 	g.downed.erase(ally); ally.stand(); await w(2); ok(c.holder == ally, "socorrido em cima dela, pega de novo")
 	# pontos
-	g.points = [0.0, 0.0]; g.floors = [0, 0]; await w(600); ok(near(g.points[0], 5.0, 0.1) and g.points[1] == 0.0, "10 s de posse: %.1f a %.1f" % [g.points[0], g.points[1]])
-	g.points = [0.0, 0.0]; g.floors = [0, 0]; g.score(0, 9.0); g.score(1, 14.0); await w(120)
+	at(ally, g.hot.at[1]); g.points = [7.0, 0.0]; g.floors = [0, 0]; await w(120); ok(c.holder == ally and g.points[0] == 7.0 and not g.scoring(), "na zona adversária: nem ganha nem perde (%.1f)" % g.points[0])
+	at(ally, g.hot.at[0] + Vector2(14, 0)); await w(60); ok(g.points[0] == 7.0, "2 m fora da própria zona: idem")
+	at(ally, g.hot.at[0]); g.points = [0.0, 0.0]; g.floors = [0, 0]; await w(600); ok(near(g.points[0], 5.0, 0.1) and g.points[1] == 0.0, "10 s na própria zona: %.1f a %.1f" % [g.points[0], g.points[1]])
+	g.points = [0.0, 0.0]; g.floors = [0, 0]; g.score(0, 9.0); g.score(1, 14.0); at(ally, g.hot.at[0]); await w(120)
 	ok(near(g.points[1], 13.5, 0.05), "sem a maleta, cai: 14 a %.1f em 2 s" % g.points[1]); await w(1080); ok(g.points[1] == 10.0 and g.floors[1] == 10, "e para no piso: %.1f" % g.points[1])
 	ok(g.floors[0] == 10 and near(g.points[0], 19.0, 0.2), "passou de 10 na posse: piso %d, com %.1f pontos" % [g.floors[0], g.points[0]])
 	for x in [[7.0, 0], [9.9, 0], [10.0, 10], [20.0, 20], [34.0, 30], [101.0, 100]]: g.points[1] = 0.0; g.floors[1] = 0; g.score(1, x[0]); ok(g.floors[1] == x[1], "chegou a %.1f: piso %d" % [x[0], g.floors[1]])
@@ -68,6 +82,7 @@ func room():
 	f.place(gb.maleta.p2() + Vector2(6, 0)); await w(200); while fmod(ga.clock, 3.0) < 0.5 or fmod(ga.clock, 3.0) > 2.5: await w(1)
 	ok(ga.maleta.p2().distance_to(gb.maleta.p2()) < 0.2 and ga.bip_at.distance_to(gb.bip_at) < 0.3 and absf(ga.bip_t - gb.bip_t) < 0.1, "mesmo lugar e mesmo bip (%.2f s de diferença)" % absf(ga.bip_t - gb.bip_t))
 	ga.score(0, 12.0); ga.score(1, 25.0); await w(10); ok(gb.floors == ga.floors and ga.floors == [10, 20] and int(ga.points[0]) == int(gb.points[0]) and absf(ga.points[1] - gb.points[1]) < 0.2, "mesmo placar: %.1f a %.1f, pisos %s" % [gb.points[0], gb.points[1], gb.floors])
+	ok(ga.hot.at[0].distance_to(gb.hot.at[0]) < 0.1 and ga.hot.at[1].distance_to(gb.hot.at[1]) < 0.1 and gb.hot.heading.dot(ga.hot.heading) > 0.9, "as zonas no mesmo lugar e no mesmo rumo")
 	f.active = true; key(b); await w(15); ok(ga.maleta.holder == null and gb.maleta.holder == null and ga.maleta.p2().distance_to(gb.maleta.p2()) < 0.05, "B do amigo solta nos dois lados")
 	f.active = false; f.place(f.p2() + Vector2(8, 0)); await w(15); a.player.active = false; a.player.place(ga.maleta.p2()); await w(10); ok(ga.holds(a.player) and gb.maleta.holder == gb.units[a.player.id], "quem hospeda pega; o amigo vê")
 	ga.body_hit(a.player, ga.squads[1 - a.player.team].units[0], 20.0, 1.0, 0.0, "assault"); await w(15); ok(gb.maleta.holder == null and ga.maleta.p2().distance_to(gb.maleta.p2()) < 0.05, "cai e larga, nos dois lados")
@@ -80,6 +95,6 @@ func images():
 	get_window().size = Vector2i(1280, 720); RenderingServer.render_loop_enabled = false; m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
 	for place in ["mata", "cidade"]:
 		await begin(place, 7); m.hud._help_t = 0.01; var c = g.maleta; var o = g.nav.free_near(c.p2() + Vector2(4, 4)); at(p, o); var d = c.p2() - o; p.yaw = atan2(-d.x, -d.y); p.pitch = -0.2; await w(182); await shot(place + "_chao")
-		var ally = g.squads[0].units.filter(func(u): return u != p)[0]; var foe = g.squads[1].units[0]; g.score(0, 23.0); g.score(1, 14.0); at(foe, c.p2()); foe.yaw = p.yaw + 1.2; await w(178)
+		var ally = g.squads[0].units.filter(func(u): return u != p)[0]; var foe = g.squads[1].units[0]; g.score(0, 23.0); g.score(1, 14.0); at(foe, c.p2()); foe.yaw = p.yaw + 1.2; g.hot.put(g.nav.free_near(p.p2() - d.normalized() * 12.0)); g.hot._way.clear(); await w(178)
 		for i in 5: foe._animate(0.1)
-		await shot(place + "_adversario"); g.move_case("pega", p, c.global_position); await w(60); m.hud.board.visible = place == "mata"; await shot(place + "_comigo"); m.hud.board.visible = false
+		await shot(place + "_adversario"); g.move_case("pega", p, c.global_position); await w(60); m.hud.board.visible = place == "mata"; await shot(place + "_comigo"); m.hud.board.visible = false; g.hot.put(p.p2() + d.normalized() * 22.0); g.hot._way.clear(); await w(30); await shot(place + "_perto"); g.hot.put(p.p2()); g.hot._way.clear(); await w(30); await shot(place + "_dentro")

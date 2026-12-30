@@ -14,8 +14,6 @@ var tags := {}                   ## inimigo marcado -> até quando aparece no mi
 var ping := Vector2.INF
 var ping_t := -99.0
 var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0}
-var hold_at := Vector2.INF        ## Posse: para onde o esquadrão com a maleta a leva
-var _held_by: Node3D
 var _next := 0.0
 var _beat := 0.0
 
@@ -421,23 +419,38 @@ func _runner() -> void:
 	if pick is Bot and not pick.puppet:
 		pick.fetch = true
 
-## Posse: quem está com a maleta a leva para o seu lado do mapa; os outros esquadrões ficam entre ela e o adversário.
-## Sem ela, todos vão aonde ela está; se um adversário a carrega, só se sabe onde foi o último bip.
+## Posse: quem está com a maleta a leva para a Hot Zone do time e a acompanha; os outros esquadrões ficam entre a zona e o adversário.
+## Sem ela, vão aonde foi o último bip; o esquadrão mais perto da zona adversária espera lá, se a maleta ainda não chegou.
 func _split_case(live: Array) -> void:
 	var c := game.maleta
-	if c.holder != _held_by:
-		_held_by = c.holder
-		var b := game.base(id)
-		hold_at = game.nav.free_near(legal((b.normalized() * minf(b.length() * 0.15, b.length() - World.ZONE_R - 14.0)).rotated(randf_range(-0.5, 0.5))))
 	var own := game.case_team() == id
+	var mine := game.hot.at[id]
+	var theirs := game.hot.at[1 - id]
+	var guard: Cell = null                # quem espera na zona adversária
+	if not own and c.holder != null and live.size() > 1 and game.bip_at.distance_to(theirs) > 25.0:
+		for q: Cell in live:
+			if not q.led_by_human() and (guard == null or q.anchor.distance_to(theirs) < guard.anchor.distance_to(theirs)):
+				guard = q
 	for q: Cell in live:
 		q.flag = 0
 		if own:
-			q.spot = hold_at if c.holder in q.men else legal(c.p2() + (game.base(1 - id) - c.p2()).normalized() * 16.0)
+			q.spot = mine if c.holder in q.men else legal(mine + _toward(mine) * 14.0)
+		elif q == guard:
+			q.spot = theirs
 		else:
 			q.spot = c.p2() if c.holder == null or game.bip_at == Vector2.INF else game.bip_at
 		if q.led_by_human() and q.spot.distance_to(q.anchor) > 25.0:
 			q.flag = -1
+
+## Rumo de p até o adversário mais próximo que se conhece; sem nenhum, até a base dele.
+func _toward(p: Vector2) -> Vector2:
+	var o := game.base(1 - id)
+	var best := 70.0
+	for k in recent(15.0):
+		if k.pos.distance_to(p) < best:
+			best = k.pos.distance_to(p)
+			o = k.pos
+	return (o - p).normalized()
 
 ## Eliminação: cada esquadrão varre um lado.
 func _split_hunt(live: Array) -> void:
@@ -486,7 +499,7 @@ func _advance(q: Cell, bots: Array) -> void:
 				b.keep = obj
 		_ring(here, obj, (game.base(1 - id) - obj).normalized(), 5.0)
 		bots = bots.filter(func(b: Bot) -> bool: return not b in here)
-	if bots.size() > 0 and _hot(q, obj):
+	if bots.size() > 0 and _hot(q, obj) and not game.holds(q.lead):
 		_bounds(q, bots, obj, Vector2.INF)
 		return
 	for b: Bot in bots:
@@ -760,7 +773,11 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 		n = bots.size()
 	for b: Bot in bots:
 		if game.holds(b):                # com a maleta: atrás dos outros, longe do foco
-			b.order("segurar", legal(mid - d * 7.0), focus)
+			var z := game.hot.at[id]
+			if b.p2().distance_to(z) < HotZones.R + 6.0:      # já na zona: luta sem sair dela
+				b.order("segurar", z + (mid - d * 7.0 - z).limit_length(HotZones.R - 5.0), focus)
+			else:                        # a caminho: segue de abrigo em abrigo, mesmo sob contato
+				b.order("avançar", legal(_along(game.nav.path(b.p2(), z), 16.0)), focus)
 			bots = bots.filter(func(o: Bot) -> bool: return o != b)
 			n = bots.size()
 			break

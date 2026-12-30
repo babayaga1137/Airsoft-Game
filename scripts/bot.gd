@@ -351,13 +351,15 @@ func _decide(dt: float) -> void:
 		return
 	if game.holds(self) and p2().distance_to(game.base(team)) < World.ZONE_R + 5.0:      # a maleta não entra no spawn
 		_leave_cover()
-		_go(squad.hold_at, false)
+		_go(game.hot.at[team], false)
 		return
 	if _flee_nade():
 		return
 	if _help(t):
 		return
 	if _get_case(t):
+		return
+	if _to_zone(t):
 		return
 	if _rejoin(t):
 		return
@@ -478,6 +480,18 @@ func _follow_lead() -> void:
 	elif cell.still > 0.8:
 		dest = Vector2.INF
 		_set_stance("agachado")
+
+## Com a maleta: entra na Hot Zone do time e a acompanha. De longe, vai com o esquadrão; só para se o fogo aperta.
+func _to_zone(t: Vector2) -> bool:
+	if not game.holds(self) or reload_t > 0.0 and seen:
+		return false
+	var z := game.hot.at[team]
+	var l := p2().distance_to(z)
+	if l < HotZones.R - 2.5 or l > HotZones.R + 14.0 or supp > 0.6 or seen and p2().distance_to(t) < 25.0:
+		return false
+	_leave_cover()
+	_go(nav.free_near(z + (p2() - z).limit_length(HotZones.R * 0.35)), false)
+	return true
 
 ## Maleta no chão: corre até ela, a não ser com um adversário em cima.
 func _get_case(t: Vector2) -> bool:

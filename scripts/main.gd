@@ -366,7 +366,7 @@ func start(m: String, cfg := {}) -> void:
 			if by == player:
 				hud.say("Não valeu: perto demais. Use a pistola (2)", 2.5))
 		game.case_moved.connect(_case_moved)
-		hud.say({"dominio": "Tome e segure os três pontos", "posse": "Pegue a maleta e segure com o seu time"}.get(game.mode, "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower()), 5)
+		hud.say({"dominio": "Tome e segure os três pontos", "posse": "Leve a maleta para a Hot Zone do seu time"}.get(game.mode, "Elimine o time %s" % Match.TEAMS[1 - game.my_team()].to_lower()), 5)
 	_update_active()
 
 # ---------- sala com código ----------
@@ -512,7 +512,7 @@ func _stats() -> void:
 
 func _case_moved(kind: String, who: Node3D, _p: Vector3) -> void:
 	if who == player and kind == "pega":
-		hud.say("Você está com a maleta. %s solta" % ("O botão SOLTAR" if pad else "B"), 3.5)
+		hud.say("Leve a maleta para a sua Hot Zone. %s solta" % ("O botão SOLTAR" if pad else "B"), 3.5)
 	elif who == player and kind == "volta":
 		hud.say("A maleta não entra no spawn: voltou ao centro", 3.5)
 

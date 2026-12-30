@@ -21,6 +21,8 @@ var bleeds := 0
 var pulls := {}
 var near := [0, 0.0, 0, 0, 0.0]        ## amostras, m até o companheiro mais próximo, a até 15 m; e do esquadrão: amostras em grupo, setor vigiado em graus
 var turns := {}                        ## maleta: vezes que cada coisa aconteceu
+var hot_t := [0.0, 0.0]                ## s com a maleta dentro da própria zona
+var first := -1                        ## time que a pegou primeiro
 var own_t := [0.0, 0.0, 0.0]           ## s com cada time e no chão
 var mates := [0, 0, 0.0]               ## do esquadrão: amostras, a até 20 m do centro dele, distância
 var tries := {}                        ## idas de socorro: [quem, abatido, vez] -> caiu no caminho ou aplicando
@@ -68,7 +70,8 @@ func _ready() -> void:
 	set_meta("bbs", bbs)
 func _physics_process(_d: float) -> void:
 	frames += 1
-	if g.maleta: own_t[g.case_team()] += _d
+	if g.maleta: own_t[g.case_team()] += _d; first = g.case_team() if first < 0 else first
+	if g.maleta and g.scoring(): hot_t[g.case_team()] += _d
 	var bbs: BBManager = get_meta("bbs")
 	peak = maxi(peak, bbs.shots.size())
 	if frames > 5:
@@ -134,7 +137,7 @@ func _physics_process(_d: float) -> void:
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
-		if g.maleta: print("maleta: %s, com Azul %.0f s, com Amarelo %.0f s, no chão %.0f s, pisos %s" % [turns, own_t[0], own_t[1], own_t[2], g.floors])
+		if g.maleta: print("maleta: %s, com Azul %.0f s, com Amarelo %.0f s, no chão %.0f s, na zona %.0f e %.0f s, pegou primeiro %d, pisos %s" % [turns, own_t[0], own_t[1], own_t[2], hot_t[0], hot_t[1], first, g.floors])
 		print("abrigo por nível: construção %d%%, objeto firme %d%%, palete e natureza %d%%" % range(1, 4).map(func(x): return 100 * (tiers[0][x] + tiers[1][x]) / maxi(cov, 1)))
 		if pal[0] > 0: print("atirando sem ver: %d amostras, palpite a até 3 m de um adversário em %d%%, a até 8 m em %d%%, em média a %.1f m" % [pal[0], 100 * pal[1] / pal[0], 100 * pal[2] / pal[0], pal[3] / pal[0]])
 		for t in press: print("%s sob supressão acima de 0,3: %.1f%% do tempo de pé" % [Match.TEAMS[t], 100.0 * press[t][1] / press[t][0]])

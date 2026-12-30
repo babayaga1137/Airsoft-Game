@@ -564,6 +564,9 @@ func _snap(team: int) -> PackedByteArray:
 	for t in 2:                          # para baixo: o placar mostra o mesmo inteiro em todas as máquinas
 		b.put_u16(floori(game.points[t] * 10.0 + 1e-3))
 		b.put_u8(game.floors[t] / Match.STEP)
+	if game.hot:
+		b.put_16(roundi(game.hot.at[0].x * PX))
+		b.put_16(roundi(game.hot.at[0].y * PX))
 	b.put_u8(game.flags.size())
 	for f in game.flags:
 		b.put_8(f.owner)
@@ -611,6 +614,7 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	for i in 2:
 		pts.append(b.get_u16() / 10.0)
 		low.append(b.get_u8() * Match.STEP)
+	var hz := Vector2(b.get_16(), b.get_16()) / PX if game.hot else Vector2.ZERO
 	var fl := []
 	for i in b.get_u8():
 		fl.append([b.get_8(), b.get_8() / 100.0])
@@ -618,6 +622,8 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		game.left = left
 		game.points = pts
 		game.floors = low
+		if game.hot:
+			game.hot.put(hz)
 		for i in mini(fl.size(), game.flags.size()):
 			game.flags[i].prog = fl[i][1]
 			if fl[i][0] != game.flags[i].owner:

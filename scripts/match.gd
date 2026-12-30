@@ -39,6 +39,7 @@ var points := [0.0, 0.0]
 var flags: Array = []            ## {id, name, pos, owner, prog}; prog de -1 (amarelo) a +1 (azul)
 var over := false
 var maleta: Maleta               ## objeto do modo Posse; null nos outros
+var hot: HotZones                ## Posse: a zona de cada time, onde a maleta rende pontos
 var floors := [0, 0]             ## piso de cada time: os pontos não caem abaixo dele
 var bip_at := Vector2.INF        ## onde a maleta estava no último bip
 var bip_t := -99.0
@@ -68,7 +69,7 @@ const UAV_QUIET := 20.0
 const UAV_SHOW := 1.0
 const FLAG_R := 9.0
 const GOAL := 300.0
-const HOLD_RATE := 0.5           ## Posse: pontos por segundo do time que está com a maleta
+const HOLD_RATE := 0.5           ## Posse: pontos por segundo do time que está com a maleta dentro da sua Hot Zone
 const LOSS_RATE := 0.25          ## Posse: pontos por segundo que perde quem está sem ela, até o piso
 const OUT_POINTS := 2.0          ## Posse: pontos por adversário eliminado
 const STEP := 10                 ## Posse: a cada 10 pontos alcançados, um novo piso
@@ -147,6 +148,9 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 		add_child(maleta)
 		maleta.home = Vector3(c0.x, world.floor_y(c0, world.height(c0.x, c0.y)), c0.y)
 		maleta.global_position = maleta.home
+		hot = HotZones.new()
+		add_child(hot)
+		hot.setup(self)
 	for i in 2:
 		var q := Squad.new()
 		q.id = i
@@ -237,6 +241,11 @@ func holds(u: Node3D) -> bool:
 func case_team() -> int:
 	return maleta.holder.team if maleta and is_instance_valid(maleta.holder) else -1
 
+## A maleta está rendendo pontos: quem a leva está na Hot Zone do próprio time.
+func scoring() -> bool:
+	var t := case_team()
+	return t >= 0 and hot.has(t, maleta.p2())
+
 ## Pontos do modo Posse: cada dezena alcançada vira o novo piso.
 func score(t: int, n: float) -> void:
 	points[t] += n
@@ -280,10 +289,12 @@ func _possess(dt: float) -> void:
 	# nos spawns ninguém pode ser atacado: a maleta não entra neles
 	if range(2).any(func(t: int) -> bool: return maleta.p2().distance_to(base(t)) < World.ZONE_R) or maleta.loose > CASE_BACK:
 		move_case("volta", maleta.holder, maleta.home)
+	hot.move(dt)
 	var own := case_team()
 	for t in 2:
-		if t == own:
-			score(t, HOLD_RATE * dt)
+		if t == own:                     # fora da zona, o time não ganha nem perde
+			if scoring():
+				score(t, HOLD_RATE * dt)
 		else:
 			points[t] = maxf(floors[t], points[t] - LOSS_RATE * dt)
 
