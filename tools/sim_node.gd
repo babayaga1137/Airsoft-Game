@@ -39,6 +39,8 @@ var move := {}                         ## time -> [amostras andando com adversá
 var pal := [0, 0, 0, 0.0]              ## atirando sem ver: amostras, palpite a até 3 m e a até 8 m de um adversário de pé, soma da distância
 var press := {}                        ## time -> [amostras de gente de pé, delas com supressão acima de 0,3, soma da supressão, amostras com o foco do esquadrão conhecido, delas atirando sem ver]
 var denies := 0                         ## hits que highlanders não acusaram, pelo menos um grito cada
+var graves := [[], []]
+var again := [[0, 0], [0, 0]]          ## por time: quedas, e quantas a até 13 m de duas ou mais dos seus nos 90 s anteriores
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -59,6 +61,9 @@ func _ready() -> void:
 		falls += 1
 		if state.has(x): lost["%d %s" % [x.team, state[x]]] = lost.get("%d %s" % [x.team, state[x]], 0) + 1
 		if went.has(x) and g.clock - went[x][0] < 5.0: late[went[x][1]] = true
+		again[x.team][0] += 1
+		again[x.team][1] += int(graves[x.team].filter(func(q): return g.clock - q[1] < 90.0 and q[0].distance_to(x.p2()) < 13.0).size() >= 2)
+		graves[x.team].append([x.p2(), g.clock])
 		if going(x): tries[[x, x.rescue, x.rescue.deaths]] = true
 		if g.downed.keys().any(func(d): return d.team == x.team and d.p2().distance_to(x.p2()) < 8.0): close += 1)
 	g.saved.connect(func(x, y): saves += 1; own += int(x.cell == y.cell))
@@ -148,7 +153,7 @@ func _physics_process(_d: float) -> void:
 			var hs: Array = g.units.filter(func(u): return u.hard)
 			print("highlanders %d: gritos %d, caíram %d; os outros %d caíram %d" % [hs.size(), denies, hs.reduce(func(x, u): return x + u.deaths, 0), g.units.size() - hs.size(), g.units.reduce(func(x, u): return x + (0 if u.hard else u.deaths), 0)])
 			print("REAL ", JSON.stringify(g.units.map(func(u): return [snappedf(u.level, 0.01), int(u.hard), u.kills, u.deaths])))
-		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
+		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "again": again, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
 		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)

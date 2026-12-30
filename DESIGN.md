@@ -94,7 +94,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
   - Bip: a cada 3 s, com alguém ou no chão, ela pisca no mapa dos dois times e emite um bip em som 3D. Entre os bips, o mapa mostra o último lugar.
   - A maleta não entra nas áreas de spawn, onde ninguém pode ser atacado: volta ao centro. Também volta depois de 45 s esquecida no chão.
   - Bots: o mais próximo a busca; quem a carrega não é escalado para socorrer; o esquadrão de quem a carrega a leva para a zona do time e a acompanha, e o outro fica entre a zona e o adversário. O time sem ela só sabe onde foi o último bip; o esquadrão mais perto da zona adversária espera lá, se a maleta ainda não chegou.
-  - Em 6 partidas simuladas de 8 x 8 na mata, de 10 min: a maleta trocou de mãos de 3 a 10 vezes, ficou no chão 15% do tempo e o perdedor fez de 22% a 77% dos pontos do vencedor.
+  - Em 16 partidas simuladas de 8 x 8, de 10 min (8 por mapa): 8 vitórias para cada time; quem pegou a maleta primeiro venceu 9; ela trocou de mãos de 7 a 9 vezes (medianas) e o perdedor fez 29% dos pontos do vencedor na mata e 24% na cidade (medianas).
   - Teste: `tests/zj.tscn`. Os valores são arbitrados.
 - **Eliminação**: sem volta. Rodadas curtas, em geral de 30 s a 2 min entre bots.
 
@@ -130,6 +130,7 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 - Chegando à distância de combate, o esquadrão se desloca em bloco e cada um luta a até 13 m do centro. Support e quem já vê o foco suprimem; quem segura cobre o foco, os lados e as costas. O flanco em dupla é raro e não existe na Posse nem na defesa.
 - Com uma pessoa conduzindo e contato recente, os bots a acompanham de abrigo em abrigo, junto do lugar que lhes cabe.
 - O estudo do lance olha um abrigo por quadro, para não travar a imagem.
+- **Rota alternativa** (`_detour`): o time lembra por 90 s onde os seus caíram e de onde veio o disparo, que o próprio abatido avisa. Se um terço do time (2 de 4, 3 de 8, 4 de 12) caiu a até 13 m de um ponto do trajeto, um esquadrão inteiro contorna esse ponto e chega pelo lado de quem atirava, a uns 32 a 44 m dele. Vai em marcha, enquanto o outro, se vai ao mesmo objetivo, segura a frente e espera. Só contorna quem tem pelo menos três juntos e quando a rota, somando metros, quedas e adversários conhecidos, sai melhor que a direta. Com uma pessoa conduzindo, quem escolhe o caminho é ela. Valores arbitrados. Teste: `tests/zo.tscn`.
 - Quem volta do spawn espera até 7 s por um companheiro que também vai voltar e corre até o esquadrão; se a maioria está longe, os outros esperam.
 - Na tela: painel com nome, classe, direção e situação dos seus, que aparecem em verde no terreno e no minimapa. O Tab mostra o esquadrão de cada um.
 - Em 32 partidas simuladas de 8 x 8: 97% do tempo a até 20 m do centro do esquadrão (sem os esquadrões, 66% na mata e 78% na cidade) e cerca de 250 graus do horizonte vigiados pelo grupo (antes, 145). Azul 17, Amarelo 15. Teste: `tests/ze.tscn`.

@@ -13,7 +13,8 @@ var cells: Array = []             ## esquadrões, cada um com seu objetivo
 var tags := {}                   ## inimigo marcado -> até quando aparece no minimapa
 var ping := Vector2.INF
 var ping_t := -99.0
-var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0}
+var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0}
+var losses: Array = []            ## onde os nossos caíram por fogo adversário: {pos, from (de onde veio o disparo), t}
 var _next := 0.0
 var _beat := 0.0
 
@@ -23,6 +24,8 @@ const LEASH := 13.0              ## m: até onde cada um se afasta do esquadrão
 const STRIDE := [13.0, 8.0]      ## m que a dupla de trás passa da outra em cada lance: adversário longe e perto
 const RUSH := 8.0                ## s: passou disso, o lance acabou, chegando ou não
 const OPEN_RUN := 4.0            ## m de corrida à vista do adversário que se aceitam sem fogo de cobertura; com ele, o dobro
+const GRIEF := 90.0              ## s que o time lembra de uma queda
+const KILLZONE := 13.0           ## m: quedas a até essa distância umas das outras são do mesmo trajeto
 const PATIENCE := 9.0            ## s esperando uma chance melhor de correr
 const LOST := 30.0               ## m: além disso está separado (voltou do spawn, por exemplo) e corre para se juntar
 
@@ -59,6 +62,8 @@ class Cell:
 	var few_t := -99.0            ## último instante sem desvantagem numérica
 	var job := {}                 ## lance em estudo: abrigos ainda a comparar (Squad._study)
 	var look_t := -99.0           ## última vez que procurou uma chance de correr e não achou
+	var route := {}               ## rota alternativa em curso: {via, hot, goal, t}
+	var route_t := -99.0          ## última vez que procurou, ou terminou, uma rota alternativa
 	var flankers: Array = []      ## a dupla do flanco
 	var flank_to := Vector2.INF
 	var flank_f := Vector2.INF    ## onde estava o foco quando o flanco começou
@@ -153,6 +158,122 @@ func report(who: Node3D, pos: Vector2, err: float) -> void:
 	contacts[who] = {"pos": pos + Vector2(randfn(0, 1), randfn(0, 1)) * err * 0.5, "t": now(), "err": err, "y": who.global_position.y,
 		"v": Vector2(who.velocity.x, who.velocity.z) if err == 0.0 else Vector2.ZERO}      # quem o viu sabe para onde ia
 
+## Um dos nossos caiu. O próprio abatido avisa de onde veio o disparo (Match.downed).
+func lost(at: Vector2, from: Vector2) -> void:
+	losses.append({"pos": at, "from": from, "t": now()})
+
+## Quedas demais para insistir no mesmo trajeto: 2 num time de até 4, 3 num de 8, 4 num de 12.
+func too_many() -> int:
+	return maxi(2, ceili(units.size() / 3.0))
+
+## Onde esse caminho já custou gente demais: {pos, from}, os centros das quedas e de quem atirou; ou {}.
+## Pontas do caminho a menos de 10 m das quedas não contam: ali não há como contornar.
+func killzone(way: PackedVector2Array) -> Dictionary:
+	if losses.size() < too_many() or way.size() < 2:
+		return {}
+	var best := {}
+	var most := too_many() - 1
+	for l: Dictionary in losses:
+		if _far(way, l.pos) > KILLZONE:
+			continue
+		var same := losses.filter(func(o: Dictionary) -> bool: return o.pos.distance_to(l.pos) < KILLZONE)
+		if same.size() <= most:
+			continue
+		var c := Vector2.ZERO
+		var f := Vector2.ZERO
+		for o: Dictionary in same:
+			c += o.pos / same.size()
+			f += o.from / same.size()
+		if c.distance_to(way[0]) < 10.0 or c.distance_to(way[-1]) < 10.0:
+			continue
+		most = same.size()
+		best = {"pos": c, "from": f}
+	return best
+
+## Distância de p ao caminho.
+static func _far(way: PackedVector2Array, p: Vector2) -> float:
+	var d := INF
+	for i in range(1, way.size()):
+		d = minf(d, Geometry2D.get_closest_point_to_segment(p, way[i - 1], way[i]).distance_to(p))
+	return d
+
+## O trajeto até `goal` já derrubou gente demais? Então o esquadrão inteiro contorna e chega pelo lado de quem atirava.
+## Devolve o ponto para onde ir agora: o da rota alternativa, enquanto não chegar lá, ou o próprio `goal`.
+func _detour(q: Cell, goal: Vector2) -> Vector2:
+	if not q.route.is_empty():
+		if q.anchor.distance_to(q.route.via) < 11.0:
+			stats.desvios_fim += 1
+			q.route = {}
+			q.route_t = now() + 25.0      # já do lado: agora ataca
+		elif now() - q.route.t > 70.0 or goal.distance_to(q.route.goal) > 35.0 or game.holds(q.lead):      # com a maleta, vai direto para a zona
+			q.route = {}
+			q.route_t = now()
+		else:
+			return q.route.via
+	if now() - q.route_t < 6.0 or q.led_by_human() or q.fallen or q.wait or game.holds(q.lead):
+		return goal
+	# contorna quem está inteiro: com um ou dois, o desvio só espalha o esquadrão
+	if q.men.size() > 2 and q.standing().filter(func(u: Node3D) -> bool: return u.p2().distance_to(q.anchor) < LOST).size() < 3:
+		return goal
+	if cells.any(func(o: Cell) -> bool: return o != q and not o.route.is_empty() and not o.standing().is_empty()):
+		return goal                       # um esquadrão contorna; os outros seguram a frente
+	if losses.size() < too_many():
+		return goal
+	var way := game.nav.path(q.anchor, goal)
+	var hot := killzone(way)
+	if hot.is_empty():
+		return goal
+	q.route_t = now()
+	var axis: Vector2 = (hot.pos - hot.from).normalized()
+	if axis == Vector2.ZERO:
+		axis = (q.anchor - goal).normalized()
+	var best := _toll(way, hot)
+	var via := Vector2.INF
+	for i in 6:                          # de lado para quem atira, dos dois lados
+		var raw: Vector2 = hot.from + axis.rotated([1.2, -1.2, 1.6, -1.6, 1.4, -1.4][i]) * (32.0 if i < 4 else 44.0)
+		var p := game.nav.free_near(legal(raw))
+		if p.distance_to(raw) > 8.0 or p.distance_to(hot.pos) < KILLZONE + 4.0 or q.anchor.distance_to(p) < 14.0:
+			continue
+		var a := game.nav.path(q.anchor, p, hot.pos, KILLZONE)
+		var b := game.nav.path(p, goal, hot.pos, KILLZONE)
+		if a.size() < 2 or b.size() < 2 or a[-1].distance_to(p) > 2.0:
+			continue
+		var c := _toll(a, hot) + _toll(b, hot)
+		if c < best:
+			best = c
+			via = p
+	if via == Vector2.INF:
+		return goal
+	q.route = {"via": via, "hot": hot.pos, "goal": goal, "t": now()}
+	stats.desvios += 1
+	return via
+
+## Outro esquadrão está contornando agora para o mesmo objetivo?
+func _covering(q: Cell, goal: Vector2) -> bool:
+	return cells.any(func(o: Cell) -> bool: return o != q and not o.route.is_empty() and o.route.goal.distance_to(goal) < 25.0 and now() - o.route.t < 45.0 and not o.standing().is_empty())
+
+## Contorno em marcha: longe de quem atira, juntos e correndo, porque a demora deixa os outros sozinhos.
+func _march(q: Cell, bots: Array) -> void:
+	for b: Bot in bots:
+		if b == q.lead:
+			b.order("avançar", q.route.via, q.route.via)
+		else:
+			b.order("seguir", q.lead.p2(), q.lead.p2())
+
+## Custo de um caminho: metros, mais o que passa por onde os nossos caíram e por perto de adversário conhecido.
+func _toll(way: PackedVector2Array, hot: Dictionary) -> float:
+	var foes := recent(15.0)
+	var c := 0.0
+	for i in range(1, way.size()):
+		var l := way[i - 1].distance_to(way[i])
+		var m := way[i - 1].lerp(way[i], 0.5)
+		c += l
+		if Geometry2D.get_closest_point_to_segment(hot.pos, way[i - 1], way[i]).distance_to(hot.pos) < KILLZONE:
+			c += minf(l, KILLZONE * 2.0) * 6.0
+		for k: Dictionary in foes:
+			c += l * clampf(2.0 - k.pos.distance_to(m) / 20.0, 0.0, 1.0)
+	return c
+
 func forget(who: Node3D) -> void:
 	contacts.erase(who)
 	tags.erase(who)
@@ -194,6 +315,7 @@ func tick(dt: float) -> void:
 	for w in contacts.keys():
 		if not is_instance_valid(w) or not w.alive or now() - contacts[w].t > 25.0:
 			contacts.erase(w)
+	losses = losses.filter(func(l: Dictionary) -> bool: return now() - l.t < GRIEF)
 	_medics()
 	if game.maleta:
 		_runner()
@@ -499,7 +621,17 @@ func _advance(q: Cell, bots: Array) -> void:
 				b.keep = obj
 		_ring(here, obj, (game.base(1 - id) - obj).normalized(), 5.0)
 		bots = bots.filter(func(b: Bot) -> bool: return not b in here)
+	if bots.size() > 0:
+		obj = _detour(q, obj)
+	if not q.route.is_empty():
+		_march(q, bots)
+		return
 	if bots.size() > 0 and _hot(q, obj) and not game.holds(q.lead):
+		if _covering(q, obj) and q.anchor.distance_to(obj) > 25.0:
+			for b: Bot in bots:
+				b.room = 8.0
+				b.order("segurar", b.p2(), obj)
+			return
 		_bounds(q, bots, obj, Vector2.INF)
 		return
 	for b: Bot in bots:
@@ -562,7 +694,7 @@ func _hop(q: Cell) -> void:
 			b._reached()
 			_overwatch(q, b)
 	q.movers = []
-	var way := game.nav.path(_center(crew), q.goal)
+	var way := game.nav.path(_center(crew), q.goal, q.route.get("hot", Vector2.INF), KILLZONE)
 	if way.size() < 2:
 		return
 	# posição de cada um ao longo do rumo; a dupla de trás é a próxima
@@ -760,6 +892,16 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 			to = flag if flag != Vector2.INF else focus
 		elif now() - q.sight_t > 6.0 and c.distance_to(focus) > 18.0 and (flag == Vector2.INF or _owner(q) != id):      # daqui ninguém o vê: chega mais perto, junto
 			to = focus
+		if to != Vector2.INF or not q.route.is_empty():
+			var end: Vector2 = to if to != Vector2.INF else q.route.goal
+			var by := _detour(q, end)
+			if by != end:
+				to = by
+			elif _covering(q, end) and c.distance_to(end) > 25.0:
+				to = Vector2.INF             # segura o adversário aqui até o outro esquadrão chegar pelo lado
+		if not q.route.is_empty() and c.distance_to(focus) > 28.0:
+			_march(q, bots)
+			return
 		if q.anchor.distance_to(focus) < 42.0 and _outnumbered(q, focus, cs):      # em desvantagem: luta do abrigo até chegar mais gente
 			to = Vector2.INF
 		if to != Vector2.INF and not (game.maleta and _owner(q) < 0 and c.distance_to(focus) > 25.0):
