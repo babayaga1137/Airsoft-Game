@@ -159,6 +159,17 @@ Medição em lote: `godot --headless --path . --fixed-fps 60 -s tools/simulate.g
 ## Roupas
 30 estampas para todas as classes e 13 ghillies para o Sniper: Novritsch (7 cores), Oak Master (4) e KTN (2). As cores do MultiCam vêm da paleta publicada na Wikipédia; as demais são aproximações minhas. Os bots sorteiam a roupa. Os times se distinguem só pelas braçadeiras.
 
+## Recarga (`recarga.gd`)
+Cada arma recarrega segundo a mecânica dela, na primeira pessoa e no boneco, na duração de `Roster` (que não mudou):
+- **M4** (2,4 s): a esquerda tira o carregador, busca o novo no colete, encaixa, dá um tapa na base e bate na trava do ferrolho.
+- **SR-25** (2,8 s): troca o carregador e puxa a alavanca de manejo para trás.
+- **M249** (6,5 s): abre a tampa, troca a caixa, deita a fita na bandeja, fecha a tampa e puxa o ferrolho com a direita.
+- **M24** (3,2 s): a direita abre o ferrolho e o segura atrás, a esquerda troca o carregador, a direita fecha.
+- **Pistola** (1,8 s): o carregador vazio cai sozinho, a esquerda traz o novo e puxa o ferrolho.
+- Quem recarrega mirando sai da mira e volta a ela no fim. Perto da parede, recarrega com a arma erguida. Agachado ou deitado, o cano do boneco não sobe. Interrompida (troca de arma, torniquete, hit), as mãos voltam em 0,15 s.
+- Na sala vai só um bit, "está recarregando"; cada máquina faz o movimento.
+- Teste: `tests/zd.tscn` (`ZD_SALA=1`, sem `--fixed-fps`, para a sala; `ZD_IMG=1` para imagens).
+
 ## Distância mínima
 DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo avisa. As duas classes levam pistola GBB: 1,0 J, BB de 0,25 g, 24 tiros, grupo de cerca de 45 cm a 20 m (arbitrado). Teclas 1 e 2. Os bots trocam sozinhos.
 

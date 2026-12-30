@@ -51,8 +51,8 @@ var gone := false
 var id := 0
 var model: Node3D
 var _prev := Vector3.ZERO
-var _mag_y := 0.0
-var _bolt := 0.0
+var arms := {}              ## braços em primeira pessoa (Kit.arms)
+var _re := Recarga.new()
 var bbs: BBManager
 var world: World
 var sfx: Sfx
@@ -143,7 +143,8 @@ func _build_gun() -> void:
 		cls = wep
 	model = Kit.gun(wep, false)
 	gun.add_child(model)
-	Kit.arms(model, wep, fit)
+	arms = Kit.arms(model, wep, fit)
+	_re = Recarga.new()
 	var inf := Roster.info(wep)
 	lens = null
 	_burst = 0
@@ -187,7 +188,7 @@ func _build_lens() -> void:
 ## Lente ativa: imagem no aumento escolhido. O aumento é real: a mesma lente mostra
 ## 1/zoom do campo que mostraria sem luneta.
 func _scope_view() -> void:
-	var on := lens != null and scoped and alive
+	var on := lens != null and scoped and alive and reload_t <= 0.0
 	lens_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 	if lens:
 		(lens.material_override as ShaderMaterial).set_shader_parameter("on", 1.0 if on else 0.0)
@@ -730,10 +731,11 @@ func _room_tick(dt: float) -> void:
 		var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 		var o := global_position + Vector3.UP * eye + side(eye)
 		var ahead := clampf(-velocity.dot(b.z), 0.0, 6.0) * 0.16      # correndo para a parede, sobe antes de chegar
-		var p := aim_pos() if scoped else HIP
-		var give := (0.2 if wep == "pistol" else 0.0) if scoped else Reach.PULL      # com o olho na mira não há para onde recuar
+		var aiming := scoped and reload_t <= 0.0      # recarregando, a arma sai da mira
+		var p := aim_pos() if aiming else HIP
+		var give := (0.2 if wep == "pistol" else 0.0) if aiming else Reach.PULL      # com o olho na mira não há para onde recuar
 		var need := INF
-		for x: float in ([0.0] if scoped else [HIP.x, 0.03]):
+		for x: float in ([0.0] if aiming else [HIP.x, 0.03]):
 			need = Reach.short(get_world_3d().direct_space_state, o, o + b * Vector3(x, p.y + Kit.BORE[wep], 0.0), -b.z, -p.z - Kit.muzzle_z(wep) + ahead, stance == "deitado")
 			_mid = 1.0 if x == 0.03 else 0.0
 			if need <= give - (Reach.HYST if raised else 0.0):
@@ -786,7 +788,7 @@ func _aim(dt: float) -> void:
 	_jolt = _jolt.lerp(_jolt_to, 1.0 - exp(-dt * 28.0))
 	cam.rotation = Vector3(pitch + sx + _recoil + _jolt.x, yaw + sy + _jolt.y, -ln * 0.11 + (sin(PI * minf(1.0, _vault.t / _vault.dur)) * 0.07 if not _vault.is_empty() else 0.0))
 	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
-	var z := (1.1 if optic == "scope" else zoom) if scoped else 1.0
+	var z := (1.1 if optic == "scope" else zoom) if scoped and reload_t <= 0.0 else 1.0
 	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))
 	if alive:
 		_gun_pose(dt)
@@ -800,35 +802,49 @@ func aim_pos() -> Vector3:
 ## Mira, coice, recarga e ferrolho da arma em primeira pessoa.
 func _gun_pose(dt: float) -> void:
 	gun.visible = true
+	_re.tick(dt, reload_t > 0.0, wep, 1.0 - reload_t / Roster.info(wep).reload)
+	var aiming := scoped and reload_t <= 0.0
 	var to := HIP
-	if scoped:
+	if aiming:
 		to = aim_pos()
 	elif act != 0 or not _vault.is_empty():      # as mãos estão no companheiro ou no obstáculo
 		to = HIP + Vector3(0.05, -0.30, 0.08)
 	elif move_speed > 4.0:
 		to = HIP + Vector3(0.02, -0.05, 0.03)
-	if not scoped and act == 0 and _vault.is_empty():
+	if not aiming and act == 0 and _vault.is_empty():
 		to.x = lerpf(to.x, 0.03, _mid)
 	to = (to + Vector3(0, 0, _pull)).lerp(RAISED, smoothstep(0.0, 1.0, _raise))
-	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if scoped else 0.004) * _agit, 0), minf(1.0, dt * (14.0 if _raise == 0.0 else 24.0)))
+	var add := _re.pose()
+	to += add[0] * (1.0 - _raise)
+	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if aiming else 0.004) * _agit, 0), minf(1.0, dt * (14.0 if _raise == 0.0 else 24.0)))
 	if _throw_t > 0.0:                   # a arma baixa enquanto a outra mão arremessa
 		gun.position.y -= 0.9 * dt * smoothstep(0.2, 0.6, _throw_t)
-	var tilt := 0.0
-	var mag := model.get_node_or_null("mag") as Node3D
-	if reload_t > 0.0:
-		var f: float = 1.0 - reload_t / Roster.info(wep).reload
-		tilt = sin(f * PI) * 0.45
-		if mag:
-			mag.position.y = -0.35 * smoothstep(0.1, 0.35, f) * (1.0 - smoothstep(0.55, 0.85, f))
-	elif mag:
-		mag.position.y = 0.0
-	gun.rotation = gun.rotation.lerp(Vector3(tilt * 0.5 + UP_TURN.x * _raise, 0.0, tilt + UP_TURN.y * _raise), minf(1.0, dt * (10.0 if _raise == 0.0 else 24.0)))
+	gun.rotation = gun.rotation.lerp(add[1] * (1.0 - 0.8 * _raise) + Vector3(UP_TURN.x, 0.0, UP_TURN.y) * _raise, minf(1.0, dt * (14.0 if _raise == 0.0 else 24.0)))
+	if _re.active():
+		_reload_pose()
+		return
+	if _hands:
+		_hands = false
+		Recarga.rest(model)
+		arms.left.transform = Transform3D()
+		arms.right.transform = Transform3D()
 	var bolt := model.get_node_or_null("bolt") as Node3D
 	if bolt:
 		var g := clampf((load_.cycle - cooldown - 0.25) / (load_.cycle - 0.35), 0.0, 1.0) if cooldown > 0.0 else 1.0
 		var lift := smoothstep(0.0, 0.2, g) * (1.0 - smoothstep(0.8, 1.0, g))
 		bolt.position.z = 0.075 * smoothstep(0.2, 0.45, g) * (1.0 - smoothstep(0.55, 0.8, g))
 		bolt.rotation.z = lift * 0.9
+
+var _hands := false                 ## as mãos saíram do lugar para recarregar
+const POUCH := Vector3(-0.12, -0.52, -0.30)      ## porta-carregador no colete, fora da tela, na base da câmera
+
+func _reload_pose() -> void:
+	_hands = true
+	var x := gun.transform
+	_re.solve(model, x, x * (arms.hand_l as Vector3), x * (arms.hand_r as Vector3), POUCH, cam.global_basis.inverse() * Vector3.DOWN)
+	var i := x.affine_inverse()
+	Kit.reach_arm(arms.left, arms.hand_l, arms.elbow_l, i * _re.left)
+	Kit.reach_arm(arms.right, arms.hand_r, arms.elbow_r, i * _re.right)
 
 ## Boca do cano como aparece na tela, na base da câmera.
 func _tip() -> Vector3:

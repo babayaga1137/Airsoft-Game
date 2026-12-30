@@ -57,6 +57,11 @@ var deaths := 0
 var ammo := 0
 var spare := 0
 var reload_t := 0.0
+var _reload_d := 1.0            ## quanto dura esta recarga, s
+var reloading := false          ## marionete: quem hospeda ou a pessoa disse que está recarregando
+var _re_t := 0.0
+var _re := Recarga.new()
+var _bent := false
 
 var pist := false               ## pistola na mão
 var guns := {}
@@ -188,6 +193,7 @@ func _wr() -> Array:
 func hold_pistol(on: bool) -> void:
 	if on == pist or _body.pistol == null:
 		return
+	_unbend()
 	pist = on
 	(_body.gun as Node3D).visible = not on
 	(_body.pistol as Node3D).visible = on
@@ -373,6 +379,7 @@ func _decide(dt: float) -> void:
 			cov = s
 	if reload_t <= 0.0 and spare > 0 and (ammo == 0 or (not seen and supp < 0.3 and ammo < gun.mag * 0.3)):
 		reload_t = Roster.info("pistol" if pist else cls).reload * randf_range(1.0, 1.25)
+		_reload_d = reload_t
 		out = false
 		peek_t = reload_t
 	# distância mínima: de perto, só com a pistola
@@ -1380,6 +1387,7 @@ func _drop_all() -> void:
 	_haul_for = null
 	lean = 0.0
 	reload_t = 0.0
+	reloading = false
 	_leave_cover()
 	target = null
 	seen = false
@@ -1408,6 +1416,7 @@ func airborne() -> bool:
 
 ## Mão esquerda levantada; com o pano vermelho, já eliminado.
 func _show_arm(up: bool, rag: bool) -> void:
+	_unbend()
 	(_body.arm as Node3D).visible = not up
 	(_body.up as Node3D).visible = up
 	(_body.rag as Node3D).visible = rag
@@ -1510,6 +1519,48 @@ func _hold_hand(up: float) -> void:
 	var b := Basis(Quaternion((h - s).normalized(), (to - s).normalized()))
 	a.transform = Transform3D(b, s - b * s)
 
+## Recarrega à vista de todos. up: quanto a arma está erguida.
+func _reload_pose(dt: float, up: float) -> void:
+	var c := "pistol" if pist else cls
+	var at := 1.0 - reload_t / _reload_d
+	var on := reload_t > 0.0
+	if puppet:                             # só se sabe que está recarregando: o tempo corre aqui
+		_re_t = _re_t + dt if reloading else 0.0
+		on = reloading
+		at = _re_t / Roster.info(c).reload
+	_re.tick(dt, on and alive and act == 0, c, at)
+	if not _re.active():
+		_unbend()
+		return
+	if not _bent:
+		_bent = true
+		(_body.arm as Node3D).visible = false
+		(_body.arm_r as Node3D).visible = false
+		for a: Node3D in _body.bent:
+			a.visible = true
+	var g := (_body.pistol if pist else _body.gun) as Node3D
+	var add := _re.pose()
+	var flat := (1.0 - _crouch) * (1.0 - _prone)      # agachado ou deitado o cano não sobe
+	g.rotation += Vector3(add[1].x * flat, add[1].y * 0.5, add[1].z) * (1.0 - 0.8 * up)
+	var arms := _body.arms as Node3D
+	var hold: Transform3D = arms.transform * (arms.get_child(0) as Node3D).transform
+	var pouch := hold.affine_inverse() * (Vector3(-0.10, 0.21, -0.27).lerp(Vector3(-0.30, 0.18, -0.06), _prone))
+	var rest: Vector3 = (_body.arm as Node3D).transform * Kit.LIMB[1][2]
+	_re.solve(g, g.transform, rest, Kit.LIMB[0][2], pouch, (hold.basis.inverse() * (_body.body as Node3D).basis.inverse()) * Vector3.DOWN)
+	Kit.bend_arm(_body.bent[0], 0, _re.right)
+	Kit.bend_arm(_body.bent[1], 1, _re.left)
+
+func _unbend() -> void:
+	if not _bent:
+		return
+	_bent = false
+	_re.w = 0.0
+	Recarga.rest(_body.pistol if pist else _body.gun)
+	for a: Node3D in _body.bent:
+		a.visible = false
+	(_body.arm as Node3D).visible = not (_body.up as Node3D).visible
+	(_body.arm_r as Node3D).visible = true
+
 const BOW := 0.70                ## quanto o tronco se curva agachado, rad: o topo do capacete fica em Player.LOW
 func _animate(dt: float) -> void:
 	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 8.0))
@@ -1543,12 +1594,13 @@ func _animate(dt: float) -> void:
 	(_body.arms as Node3D).rotation.x = _crouch * (BOW - 0.75 * _tuck) + 0.35 * up
 	var tip := -0.7 if down else pitch * (1.0 - _tuck) * (1.0 - up) + _prone * 1.38 + 1.0 * up
 	var low := _tuck * _crouch
-	(_body.gun as Node3D).rotation.y = 0.9 * low      # e cruza a arma à frente do corpo
+	(_body.gun as Node3D).rotation = Vector3(0, 0.9 * low, 0)      # e cruza a arma à frente do corpo
 	tip -= 0.25 * low
 	_hold_hand(up)
 	(_body.gun as Node3D).rotation.x = tip
 	if _body.pistol:
-		(_body.pistol as Node3D).rotation.x = tip
+		(_body.pistol as Node3D).rotation = Vector3(tip, 0, 0)
+	_reload_pose(dt, up)
 	_steps.tick(self, bbs, world, sfx, dt)
 	_step = (_steps.phase + 0.5) * PI          # a perna está toda à frente quando o pé toca o chão
 	for i in 2:
