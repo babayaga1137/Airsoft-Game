@@ -79,6 +79,7 @@ Q e E inclinam o corpo
 G granada (só Assault)   B soltar a maleta
 No companheiro abatido, segure:
 T torniquete   X puxar
+Eliminado: 1 a 4 escolhem a classe da volta
 F tag no adversário   Botão do meio: indicar local
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma

@@ -15,6 +15,7 @@ signal nade_burst(n: Nade, p: Vector3, seed_: int)
 signal revived(who: Node3D, p: Vector2)
 signal out_called(who: Node3D)          ## eliminado por ficar no spawn adversário
 signal player_down(by: Node3D, dist: float, weapon: String)
+signal class_picked(who: Node3D, cls: String)      ## eliminado escolheu a classe da volta
 signal saved(who: Node3D, by: Node3D)   ## torniquete aplicado: volta a jogar onde está
 signal bled(who: Node3D)                ## ninguém socorreu a tempo
 signal player_out(by: Node3D, dist: float, weapon: String)
@@ -45,6 +46,7 @@ var bip_at := Vector2.INF        ## onde a maleta estava no último bip
 var bip_t := -99.0
 var held := {}                   ## unidade -> s com a maleta
 var respawn := {}
+var picks := {}                  ## eliminado -> {cls, fit} com que volta; quem não está aqui volta com a mesma
 var zone := {}                   ## unidade -> s dentro do spawn adversário
 var client := false              ## true: quem manda é a máquina que hospeda
 var peers := {}                  ## id de rede -> unidade
@@ -234,6 +236,51 @@ func uav() -> void:
 func comes_back() -> bool:
 	return mode != "eliminacao"
 
+## Só o eliminado que ainda vai voltar troca de classe. Abatido à espera de socorro, não.
+func can_pick(u: Node3D) -> bool:
+	return not over and comes_back() and not u.alive and not u.down and not u.gone and respawn.has(u)
+
+## Classe com que a pessoa volta, ou a atual se ela não escolheu outra.
+func next_class(u: Node3D) -> String:
+	return picks[u].cls if picks.has(u) else u.cls
+
+## Limite por time (um Support), contado entre pessoas como no saguão: bot cede o lugar.
+func class_free(u: Node3D, c: String) -> bool:
+	var n := 0
+	for v in peers.values():
+		if v != u and is_instance_valid(v) and v.team == u.team and next_class(v) == c:
+			n += 1
+	return n < Roster.CLASSES[c].limit
+
+func pick_class(u: Node3D, c: String, fit: String) -> bool:
+	if not Roster.CLASSES.has(c) or not can_pick(u) or not class_free(u, c):
+		return false
+	picks[u] = {"cls": c, "fit": Wear.valid(c, fit)}
+	class_picked.emit(u, c)
+	return true
+
+## Hora da volta, em quem hospeda: aplica a escolha. Se a classe tem limite, o bot que a ocupa fica com a que sobrou, na próxima volta dele.
+func _change(u: Node3D) -> void:
+	if not picks.has(u):
+		return
+	var q: Dictionary = picks[u]
+	var old: String = u.cls
+	recast(u, q.cls, q.fit)
+	if old == q.cls or not peers.values().has(u):
+		return
+	var same := units.filter(func(v: Node3D) -> bool: return v != u and v.team == u.team and not v.gone and next_class(v) == q.cls)
+	if same.size() >= Roster.CLASSES[q.cls].limit:
+		for v in same:
+			if not peers.values().has(v):
+				picks[v] = {"cls": old, "fit": Wear.random(old)}
+				return
+
+## Roda igual em todas as máquinas, logo antes da volta.
+func recast(u: Node3D, c: String, fit: String) -> void:
+	picks.erase(u)
+	if c != u.cls and Roster.CLASSES.has(c):
+		u.become(c, fit)
+
 func holds(u: Node3D) -> bool:
 	return maleta != null and maleta.holder == u
 
@@ -341,6 +388,7 @@ func drop(peer: String) -> void:
 		return
 	peers.erase(peer)
 	respawn.erase(u)
+	picks.erase(u)
 	downed.erase(u)
 	u.gone = true
 	u.alive = false
@@ -728,6 +776,7 @@ func _physics_process(dt: float) -> void:
 			if respawn[u] <= 0.0:
 				respawn.erase(u)
 				var p := safe_spawn(u.team)
+				_change(u)
 				u.revive(p)
 				revived.emit(u, p)
 	else:

@@ -19,6 +19,7 @@ var setup := SetupPanel.new()
 var net := Net.new()
 var room := RoomPanel.new()
 var hop := HopPanel.new()
+var troca := ClassPick.new()     ## eliminado escolhe a classe da volta
 var pad: TouchPad               ## só em tela de toque
 var _air_keep: Air               ## ar do estande, devolvido depois da partida
 var fired := 0
@@ -52,6 +53,10 @@ func _ready() -> void:
 	hud.bbs = bbs
 	ui.add_child(panel)
 	panel.setup(gun, air)
+	ui.add_child(troca)
+	troca.touch = pad != null
+	troca.pick.connect(_pick_class)
+	net.class_denied.connect(func() -> void: hud.say(CLASS_TAKEN, 2.5))
 	if not _load():
 		Roster.apply(gun, "sniper")
 		gun.set_hop(Solver.auto_hop(gun, air.calm()))
@@ -304,6 +309,7 @@ func start(m: String, cfg := {}) -> void:
 	hud.game = null
 	hud.killcam = {}
 	_killer = null
+	troca.visible = false
 	hud.board.visible = false
 	hud.feed.clear()
 	hud.set_help(m == "mata")
@@ -516,6 +522,19 @@ func _case_moved(kind: String, who: Node3D, _p: Vector3) -> void:
 	elif who == player and kind == "volta":
 		hud.say("A maleta não entra no spawn: voltou ao centro", 3.5)
 
+const CLASS_TAKEN := "Essa classe já está com outra pessoa do time"
+
+## Eliminado: classe com que volta. Na sala, quem hospeda confirma.
+func _pick_class(c: String) -> void:
+	if game == null or not game.can_pick(player) or c == game.next_class(player):
+		return
+	if not game.class_free(player, c):
+		hud.say(CLASS_TAKEN, 2.5)
+	elif net.role == "client":
+		net.pick_class(c, Wear.chosen(c))
+	else:
+		game.pick_class(player, c, Wear.chosen(c))
+
 ## B: solta a maleta. Na sala, quem hospeda confirma.
 func _drop_case() -> void:
 	if game and game.holds(player) and player.alive and not player.airborne():
@@ -633,6 +652,8 @@ func _input(ev: InputEvent) -> void:
 				panel.apply_preset(Roster.info((Roster.ORDER + ["pistol"])[ev.physical_keycode - KEY_1]).preset)
 				player.refit()
 				_new_paper(world.paper_dist)
+			elif troca.visible and ev.physical_keycode != KEY_5:
+				_pick_class(Roster.ORDER[ev.physical_keycode - KEY_1])
 		KEY_F:
 			if game and player.active and player.alive and not ev.is_echo():
 				_tag()
@@ -733,6 +754,9 @@ func _web_mouse(dt: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 func _process(_dt: float) -> void:
+	troca.game = game
+	troca.player = player
+	troca.visible = game != null and hud.visible and not menu.visible and game.can_pick(player)
 	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
 		_update_active()
 	if OS.has_feature("web") and pad == null:
