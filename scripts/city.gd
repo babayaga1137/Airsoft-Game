@@ -25,6 +25,9 @@ const PROPS := {"sedan": [2.1, 0.88, false, "metal"], "picape": [2.5, 0.92, fals
 	"sacos": [1.4, 0.32, false, "chao"], "tambores": [0.95, 0.32, false, "metal"], "caixotes": [0.95, 0.6, false, "madeira"], "banca": [1.3, 0.5, false, "madeira"],
 	"entulho": [1.2, 0.8, false, "parede"], "pneus": [1.0, 0.36, false, "chao"], "fonte": [1.6, 1.6, false, "parede"], "poste": [0.09, 0.09, true, "madeira"], "palmeira": [0.15, 0.15, true, "madeira"]}
 
+## Objetos que protegem menos (Nav.TIERS): madeira, tambores, pneus e troncos.
+const FRAIL := ["tambores", "caixotes", "banca", "pneus", "poste", "palmeira"]
+
 static var _mat: StandardMaterial3D
 var world: World
 var lim := 80                    ## muro da cidade, m
@@ -582,11 +585,12 @@ func _draw(q: Dictionary) -> void:
 	var hull := func(size: Vector3, at: Vector3) -> void: _solid_box(size, Transform3D(bs, o + bs * at), i[3], i[2] and q.kind != "poste" and q.kind != "palmeira")
 	var n := Vector2(sin(q.yaw), cos(q.yaw))
 	if q.kind == "poste" or q.kind == "palmeira":
-		world.obstacles.append({"c": p, "r": i[0]})
+		world.obstacles.append({"c": p, "r": i[0], "tier": 3})
 	else:
-		world.obstacles.append({"c": p, "half": Vector2(i[0], i[1]), "n": n, "low": not i[2]})
+		var tier := 3 if q.kind in FRAIL else 2
+		world.obstacles.append({"c": p, "half": Vector2(i[0], i[1]), "n": n, "low": not i[2], "tier": tier})
 		if i[1] > 0.45:                      # carro ou caixa: também se abriga atrás da ponta
-			world.obstacles.append({"c": p, "half": Vector2(i[1], i[0]), "n": n.orthogonal(), "low": not i[2]})
+			world.obstacles.append({"c": p, "half": Vector2(i[1], i[0]), "n": n.orthogonal(), "low": not i[2], "tier": tier})
 	var glass := Color("26323a")
 	var wheel := func(x: float, z: float, r := 0.32) -> void:
 		k.cyl(r, r, o + bs * Vector3(x, r, z - 0.1), o + bs * Vector3(x, r, z + 0.1), Color("1d1e1f"), 8 if World.light else 12)

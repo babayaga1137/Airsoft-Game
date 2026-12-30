@@ -716,7 +716,7 @@ func _place(x: float, z: float, half: float, h: float, yaw: float, kind: int) ->
 			add_child(b)
 		b.rotation.y = yaw
 		b.set_meta("tapa", true)          # segura o som (Sfx)
-		var o := {"c": c, "half": Vector2(half, (h * 0.5 if kind == 1 else thick * 0.5)), "n": Vector2(sin(yaw), cos(yaw)), "low": h < 1.5}
+		var o := {"c": c, "half": Vector2(half, (h * 0.5 if kind == 1 else thick * 0.5)), "n": Vector2(sin(yaw), cos(yaw)), "low": h < 1.5, "tier": 2 if kind >= 2 else 3}
 		obstacles.append(o)
 		_forts.append(o)
 

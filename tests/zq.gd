@@ -319,7 +319,7 @@ func bots():
 		u.global_position = Vector3(0, -50, 0)
 	await w(5)
 	g.apply_hit(p, g.squads[1].units[0], 20.0, 1.0, "assault")
-	for i in 60 * 25:
+	for i in 60 * 29:
 		await w(1)
 		if p.alive:
 			break

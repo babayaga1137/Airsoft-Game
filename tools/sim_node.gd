@@ -28,6 +28,11 @@ var went := {}                         ## quem -> [última vez indo socorrer, ch
 var late := {}                         ## idas em que o socorrista caiu durante ou até 5 s depois
 var crawls := {}                       ## abatidos que se arrastaram
 var close := 0                         ## caíram a até 8 m de um companheiro abatido
+var tiers := [[0, 0, 0, 0], [0, 0, 0, 0]]      ## por time: amostras em abrigo, por nível (Nav.TIERS)
+var where := {}                        ## time, tarefa e situação -> [s perto do adversário, s à vista dele]
+var state := {}                        ## unidade -> tarefa e situação há até 0,1 s
+var lost := {}                         ## time, tarefa e situação em que foi atingido -> vezes
+var move := {}                         ## time -> [amostras andando com adversário a até 60 m, à vista dele, sem companheiro a até 15 m, com alguém abrigado cobrindo, m à vista, s]
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -46,6 +51,7 @@ func _ready() -> void:
 	g.nade_burst.connect(func(_n, _p, _s): booms += 1)
 	g.hit_called.connect(func(x, _b, _d, _e, _w):
 		falls += 1
+		if state.has(x): lost["%d %s" % [x.team, state[x]]] = lost.get("%d %s" % [x.team, state[x]], 0) + 1
 		if went.has(x) and g.clock - went[x][0] < 5.0: late[went[x][1]] = true
 		if going(x): tries[[x, x.rescue, x.rescue.deaths]] = true
 		if g.downed.keys().any(func(d): return d.team == x.team and d.p2().distance_to(x.p2()) < 8.0): close += 1)
@@ -68,17 +74,21 @@ func _physics_process(_d: float) -> void:
 		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
 	if frames % 6 == 0:
 		for u in g.units:
+			if u.alive: state[u] = u.task + (" abrigado" if u._in_cover() else (" andando" if u.speed > 1.0 else " parado"))
+		for u in g.units:
 			if u.alive and going(u): went[u] = [g.clock, [u, u.rescue, u.rescue.deaths]]
 			if u.alive and going(u) and not tries.has([u, u.rescue, u.rescue.deaths]): tries[[u, u.rescue, u.rescue.deaths]] = false
 	if frames % 30 == 0:
 		_groups()
 		for u in g.units:
 			if u.alive:
+				_expose(u)
 				trace[u].append([u.p2().x, u.p2().y, u.task, u.seen, u.supp > 0.3])
 				n += 1
 				tasks[u.task] = tasks.get(u.task, 0) + 1
 				if u._in_cover():
 					cov += 1
+					tiers[u.team][u.cov_k.tier] += 1
 					if u.cov.has("post"): post += 1
 				var up: bool = u.global_position.y > g.world.height(u.p2().x, u.p2().y) + 1.5
 				if up: high += 1
@@ -106,6 +116,11 @@ func _physics_process(_d: float) -> void:
 		for u in g.units: h[u.team] += u.kills
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
 		if g.maleta: print("maleta: %s, com Azul %.0f s, com Amarelo %.0f s, no chão %.0f s, pisos %s" % [turns, own_t[0], own_t[1], own_t[2], g.floors])
+		print("abrigo por nível: construção %d%%, objeto firme %d%%, palete e natureza %d%%" % range(1, 4).map(func(x): return 100 * (tiers[0][x] + tiers[1][x]) / maxi(cov, 1)))
+		for t in move:
+			var v: Array = move[t]
+			print("andando perto do adversário %s: à vista %.1f%%, sozinho %.1f%%, coberto por alguém abrigado %.1f%%; exposto %.1f s por minuto de jogo perto dele" % [Match.TEAMS[t], 100.0 * v[1] / maxi(v[0], 1), 100.0 * v[2] / maxi(v[0], 1), 100.0 * v[3] / maxi(v[0], 1), 60.0 * v[4] / maxf(v[5], 1.0)])
+		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
 		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)
@@ -117,6 +132,25 @@ func _physics_process(_d: float) -> void:
 ## Indo até o abatido, puxando ou aplicando.
 func going(u) -> bool:
 	return u.rescue != null and is_instance_valid(u.rescue) and u.rescue.down and (u.act != 0 or u.dest != Vector2.INF and u._goal.distance_to(u.rescue.p2()) < 2.5)
+
+## Exposição real, pelos olhos dos adversários de pé, saiba o bot deles ou não.
+func _expose(u) -> void:
+	var foes: Array = u.foe.units.filter(func(o): return o.alive and o.p2().distance_to(u.p2()) < 60.0)
+	if foes.is_empty(): return
+	var v: Array = move.get_or_add(u.team, [0, 0, 0, 0, 0.0, 0.0])
+	var seen: bool = u.aid_seen(u.global_position + Vector3.UP * u.eye * 0.75, foes.map(func(o): return o.global_position + Vector3.UP * o.eye)) > 0
+	v[5] += 0.5
+	var w: Array = where.get_or_add("%d %s%s" % [u.team, u.task, " abrigado" if u._in_cover() else (" andando" if u.speed > 1.0 else " parado")], [0.0, 0.0])
+	w[0] += 0.5
+	if seen:
+		v[4] += 0.5
+		w[1] += 0.5
+	if u.speed < 1.0 or u._in_cover(): return
+	v[0] += 1
+	v[1] += int(seen)
+	var up: Array = u.squad.units.filter(func(o): return o != u and o.alive)
+	v[2] += int(not up.any(func(o): return o.p2().distance_to(u.p2()) < 15.0))
+	v[3] += int(up.any(func(o): return o._in_cover() and o.p2().distance_to(u.p2()) < 25.0))
 
 func _groups() -> void:
 	for q in g.squads:

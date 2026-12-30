@@ -35,6 +35,9 @@ func _init(w: World, t: String, at: Vector2, quarter: int, width: int, deep: int
 func _slot(i: int) -> int:
 	return -hw + 2 if i == 0 else hw - 3
 
+func corners() -> Array:
+	return _quoins(Vector2(hw, hd))
+
 func open() -> bool:
 	return type != "fechada"
 
