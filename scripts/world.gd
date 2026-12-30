@@ -628,6 +628,7 @@ func _forest(bbs: BBManager) -> void:
 		for ax in 2:
 			var w := StaticBody3D.new()
 			w.set_meta("kind", "chao")
+			w.set_meta("borda", true)          # invisível: não ergue a arma (Reach)
 			var cs := CollisionShape3D.new()
 			var sh := BoxShape3D.new()
 			sh.size = Vector3(1, 60, half * 2.0) if ax == 0 else Vector3(half * 2.0, 60, 1)

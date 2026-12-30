@@ -91,6 +91,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Passos e folhagem: `steps.gd` (quando tocam), `World.surface()` (em que piso), `tools/passos.py` (montagem). Teste: `godot --headless --path . --fixed-fps 60 tests/zp.tscn`; em sala: `tests/zn.tscn`
 - Granada: `nade.gd`. Teste de granada, killcam, dispersão em movimento e velocidades: `godot --headless --path . --fixed-fps 60 tests/zk.tscn`
 - Pulo e transposição: `vault.gd` (o que dá para passar) e `player.gd` (`jump`, `_vault_tick`); ponta do cano: `player.gd` (`muzzle`, `barrel`). Teste: `godot --headless --path . --fixed-fps 60 tests/zy.tscn`; a parte da sala, com `ZY_PARTE=4` e sem `--fixed-fps`
+- Arma erguida por falta de espaço: `reach.gd`, `player.gd` (`_room_tick`) e `bot.gd` (`_room`). Teste: `godot --headless --path . --fixed-fps 60 tests/zx.tscn`
 - Posse da maleta: `maleta.gd` e `match.gd` (`_possess`). Teste: `godot --headless --path . --fixed-fps 60 tests/zj.tscn`; a parte da sala, com `ZJ_PARTE=3` e sem `--fixed-fps`
 - Esquadrões: `squad.gd` (divisão, ordens) e `bot.gd` (formação). Teste: `godot --headless --path . --fixed-fps 60 tests/ze.tscn`
 - Abrigos e avanço por lances: `nav.gd` (`TIERS`, quinas), `bot.gd` (`_seek`, `bound`), `squad.gd` (`_hop`, `_study`). Teste: `godot --headless --path . --fixed-fps 60 tests/zi.tscn`

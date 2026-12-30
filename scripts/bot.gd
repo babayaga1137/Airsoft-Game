@@ -127,6 +127,8 @@ var _crouch := 0.0
 var _tuck := 0.0                ## arma baixada, 0 a 1
 var _tucked := false
 var _tuck_t := 0.0
+var raised := false             ## sem espaço à frente: a arma está erguida e não atira (Reach)
+var _raise := 0.0
 var _prone := 0.0
 var _out_t := 0.0
 var _snd := 0.0
@@ -1059,6 +1061,8 @@ func _aim(dt: float) -> void:
 		return
 	if stance == "em pé" and run and speed > 2.6:
 		return
+	if raised or _raise > 0.3:           # sem espaço para apontar
+		return
 	if absf(angle_difference(yaw, ty)) > 0.03 or d > 80.0:
 		return
 	if not supf and d < gun.med + 0.5:
@@ -1350,6 +1354,33 @@ func _walk_out(dt: float) -> void:
 	var n := p2() + to.limit_length(speed * dt)
 	global_position = Vector3(n.x, world.floor_y(n, global_position.y), n.y)
 
+## Há espaço para a arma na direção em que mira? A conta é igual em todas as máquinas da sala: só usa a pose.
+func _room() -> void:
+	if not alive or act != 0:
+		raised = false
+		return
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	var o := global_position + Vector3.UP * (eye - 0.08) + side(eye)
+	var need := Reach.short(get_world_3d().direct_space_state, o, o, -b.z, reach(), stance == "deitado")
+	raised = need > (-Reach.HYST if raised else 0.0)
+
+## Do ombro à ponta do cano, m.
+func reach() -> float:
+	return (0.46 if pist else 0.24) + (0.3 if stance == "deitado" else 0.0) - Kit.muzzle_z("pistol" if pist else cls)
+
+## Com a arma erguida, a mão esquerda continua no guarda-mão.
+func _hold_hand(up: float) -> void:
+	var a := _body.arm as Node3D
+	if up <= 0.0:
+		a.transform = Transform3D()
+		return
+	var s := Vector3(-0.23, 0.50, 0.0)
+	var g: Vector3 = (_body.gun as Node3D).position
+	var h := Vector3(0.05, 0.42, -0.48)
+	var to := g + Basis(Vector3.RIGHT, 1.0 * up) * (h - g) if not pist else h
+	var b := Basis(Quaternion((h - s).normalized(), (to - s).normalized()))
+	a.transform = Transform3D(b, s - b * s)
+
 const BOW := 0.70                ## quanto o tronco se curva agachado, rad: o topo do capacete fica em Player.LOW
 func _animate(dt: float) -> void:
 	eye = lerpf(eye, EYE[stance], minf(1.0, dt * 8.0))
@@ -1373,12 +1404,19 @@ func _animate(dt: float) -> void:
 	(_body.head as Node3D).rotation.x = _crouch * BOW
 	_tuck_t -= dt
 	if _tuck_t <= 0.0:                     # agachado de cara para o cover: baixa a arma, senão o cano aparece do outro lado
-		_tuck_t = 0.15
+		_tuck_t = 0.1
+		_room()
 		var o := global_position + Vector3.UP * 0.6
-		_tucked = stance == "agachado" and not down and not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, o - Basis(Vector3.UP, yaw).z, 1)).is_empty()
+		_tucked = stance == "agachado" and not down and not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, o - Basis(Vector3.UP, yaw).z * maxf(1.0, reach() + 0.1), 1)).is_empty()
 	_tuck = move_toward(_tuck, 1.0 if _tucked else 0.0, dt * 5.0)
-	(_body.arms as Node3D).rotation.x = _crouch * (BOW - 0.75 * _tuck)
-	var tip := -0.7 if down else pitch * (1.0 - _tuck) + _prone * 1.38
+	_raise = move_toward(_raise, 1.0 if raised else 0.0, dt * 6.0)
+	var up := smoothstep(0.0, 1.0, _raise) * (1.0 - _crouch)      # agachado a arma baixa: erguida, apareceria por cima do cover
+	(_body.arms as Node3D).rotation.x = _crouch * (BOW - 0.75 * _tuck) + 0.35 * up
+	var tip := -0.7 if down else pitch * (1.0 - _tuck) * (1.0 - up) + _prone * 1.38 + 1.0 * up
+	var low := _tuck * _crouch
+	(_body.gun as Node3D).rotation.y = 0.9 * low      # e cruza a arma à frente do corpo
+	tip -= 0.25 * low
+	_hold_hand(up)
 	(_body.gun as Node3D).rotation.x = tip
 	if _body.pistol:
 		(_body.pistol as Node3D).rotation.x = tip

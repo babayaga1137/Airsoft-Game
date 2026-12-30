@@ -130,6 +130,8 @@ func _process(dt: float) -> void:
 			s += "   Telêmetro %.1f m" % range_m
 	if player.scoped and player.optic == "scope":
 		s += "\nZoom %.1fx   Fôlego %s" % [player.zoom, "|".repeat(int(player.breath * 4))]
+	if player.no_room() and player.act == 0:
+		s += "\nSem espaço para apontar: arma erguida"
 	info.text = s if player.alive else ""
 	for i in range(feed.size() - 1, -1, -1):
 		feed[i][2] -= dt
