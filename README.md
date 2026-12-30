@@ -85,6 +85,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - `lab.gd` interface do laboratório; `lab_view.gd` vista 3D; `chart.gd` gráficos; `params.gd` controles e explicações
 - `scenario.gd` cenário e JSON; `track.gd` telemetria; `monte_carlo.gd` séries; `fit.gd` calibração; `validation.gd` testes
 - Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação
+- Recarga de cada arma: `recarga.gd` (tempos e caminho das mãos). Teste: `godot --headless --path . --fixed-fps 60 tests/zd.tscn`
 - Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados com o modelo de voz Chatterbox (Resemble AI, licença MIT) por `tools/gritos.py` e `tools/abafa.py` (versão distante): para usar gravações próprias, troque os WAV mantendo os nomes.
 - Sons das réplicas: `tools/tiros.py`, a partir de `tools/fontes/`. Autores e licenças em `CREDITOS.md`
 - Som 3D: `sfx.gd` calcula distância, obstáculo e atraso; no navegador, `web/som.js` faz direção, eco e limitador. Teste: `godot --headless --path . tests/zt.tscn`
@@ -100,7 +101,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Abatido, torniquete e puxar: `match.gd` (`_care`), `player.gd`, `bot.gd` (`_help`), `squad.gd` (`_medics`). Gritos de socorro: `tools/socorro.py`. Teste local, com bots e em sala: `godot --headless --path . --fixed-fps 60 tests/zq.tscn`
 - Dificuldade Realista e highlanders: `roster.gd` (`draw_level`, `draw_hard`), `bot.gd` (`trait_of`), `match.gd` (`_deny`). Gritos: `tools/negou.py`. Teste: `godot --headless --path . --fixed-fps 60 tests/zl.tscn`
 - Construções: `build.gd` (casas, torres, trincheiras; pisos em vários níveis e postos dos bots). Teste: `godot --headless --path . --fixed-fps 60 tests/zc.tscn`
-- Fábrica abandonada: `factory.gd` (lotes, objetos, mata), `galpao.gd` (o galpão) e `predio.gd`. Teste: `godot --headless --path . --fixed-fps 60 tests/zd.tscn`
+- Fábrica abandonada: `factory.gd` (lotes, objetos, mata), `galpao.gd` (o galpão) e `predio.gd`. Teste: `godot --headless --path . --fixed-fps 60 tests/zfa.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`
 - Verificação: `godot --headless --path . -s tests/test_ballistics.gd`
