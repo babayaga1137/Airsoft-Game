@@ -10,7 +10,7 @@ func ok(c, t):
 	print("OK     " if c else "FALHA  ", t)
 func ray(a, b): return get_viewport().get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
 func open(place, sd, cls := "assault"):
-	var cc = m.setup.cfg.duplicate(); cc.merge({"allies": 1, "foes": 1, "cls": cls, "map": "medio", "seed": sd, "place": place}, true); m.start("mata", cc); await w(4)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": 1, "foes": 1, "cls": cls, "map": "medio", "seed": sd, "place": place}, true); m.start("mata", cc); await w(4)
 	for u in m.game.units: if u is Bot: u.set_physics_process(false)
 ## vértices visíveis do corpo de um bot, em coordenadas do mundo
 func verts(u):

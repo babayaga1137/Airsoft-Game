@@ -40,7 +40,7 @@ const FILL := ["assault", "support", "dmr", "assault", "sniper", "assault", "dmr
 const NAMES := ["Gralha", "Pinhão", "Quati", "Jacu", "Graxaim", "Tatu", "Cutia", "Bugio", "Tucano", "Irara", "Puma", "Serelepe",
 	"Curucaca", "Caninana", "Jaguar", "Ouriço", "Surucuá", "Veado", "Lontra", "Coruja", "Paca", "Urutu", "Gavião", "Tamanduá"]
 
-## Nível da IA -> habilidade de cada bot (Bot.level). Realista: curva normal com média no Veterano;
+## Nível da IA -> habilidade de cada bot (Bot.level). O jogo só usa a Realista; os outros três são a régua dela e servem aos testes. Realista: curva normal com média no Veterano;
 ## com esse desvio, uns 5% ficam abaixo do Recruta, 5% acima do Elite e metade perto do Veterano [arbitrado].
 const LEVELS := {"Recruta": -1.0, "Veterano": 0.0, "Elite": 1.0}
 const REAL_SD := 0.7

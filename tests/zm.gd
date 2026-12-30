@@ -12,7 +12,7 @@ func key(k, on):
 	var e = InputEventKey.new(); e.physical_keycode = k; e.keycode = k; e.pressed = on; Input.parse_input_event(e)
 func ray(a, b): return get_viewport().get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
 func open(s, size, extra := {}):
-	var cc = m.setup.cfg.duplicate(); cc.merge({"place": "cidade", "allies": 2, "foes": 3, "cls": "assault", "map": size, "seed": s}, true); cc.merge(extra, true); m.start("mata", cc); await w(3)
+	var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"place": "cidade", "allies": 2, "foes": 3, "cls": "assault", "map": size, "seed": s}, true); cc.merge(extra, true); m.start("mata", cc); await w(3)
 func at(b, x, z): return b.to_world(Vector2(x, z))
 func walk(p, b, from, to, t, y := 0.0):
 	var a = at(b, from.x, from.y); var g = at(b, to.x, to.y) - a

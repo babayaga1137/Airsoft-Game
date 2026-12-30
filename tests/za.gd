@@ -12,7 +12,7 @@ func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
 	for place in ["mata", "cidade"]:
 		print(place)
-		var c = m.setup.cfg.duplicate(); c.merge({"place": place, "allies": 1, "foes": 1, "cls": "assault", "map": "medio", "seed": 4, "mode": "dominio", "watch": true}, true)
+		var c = m.setup.cfg.duplicate(); c.skill = "Veterano"; c.merge({"place": place, "allies": 1, "foes": 1, "cls": "assault", "map": "medio", "seed": 4, "mode": "dominio", "watch": true}, true)
 		m.start("mata", c); await w(3)
 		var g = m.game; var b = g.squads[0].units.filter(func(u): return u is Bot)[0]; var e = g.squads[1].units[0]
 		for u in g.units: u.set_physics_process(false)
