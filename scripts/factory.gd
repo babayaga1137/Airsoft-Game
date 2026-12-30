@@ -464,12 +464,15 @@ func _extra(q: Dictionary, k: Kit, o: Vector3, bs: Basis, g: RandomNumberGenerat
 				k.quad(v.call(1.3 * s, 0, -0.9 * s), v.call(0.95 * s, 1.12, -0.5 * s), v.call(-0.95 * s, 1.12, -0.5 * s), v.call(-1.3 * s, 0, -0.9 * s), dirt)
 				k.quad(v.call(1.3 * s, 0, 0.9 * s), v.call(0.95 * s, 1.12, 0.5 * s), v.call(0.95 * s, 1.12, -0.5 * s), v.call(1.3 * s, 0, -0.9 * s), dirt.darkened(0.08))
 			k.quad(v.call(0.95, 1.12, -0.5), v.call(0.95, 1.12, 0.5), v.call(-0.95, 1.12, 0.5), v.call(-0.95, 1.12, -0.5), dirt.lightened(0.05))
-			for x in 16 if World.light else 38:
-				var z := g.randf_range(0.16, 0.55)
-				var a := g.randf() * TAU
-				var t := g.randf()
+			for x in 24 if World.light else 64:      # blocos sobre as faces e o topo, meio enterrados
+				var z := g.randf_range(0.18, 0.55)
+				var t := g.randf_range(0.0, 1.0)
+				var u := g.randf_range(-1.0, 1.0)
+				var e := Vector2(lerpf(1.3, 0.95, t), lerpf(0.9, 0.5, t))
+				var side := 1.0 if g.randf() < 0.5 else -1.0
+				var at := Vector3(u * e.x, t * 1.1, e.y * side) if x % 8 < 4 else (Vector3(e.x * side, t * 1.1, u * e.y) if x % 8 < 6 else Vector3(u * 0.85, 1.13, side * g.randf() * 0.4))
 				var c: Color = [CONCRETE, CONCRETE, Color("8c5a45"), Color("a39a8a")][g.randi() % 4]
-				box.call(Vector3(z, z * 0.45, z * 0.75), Vector3(cos(a) * lerpf(1.25, 0.7, t), 0.04 + t * 1.08, sin(a) * lerpf(0.85, 0.3, t)), c.darkened(g.randf() * 0.3), Basis(Vector3(g.randf() - 0.5, 1, g.randf() - 0.5).normalized(), g.randf() * TAU))
+				box.call(Vector3(z, z * 0.42, z * 0.75), at + Vector3.UP * 0.03, c.darkened(g.randf() * 0.3), Basis(Vector3(g.randf() - 0.5, 1, g.randf() - 0.5).normalized(), g.randf() * TAU))
 			box.call(Vector3(1.5, 0.1, 0.1), Vector3(0.2, 1.15, 0.1), Color("6d5236"), Basis(Vector3(0, 1, 0.25).normalized(), g.randf() * TAU))
 			hull.call(Vector3(1.95, 1.16, 1.05), Vector3(0, 0.58, 0))
 			hull.call(Vector3(2.4, 0.5, 1.6), Vector3(0, 0.25, 0))

@@ -82,8 +82,8 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Em volta, ruas de 4 m nos dois sentidos separam os lotes: mata, prédios (almoxarifado, escritório, subestação, ruína, telheiro, casebre, torre), entulho, pátio de carga e tanques. Muros quebrados e caminhões cortam as ruas: num mapa médio medido, a vista ao longo delas tem mediana de 9 a 10 m, 90% até 20 m e máximo de 27 m.
 - Pontos A e C: Silos, Pátio de Carga, Ferro-velho ou Caldeiras, sorteado e igual dos dois lados.
 - Todo cover baixo tem de 1,10 a 1,42 m. As faces dos objetos encostam na malha dos caminhos (`Factory._settle`), senão os bots atravessariam as quinas.
-- Meia largura: pequeno cerca de 72 m, médio 86, grande 100, enorme 116. Peso: até cerca de 820 mil triângulos por vista (mata, 440 a 780 mil).
-- Partidas simuladas de 8 x 8: no Domínio, 24 (8 por tamanho), 12 vitórias para cada time, o perdedor com mediana de 55% dos pontos do vencedor; na Posse, 12 de 10 min com zonas de 12 m, 6 vitórias para cada time, o perdedor com mediana de 19%. Bots parados por 12 s ou mais: 3 casos nas 12 partidas de Posse, que não se repetiram em mais 6; nenhum no Domínio.
+- Meia largura: pequeno cerca de 72 m, médio 86, grande 100, enorme 116. Peso: até cerca de 960 mil triângulos por vista (mata, 440 a 780 mil).
+- Partidas simuladas de 8 x 8: no Domínio, 24 (8 por tamanho), 12 vitórias para cada time, o perdedor com mediana de 55% dos pontos do vencedor; na Posse, já com zonas de 50 m, 36 de 10 min, Azul 15 e Amarelo 21 (compatível com acaso), mas quem domina costuma ganhar de muito: o perdedor fica com mediana de uns 15% dos pontos do vencedor. Nenhum bot preso nessas 60 partidas.
 
 ## Modos
 - **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.

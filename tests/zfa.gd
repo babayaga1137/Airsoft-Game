@@ -109,7 +109,7 @@ func images():
 	env.fog_enabled = false; await go.call(Vector3(0, c.lim * 1.05, c.lim * 1.1), Vector3(0, 0, 6), "alto"); env.fog_enabled = true
 	var e = h.to_world(Vector2(-h.a + 3, -h.b + 2.5)); var t = h.to_world(Vector2(h.a - 2, 4)); await go.call(Vector3(e.x, 1.65, e.y), Vector3(t.x, 2.4, t.y), "dentro")
 	e = h.to_world(Vector2(h.a - 3.5, -h.b + 4)); t = h.to_world(Vector2(-h.a * 0.4, 2)); await go.call(Vector3(e.x, 4.4, e.y), Vector3(t.x, 0.8, t.y), "mezanino")
-	e = h.to_world(Vector2(h.a + 14, -h.b - 13)); t = h.to_world(Vector2(3, -h.b + 4)); await go.call(Vector3(e.x, 6.0, e.y), Vector3(t.x, 3.0, t.y), "fora")
+	e = h.to_world(Vector2(h.a + 9, h.b + 15)); t = h.to_world(Vector2(2, h.b - 4)); await go.call(Vector3(e.x, 7.5, e.y), Vector3(t.x, 2.5, t.y), "fora")
 	var f = m.world.flags[0]; await go.call(Vector3(f.pos.x + 9, 5, f.pos.y + 9), Vector3(f.pos.x - 1, 0.6, f.pos.y - 1), "ponto_" + f.kind)
 	for k in ["mata", "entulho", "predio", "patio", "tanques"]:
 		var l = c.lots.filter(func(q): return q[1] == k and q[0].get_center().y > 0 and q[0].end.y < c.lim); if l.is_empty(): continue
