@@ -10,6 +10,8 @@ const SWAY := {"em pé": 2.6, "agachado": 1.2, "deitado": 0.35}      # mrad
 const SPEED := {"em pé": 3.2, "agachado": 1.6, "deitado": 0.5}
 const BASE_FOV := 70.0
 const HIP := Vector3(0.16, -0.17, -0.40)
+const RAISED := Vector3(0.19, -0.23, -0.17)      ## arma erguida, junto do peito
+const UP_TURN := Vector2(1.45, -0.6)              ## erguida: cano para cima e carregador virado para dentro, rad
 const HIP_FAR := 100.0      ## m: distância usada sem mirar quando não há nada no centro da tela
 const AIR_UNREST := 5.0     ## atirar no ar dispersa como correr, m/s
 
@@ -100,6 +102,10 @@ var _jump_y := 0.0          ## chão de onde pulou
 var _reach_t := 0.0         ## s depois do pulo em que ainda agarra um obstáculo à frente
 var _press_t := 0.0         ## espaço apertado um instante antes de tocar o chão ainda vale
 var _land_t := 0.0          ## s até poder pular de novo
+var raised := false         ## sem espaço à frente: a arma está erguida e não atira (Reach)
+var _raise := 0.0           ## o quanto já subiu, 0..1
+var _pull := 0.0            ## m que a arma recuou por falta de espaço
+var _mid := 0.0             ## 1: trazida para o centro, porque só o lado direito está tapado
 var _dip := 0.0             ## a visão abaixa um pouco na queda
 
 func _ready() -> void:
@@ -148,6 +154,8 @@ func _build_gun() -> void:
 	optic = inf.optic
 	zoom = inf.zoom[1] if optic != "scope" else lerpf(inf.zoom[0], inf.zoom[1], 0.35)
 	scoped = false
+	raised = false
+	_raise = 0.0
 	gun.position = HIP
 
 const LENS_SHADER := """shader_type spatial;
@@ -664,6 +672,7 @@ func _physics_process(dt: float) -> void:
 	_throw_t = maxf(0.0, _throw_t - dt)
 	_steps.tick(self, bbs, world, sfx, dt)
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
+	_room_tick(dt)
 	# respiração
 	holding = active and scoped and (Input.is_physical_key_pressed(KEY_SHIFT) or t_breath) and breath > 0.0
 	breath = clampf(breath + (-dt if holding else dt * 0.7), 0.0, 5.0)
@@ -685,7 +694,7 @@ func _physics_process(dt: float) -> void:
 	if _clicked:
 		_clicked = false
 		_trigger_used = false
-	if _throw_t > 0.0 or act != 0 or not _vault.is_empty():      # as mãos estão ocupadas
+	if _throw_t > 0.0 or act != 0 or not _vault.is_empty() or no_room():      # as mãos estão ocupadas, ou a arma está erguida
 		trig = false
 		_burst = 0
 	if load_.fire_mode == "burst":
@@ -704,6 +713,32 @@ func _physics_process(dt: float) -> void:
 		shoot()
 	if not trig:
 		_trigger_used = false
+
+## A arma cabe à frente? Recua um pouco, vai para o centro se só o lado direito está tapado e, se nem assim couber, sobe.
+func _room_tick(dt: float) -> void:
+	if act != 0 or not _vault.is_empty():
+		raised = false
+		_pull = 0.0
+	else:
+		var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+		var o := global_position + Vector3.UP * eye + side(eye)
+		var ahead := clampf(-velocity.dot(b.z), 0.0, 6.0) * 0.16      # correndo para a parede, sobe antes de chegar
+		var p := aim_pos() if scoped else HIP
+		var give := (0.2 if wep == "pistol" else 0.0) if scoped else Reach.PULL      # com o olho na mira não há para onde recuar
+		var need := INF
+		for x: float in ([0.0] if scoped else [HIP.x, 0.03]):
+			need = Reach.short(get_world_3d().direct_space_state, o, o + b * Vector3(x, p.y + Kit.BORE[wep], 0.0), -b.z, -p.z - Kit.muzzle_z(wep) + ahead, stance == "deitado")
+			_mid = 1.0 if x == 0.03 else 0.0
+			if need <= give - (Reach.HYST if raised else 0.0):
+				break
+		raised = need > give - (Reach.HYST if raised else 0.0)
+		_pull = clampf(need, 0.0, give)
+	_raise = move_toward(_raise, 1.0 if raised else 0.0, dt * 7.0)
+	if raised and _raise > 0.5:
+		scoped = false
+
+func no_room() -> bool:
+	return raised or _raise > 0.3
 
 ## Abatido: arrasta-se bem devagar, com as mesmas teclas de andar.
 func _crawl() -> void:
@@ -765,7 +800,10 @@ func _gun_pose(dt: float) -> void:
 		to = HIP + Vector3(0.05, -0.30, 0.08)
 	elif move_speed > 4.0:
 		to = HIP + Vector3(0.02, -0.05, 0.03)
-	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if scoped else 0.004) * _agit, 0), minf(1.0, dt * 14.0))
+	if not scoped and act == 0 and _vault.is_empty():
+		to.x = lerpf(to.x, 0.03, _mid)
+	to = (to + Vector3(0, 0, _pull)).lerp(RAISED, smoothstep(0.0, 1.0, _raise))
+	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if scoped else 0.004) * _agit, 0), minf(1.0, dt * (14.0 if _raise == 0.0 else 24.0)))
 	if _throw_t > 0.0:                   # a arma baixa enquanto a outra mão arremessa
 		gun.position.y -= 0.9 * dt * smoothstep(0.2, 0.6, _throw_t)
 	var tilt := 0.0
@@ -777,7 +815,7 @@ func _gun_pose(dt: float) -> void:
 			mag.position.y = -0.35 * smoothstep(0.1, 0.35, f) * (1.0 - smoothstep(0.55, 0.85, f))
 	elif mag:
 		mag.position.y = 0.0
-	gun.rotation = gun.rotation.lerp(Vector3(tilt * 0.5, 0.0, tilt), minf(1.0, dt * 10.0))
+	gun.rotation = gun.rotation.lerp(Vector3(tilt * 0.5 + UP_TURN.x * _raise, 0.0, tilt + UP_TURN.y * _raise), minf(1.0, dt * (10.0 if _raise == 0.0 else 24.0)))
 	var bolt := model.get_node_or_null("bolt") as Node3D
 	if bolt:
 		var g := clampf((load_.cycle - cooldown - 0.25) / (load_.cycle - 0.35), 0.0, 1.0) if cooldown > 0.0 else 1.0
