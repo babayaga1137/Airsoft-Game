@@ -182,6 +182,34 @@ func _build_menu() -> void:
 		hud.set_help(game != null))
 	v.add_child(sw)
 	sw.visible = pad == null
+	Player.mouse_sens = clampf(float(cf.get_value("mouse", "sensibilidade", 1.0)), 0.1, 3.0)
+	var ms := HBoxContainer.new()
+	ms.name = "Sensibilidade"
+	ms.alignment = BoxContainer.ALIGNMENT_CENTER
+	ms.add_theme_constant_override("separation", 14)
+	ms.visible = pad == null
+	var mt := Label.new()
+	mt.text = "Sensibilidade do mouse"
+	var mv := Label.new()
+	mv.text = "%d%%" % roundi(Player.mouse_sens * 100.0)
+	mv.custom_minimum_size.x = 48
+	mv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var mb := HSlider.new()
+	mb.min_value = 10
+	mb.max_value = 300
+	mb.step = 5
+	mb.value = Player.mouse_sens * 100.0
+	mb.custom_minimum_size = Vector2(190, 28)
+	mb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mb.focus_mode = Control.FOCUS_NONE
+	mb.value_changed.connect(func(x: float) -> void:
+		Player.mouse_sens = x / 100.0
+		mv.text = "%d%%" % roundi(x)
+		cf.set_value("mouse", "sensibilidade", Player.mouse_sens)
+		cf.save("user://controles.cfg"))
+	for c: Control in [mt, mb, mv]:
+		ms.add_child(c)
+	v.add_child(ms)
 	sfx.set_volume(clampf(float(cf.get_value("som", "efeitos", 0.7)), 0.0, 1.0), clampf(float(cf.get_value("som", "vozes", 0.7)), 0.0, 1.0))
 	var vols := HBoxContainer.new()
 	vols.alignment = BoxContainer.ALIGNMENT_CENTER

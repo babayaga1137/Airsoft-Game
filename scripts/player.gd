@@ -83,6 +83,7 @@ var lens_vp := SubViewport.new()        ## imagem ampliada, só dentro da lente
 var lens_cam := Camera3D.new()
 var _burst := 0
 static var swap_buttons := false        ## true: esquerdo mira, direito atira
+static var mouse_sens := 1.0            ## multiplica o giro pelo mouse; o toque não muda
 var touch := false          ## tela de toque: scripts/touch.gd preenche os campos t_
 var t_move := Vector2.ZERO
 var t_fire := false
@@ -569,7 +570,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseMotion and (free_look or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
 		_inside = 2.0
-		var k := 0.0022 / (zoom if scoped else 1.0)
+		var k := 0.0022 * mouse_sens / (zoom if scoped else 1.0)
 		yaw -= ev.relative.x * k
 		pitch = clampf(pitch - ev.relative.y * k, -1.4, 1.4)
 	elif not alive:                      # abatido só olha em volta
