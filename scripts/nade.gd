@@ -6,8 +6,8 @@ extends Node3D
 const FUSE := 2.5                ## s do arremesso à explosão
 const COUNT := 50
 const PER_LIFE := 2              ## granadas por vida
-const REACH := 15.0              ## m: a granada nunca passa disto, na horizontal, contando quique e rolagem
-const THROW := 10.8              ## m/s, arremesso mais forte: em terreno plano chega perto de REACH
+const REACH := 20.0              ## m: a granada nunca passa disto, na horizontal, contando quique e rolagem
+const THROW := 12.5              ## m/s, arremesso mais forte: em terreno plano chega perto de REACH
 const LOFT := 0.21               ## rad acima da mira
 const R := 0.035                 ## raio, m
 const STEP := 1.0 / 60.0
@@ -87,6 +87,7 @@ static func count(cls: String) -> int:
 
 ## Um passo do voo: [posição, velocidade, parou, velocidade da batida].
 static func move(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Array:
+	var p1 := p
 	v.y -= 9.81 * STEP
 	var hit := 0.0
 	var left := STEP
@@ -113,7 +114,18 @@ static func move(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Ar
 				return [p, Vector3.ZERO, true, 0.0]
 		else:
 			v = along * 0.6 - n * vn * 0.35
+	if not clear(space, p1, p):          # quina entre duas superfícies: não entra em nenhuma
+		p = p1
+		v *= 0.5
 	return [p, v, false, hit]
+
+static func clear(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3) -> bool:
+	return a.distance_squared_to(b) < 1e-10 or space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty()
+
+## Ponto de onde saem as BBs: um pouco acima da granada, sem passar para dentro de um teto encostado nela.
+static func burst_point(space: PhysicsDirectSpaceState3D, p: Vector3) -> Vector3:
+	var up := p + Vector3.UP * 0.04
+	return up if clear(space, p, up + Vector3.UP * 0.01) else p
 
 ## Ponto em que ela explode se for arremessada assim (IA).
 static func landing(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Vector3:

@@ -225,6 +225,8 @@ func _physics_process(dt: float) -> void:
 				var q := PhysicsRayQueryParameters3D.create(a, to, 3)
 				if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0 and s.weapon != "granada":
 					q.exclude = [s.from.get_rid()]
+				# granada debaixo dos pés: a BB já nasce dentro do corpo, e sem isto ela o atravessaria
+				q.hit_from_inside = s.weapon == "granada" and a == s.muzzle
 				var h := space.intersect_ray(q)
 				if not h.is_empty():
 					var f := a.distance_to(h.position) / maxf(a.distance_to(b.pos), 1e-6)

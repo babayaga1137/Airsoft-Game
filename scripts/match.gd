@@ -720,7 +720,7 @@ func _nades(dt: float) -> void:
 			continue
 		if not client:
 			var s := randi() & 0x7fffffff
-			var p := (n.at() + Vector3.UP * 0.04).snapped(Vector3.ONE * 0.001)      # o mesmo ponto que vai pela rede
+			var p := Nade.burst_point(get_world_3d().direct_space_state, n.at()).snapped(Vector3.ONE * 0.001)      # o mesmo ponto que vai pela rede
 			nade_burst.emit(n, p, s)
 			burst(k, n.from, p, s)
 		elif n.time > Nade.FUSE + 1.5:       # quem hospeda não confirmou

@@ -68,25 +68,30 @@ func _ready():
 	for h in [1.6, 8.0]:
 		far[h] = 0.0
 		for a in range(-30, 81, 5): var e1 = Nade.landing(sp1, Vector3(0, 58.1 + h, 0), Vector3(0, sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * Nade.THROW); far[h] = maxf(far[h], Vector2(e1.x, e1.z).length())
-	b0.free(); ok(far[1.6] > 13.0 and far[1.6] <= 15.001 and far[8.0] <= 15.001, "alcance máximo: %.1f m do chão, %.1f m do alto de 8 m" % [far[1.6], far[8.0]])
+	b0.free(); ok(far[1.6] > 19.0 and far[1.6] <= Nade.REACH + 0.001 and far[8.0] <= Nade.REACH + 0.001 and Nade.REACH == 20.0, "alcance máximo: %.1f m do chão, %.1f m do alto de 8 m" % [far[1.6], far[8.0]])
 	p.nades = 1; p._throw_t = 0.0; p.velocity = Vector3(0, 0, -6.5); p.throw_nade(); ok(g.nades.values().all(func(n): return n.v0.length() <= Nade.THROW + 0.01), "correr não aumenta o arremesso"); await w(170)
 	# chance de hit por distância, com o motor real, alvo em pé
-	var f = g.squads[1].units[0]; var res = []; g.cfg.minutes = 999; var got = []; var outs = []; g.hit_called.connect(func(x, _b, _d, _e, k): got.append([x, k])); g.out_called.connect(func(x): outs.append(x))
-	for d in [2.0, 3.0, 5.0, 8.0]:
+	var f = g.squads[1].units[0]; var res = []; g.cfg.minutes = 999; var got = []; var outs = []; f.hard = false; g.hit_called.connect(func(x, _b, _d, _e, k): got.append([x, k])); g.out_called.connect(func(x): outs.append(x))
+	# cada explosão pega o alvo de pé e sem contagem aberta: a de uma queda anterior o eliminaria no meio do teste
+	var fresh = func(): g.downed.clear(); g.zone.clear(); got.clear(); f.falls = 0; f.down = false; f.alive = true; f.collision_layer = 2
+	for d in [0.0, 0.1, 2.0, 3.0, 5.0, 8.0]:
 		var hits = 0
 		for i in 100:
-			var q = m.world.bases[0]; f.global_position = Vector3(q.x + d, m.world.height(q.x + d, q.y), q.y); f.collision_layer = 2; f.alive = true; p.place(q + Vector2(0, 40)); await w(1)
-			m.bbs.shots.clear(); g.zone.clear(); got.clear(); g.burst(-1, p, Vector3(q.x, m.world.height(q.x, q.y) + 0.075, q.y), randi()); await w(16); if [f, "granada"] in got: hits += 1
-		res.append("%d m %d%%" % [d, hits])
+			var q = m.world.bases[0]; f.global_position = Vector3(q.x + d, m.world.height(q.x + d, q.y), q.y); fresh.call(); p.place(q + Vector2(0, 40)); await w(1)
+			m.bbs.shots.clear(); g.burst(-1, p, Vector3(q.x, m.world.height(q.x, q.y) + 0.075, q.y), randi()); await w(16); if [f, "granada"] in got: hits += 1
+		res.append("%.1f m %d%%" % [d, hits]); if d < 1.0: ok(hits == 100, "em cima da granada (%.1f m), sempre atingido: %d%%" % [d, hits])
 	print("  hit em alvo em pé: ", res)
 	# parede protege
-	await w(30); var q0 = m.world.bases[0]; f.alive = true; f.collision_layer = 2; f.global_position = Vector3(q0.x + 3, m.world.height(q0.x + 3, q0.y), q0.y); var wall = m.world.box(Vector3(0.2, 6, 12), f.global_position + Vector3(-1.5, 1, 0), Color.WHITE, "madeira"); await w(2)
-	got.clear(); outs.clear(); f.alive = true
-	for i in 20: g.zone.clear(); g.burst(-1, p, Vector3(q0.x, m.world.height(q0.x, q0.y) + 0.075, q0.y), randi()); await w(16)
-	ok(f.alive and got.is_empty(), "atrás de uma parede ninguém é atingido em 20 explosões (hits %s, eliminados por ficar no spawn %d)" % [got, outs.size()]); wall.free()
+	await w(30); var q0 = m.world.bases[0]; fresh.call(); f.global_position = Vector3(q0.x + 3, m.world.height(q0.x + 3, q0.y), q0.y); var wall = m.world.box(Vector3(0.2, 6, 12), f.global_position + Vector3(-1.5, 1, 0), Color.WHITE, "madeira"); await w(2)
+	var hurt = [0, 0]; outs.clear()
+	for k in 2:                          # com a parede e, de controle, sem ela
+		for i in 40: fresh.call(); g.burst(-1, p, Vector3(q0.x, m.world.height(q0.x, q0.y) + 0.075, q0.y), randi()); await w(12); hurt[k] += int(not got.is_empty() or not f.alive)
+		if k == 0: wall.free(); await w(2)
+	ok(hurt[0] == 0 and hurt[1] >= 8 and outs.is_empty(), "atrás de uma parede ninguém é atingido em 40 explosões (%d); sem ela, %d" % hurt); fresh.call()
 	# parede: a granada quica e não atravessa
 	var wl = m.world.box(Vector3(12, 8, 0.1), Vector3(0, 60, -5), Color.WHITE, "madeira"); var fl = m.world.box(Vector3(12, 0.1, 12), Vector3(0, 58, 0), Color.WHITE, "madeira"); await w(2)
-	var e = Nade.landing(sp1, Vector3(0, 59.5, 0), Vector3(0, 2, -15)); ok(e.z > -5.0 and absf(e.y - 58.05 - Nade.R) < 0.03, "para na laje e na parede, sem usar a altura do terreno: %s" % e); wl.free(); fl.free()
+	var e = Nade.landing(sp1, Vector3(0, 59.5, 0), Vector3(0, 2, -15)); ok(e.z > -5.0 and absf(e.y - 58.05 - Nade.R) < 0.03, "para na laje e na parede, sem usar a altura do terreno: %s" % e)
+	var lid = m.world.box(Vector3(12, 0.05, 12), Vector3(0, 59, 0), Color.WHITE, "madeira"); await w(2); var up = Vector3(0, 58.94, 0); ok(Nade.burst_point(sp1, up).y < 58.975 and Nade.burst_point(sp1, Vector3(0, 58.1, 0)).y > 58.13, "colada no teto, não explode do outro lado"); lid.free(); wl.free(); fl.free()
 	# própria granada
 	p.place(q0); await w(10); g.burst(-1, p, p.global_position + Vector3(0.4, 0.1, 0), 5); await w(10); g.apply_bleed(p); ok(not p.alive, "a própria granada elimina"); ok(m.hud.killcam.is_empty(), "sem killcam de si mesmo")
 	g.respawn[p] = 0.05; await w(10); ok(p.alive and p.nades == 2, "volta com duas")
