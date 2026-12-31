@@ -14,8 +14,8 @@ const CLASSES := {
 		"reload": 2.8, "spare": 17, "last": 5, "speed": 1.0, "shake": 1.3, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
 	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S",
-		"reload": 6.5, "spare": 2, "speed": 0.70, "shake": 1.3, "range": [15.0, 45.0], "limit": 1,
-		"group": "150 cm a 30 m", "text": "Automática: segura o gatilho e prende o adversário no abrigo. Espalha mais do que acerta e não tem mira: aponta com o corpo. Duas granadas de fumaça por vida, para esconder o time. Sem pistola. A classe mais lenta. Um por equipe."},
+		"reload": 6.5, "spare": 17, "sustain": 22.0, "speed": 0.70, "shake": 1.3, "range": [15.0, 45.0], "limit": 1,
+		"group": "150 cm a 30 m", "text": "Automática, com caixa de 200 BBs: prende o adversário no abrigo. Quanto mais tempo atira sem parar, mais espalha. Não tem mira: aponta com o corpo. Duas granadas de fumaça por vida, para esconder o time. Sem pistola. A classe mais lenta. Um por equipe."},
 	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N",
 		"reload": 3.2, "spare": 9, "last": 16, "speed": 0.85, "shake": 1.8, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
@@ -25,7 +25,7 @@ const PRESETS := {
 		"sd_speed": 2.0, "sd_hop": 0.09, "sd_axis_deg": 5.6, "sd_bore": 2.3},
 	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.5, "mag": 35, "energy": 1.9, "mass_g": 0.35, "zero_dist": 50.0,
 		"sd_speed": 1.0, "sd_hop": 0.027, "sd_axis_deg": 1.6, "sd_bore": 0.65},
-	"Support (M249)": {"type": "AEG", "fire_mode": "auto", "cycle": 1.0 / 15.0, "mag": 1200, "energy": 1.5, "mass_g": 0.25, "zero_dist": 40.0,
+	"Support (M249)": {"type": "AEG", "fire_mode": "auto", "cycle": 1.0 / 15.0, "mag": 200, "energy": 1.5, "mass_g": 0.25, "zero_dist": 40.0,
 		"sd_speed": 6.5, "sd_hop": 0.325, "sd_axis_deg": 18.8, "sd_bore": 10.0},
 	"Pistola (GBB)": {"type": "GBB", "fire_mode": "semi", "cycle": 0.16, "mag": 24, "energy": 1.0, "mass_g": 0.25, "zero_dist": 15.0,
 		"sd_speed": 2.0, "sd_hop": 0.10, "sd_axis_deg": 7.0, "sd_bore": 5.5},
@@ -74,6 +74,18 @@ const SETTLE := 8.0              ## m/s²: depois de parar, a arma leva este rit
 ## unrest: velocidade recente de quem atira, m/s.
 static func move_spread(w: String, unrest: float) -> float:
 	return MOVE_SPREAD * info(w).shake * (unrest if unrest > 0.25 else 0.0) * 1e-3
+
+## Tiro contínuo: "sustain" da arma (só a M249) é o desvio-padrão extra da direção, em mrad por eixo, depois de HEAT_UP s com o
+## gatilho preso; cresce em linha reta até lá e volta devagar, em HEAT_DOWN s sem atirar [arbitrado].
+const HEAT_UP := 4.0
+const HEAT_DOWN := 6.0
+
+## heat: 0 (arma descansada) a 1. gap: s desde o tiro anterior.
+static func cool(heat: float, gap: float, cycle: float) -> float:
+	return maxf(0.0, heat - maxf(0.0, gap - cycle * 1.6) / HEAT_DOWN)
+
+static func heat_spread(w: String, heat: float) -> float:
+	return info(w).get("sustain", 0.0) * heat * 1e-3
 
 static func info(w: String) -> Dictionary:
 	return PISTOL if w == "pistol" else CLASSES[w]

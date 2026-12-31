@@ -55,6 +55,8 @@ var _haul_for: Node3D
 var stance := "em pé"
 var eye := 1.6
 var speed := 0.0
+var heat := 0.0            ## tiro contínuo, 0 a 1: abre a dispersão da M249 (Roster.heat_spread)
+var shot_at := -99.0       ## relógio das BBs no último tiro
 var unrest := 0.0               ## velocidade recente, m/s: abre a dispersão (Roster.move_spread)
 var nades := 0
 var thrown := 0
@@ -1220,10 +1222,12 @@ func _cover_tick(dt: float) -> void:
 		if out:
 			var long := 2.4 if (cls in ["sniper", "support"] or task == "segurar" and not seen) else 1.0
 			peek_t = (randf_range(1.0, 2.2) if task == "suprimir" and not seen else randf_range(1.6, 3.2)) * long * (1.0 - supp * 0.7)
+			if cls == "support" and not seen and guess != Vector3.INF:      # suprimindo, fica para fora a rajada inteira
+				peek_t = randf_range(4.0, 7.0) * (1.0 - supp * 0.7)
 			if not seen and randf() < 0.35:
 				pside = 1 - pside
 		else:
-			peek_t = randf_range(0.5, 1.4) * (1.0 + supp * 3.0) * (0.6 if not seen and supp < 0.1 else 1.0)
+			peek_t = randf_range(0.5, 1.4) * (1.0 + supp * 3.0) * (0.6 if not seen and supp < 0.1 else 1.0) * (0.5 if cls == "support" and not seen else 1.0)
 	var goal: Vector2 = cov.peeks[pside % cov.peeks.size()] if out else cov.hide
 	dest = Vector2.INF
 	path = PackedVector2Array([p2(), goal])
@@ -1235,7 +1239,7 @@ func _cover_tick(dt: float) -> void:
 		stance = "agachado" if supp > 0.25 or cls == "sniper" or not out else "em pé"
 
 # ---------- tiro ----------
-const BLIND := {"assault": [14.0, 8.0], "support": [18.0, 14.0], "dmr": [6.0, 5.0], "sniper": [4.0, 4.0]}      ## s depois do último contato em que ainda atira sem ver: suprimindo e nas outras tarefas
+const BLIND := {"assault": [14.0, 8.0], "support": [25.0, 20.0], "dmr": [6.0, 5.0], "sniper": [4.0, 4.0]}      ## s depois do último contato em que ainda atira sem ver: suprimindo e nas outras tarefas
 
 ## Sem ver ninguém, escolhe onde o adversário pode estar, só com o que o time viu ou ouviu: o último lugar conhecido e as
 ## bordas dos abrigos que ele alcançaria desde então. Reparte os pontos com os companheiros e troca a cada 1,5 a 3 s.
@@ -1245,15 +1249,18 @@ func _guess(dt: float) -> void:
 		guess = Vector3.INF
 		_guess_t = 0.0
 		return
-	if _guess_t > 0.0 and (guess == Vector3.INF or squad.now() - _guess_c.t < 20.0):
+	if _guess_t > 0.0 and (guess == Vector3.INF or squad.now() - _guess_c.t < (25.0 if cls == "support" else 20.0)):
 		return
 	guess = Vector3.INF
 	_guess_t = 0.8
-	if not task in ["suprimir", "segurar", "cobrir", "lance"] or speed > 1.0:
+	if cls == "support":                  # atira também andando e em marcha, só não correndo
+		if run and speed > 2.6:
+			return
+	elif not task in ["suprimir", "segurar", "cobrir", "lance"] or speed > 1.0:
 		return
 	var aid := squad.aid_fire(self)          # cobre quem socorre: atira primeiro em quem derrubou o abatido
-	var cs := squad.recent(18.0).filter(func(c: Dictionary) -> bool: 
-		if c.err > 14.0 or p2().distance_to(c.pos) > 78.0:
+	var cs := squad.recent(25.0 if cls == "support" else 18.0).filter(func(c: Dictionary) -> bool: 
+		if c.err > (18.0 if cls == "support" else 14.0) or p2().distance_to(c.pos) > 78.0:
 			return false
 		# quem vigia um lado só larga dele por um contato fresco
 		return task == "suprimir" or squad.now() - c.t < 4.0 or absf((face - p2()).angle_to(c.pos - p2())) < 1.0)
@@ -1284,7 +1291,7 @@ func _guess(dt: float) -> void:
 				continue
 			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, g, 1))
 			if e[2] == 0.0:              # à vista e vazio: já não está ali; tapado por algo longe dele: não adianta
-				if hit.is_empty() and age > 3.0 and bbs.view(from, g) > 0.4 or not hit.is_empty() and g.distance_to(hit.position) > 4.0:
+				if hit.is_empty() and age > (10.0 if cls == "support" else 3.0) and bbs.view(from, g) > 0.4 or not hit.is_empty() and g.distance_to(hit.position) > _slack(g):
 					continue
 			elif not hit.is_empty() and g.distance_to(hit.position) > 0.6:
 				continue
@@ -1305,6 +1312,10 @@ func _guess(dt: float) -> void:
 				_guess_c = c
 	if guess != Vector3.INF:
 		_guess_t = randf_range(1.5, 3.0)
+
+## A que distância do palpite a BB pode parar num obstáculo e ainda valer o tiro. O Support bate até no abrigo em frente dele.
+func _slack(g: Vector3) -> float:
+	return maxf(4.0, global_position.distance_to(g) * 0.3) if cls == "support" else 4.0
 
 ## Atira sem ver? Só com contato recente, e guardando um carregador para quando vir alguém.
 func _blind_fire() -> bool:
@@ -1331,7 +1342,7 @@ func _friend_line(t: Vector2) -> void:
 	_lane = true
 	if not seen:                         # do lugar e da postura de agora, a BB chega lá?
 		var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * eye + side(eye), guess, 1))
-		_supp_ok = h.is_empty() or guess.distance_to(h.position) < 4.0
+		_supp_ok = h.is_empty() or guess.distance_to(h.position) < _slack(guess)
 
 func _w3(p: Vector2, h: float) -> Vector3:
 	return Vector3(p.x, world.height(p.x, p.y) + h, p.y)
@@ -1354,7 +1365,7 @@ func _aim(dt: float) -> void:
 		pt = target.global_position + Vector3.UP * seen_h + target.side(seen_h)
 		_seen_t += dt
 		shoot = _lane and _settle <= 0.0
-	elif guess != Vector3.INF and speed < 1.0:      # mira onde ele deve aparecer
+	elif guess != Vector3.INF and (speed < 1.0 or cls == "support"):      # mira onde ele deve aparecer
 		pt = guess
 		supf = true
 		shoot = _lane and _blind_fire()
@@ -1381,7 +1392,9 @@ func _aim(dt: float) -> void:
 	if _err_t <= 0.0:
 		_err_t = randf_range(0.18, 0.4)
 		var s: float = _s(0) * (1.0 + 2.2 * exp(-_seen_t / 0.9)) * (1.0 + speed * 0.6) * (1.0 + supp * 2.0)
-		if supf:
+		if supf and cls == "support":
+			s = 9.0 * (1.0 + supp)               # a arma já espalha: a mira fica no palpite
+		elif supf:
 			s = maxf(s, 9.0 if cls in ["dmr", "sniper"] else 14.0)
 		elif cls == "sniper":
 			s *= 0.55
@@ -1440,10 +1453,10 @@ func _aim(dt: float) -> void:
 				_cool = randf_range(0.3, 0.8) * (1.5 if supf else 1.0)
 		"support":
 			if _burst <= 0:
-				_burst = randi_range(16, 34) if supf else randi_range(10, 24)      # rajadas longas, de 0,6 a 1,9 s [arbitrado]
+				_burst = randi_range(45, 100) if supf else randi_range(15, 35)      # suprimindo, 3 a 7 s de gatilho; vendo o alvo, 1 a 2,3 s [arbitrado]
 			_burst -= 1
 			if _burst <= 0:
-				_cool = randf_range(0.35, 0.9)
+				_cool = randf_range(0.25, 0.6)
 		"dmr": _cool = gun.cycle + randf_range(0.0, 0.45)
 		"sniper":
 			_cool = gun.cycle + randf_range(0.0, 1.0)

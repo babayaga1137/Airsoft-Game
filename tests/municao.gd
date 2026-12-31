@@ -1,7 +1,7 @@
 extends Node
 ## BBs por carregador e no total de cada classe, na pessoa e no bot, gastando tudo.
 ## Conferência: godot --headless --path . --fixed-fps 60 tests/municao.tscn
-const WANT := {"assault": [50, 840], "dmr": [35, 600], "support": [1200, 3600], "sniper": [20, 196], "pistol": [24, 96]}
+const WANT := {"assault": [50, 840], "dmr": [35, 600], "support": [200, 3600], "sniper": [20, 196], "pistol": [24, 96]}
 var m
 var bad := 0
 func w(n): for i in n: await get_tree().physics_frame

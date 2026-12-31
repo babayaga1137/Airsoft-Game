@@ -47,7 +47,7 @@ func _ready():
 		for u in [0.0, 3.2 * Roster.info(wp).speed, 5.44 * Roster.info(wp).speed]:
 			p.unrest = u; var s2 = 0.0; var hit = 0
 			for i in 400:
-				var s = m.bbs.fire(l, Vector3(0, 60, 0), Basis(), p, false, 0.0); var v = s.bb.vel; var x = -v.x / v.z * 30.0; var y = -v.y / v.z * 30.0
+				p.heat = 0.0; var s = m.bbs.fire(l, Vector3(0, 60, 0), Basis(), p, false, 0.0); var v = s.bb.vel; var x = -v.x / v.z * 30.0; var y = -v.y / v.z * 30.0
 				s2 += x * x + y * y; if absf(x) < 0.24 and absf(y) < 0.8: hit += 1
 			m.bbs.shots.clear(); o.append([snappedf(sqrt(s2 / 800.0) * 100, .1), hit / 4])
 		ok(o[1][0] > o[0][0] * (1.6 if wp == "support" else 2.5) and o[2][0] > o[1][0], "%s, desvio na boca do cano projetado a 30 m (cm) e direções dentro do corpo (%%): parado %s, andando %s, correndo %s" % [wp, o[0], o[1], o[2]])

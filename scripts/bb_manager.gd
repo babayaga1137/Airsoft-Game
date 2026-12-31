@@ -102,7 +102,11 @@ func add_leaf(c: Vector3, radius: float) -> void:
 ## Dispara uma BB. `barrel`: base cuja frente (-Z) é o eixo do cano.
 func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool, ground: float) -> Shot:
 	if from and "unrest" in from:        # atirar andando abre o grupo; vale igual para pessoas e bots
-		var sd := Roster.move_spread(Roster.of(l.name), from.unrest)
+		var w := Roster.of(l.name)
+		from.heat = Roster.cool(from.heat, clock - from.shot_at, l.cycle)      # rajada longa também abre
+		var sd := Vector2(Roster.move_spread(w, from.unrest), Roster.heat_spread(w, from.heat)).length()
+		from.heat = minf(1.0, from.heat + l.cycle / Roster.HEAT_UP)
+		from.shot_at = clock
 		if sd > 0.0:
 			barrel = barrel * Basis(Vector3.UP, _rng.randfn(0.0, sd)) * Basis(Vector3.RIGHT, _rng.randfn(0.0, sd))
 	var b := l.launch(air, muzzle, barrel, _rng)

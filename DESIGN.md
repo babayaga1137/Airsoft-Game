@@ -22,9 +22,9 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 | Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 150 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
 | Mira de fábrica | holográfica, anel de 65 MOA | luneta 2 a 4x | não mira | luneta 6 a 10x |
-| Carregador | 50 | 35 | 1200 | 20 |
+| Carregador | 50 | 35 | 200 | 20 |
 | BBs por vida, no total | 840 | 600 | 3600 | 196 |
-| Carregadores extras | 16, o último com 40 | 17, o último com 5 | 2 | 9, o último com 16 |
+| Carregadores extras | 16, o último com 40 | 17, o último com 5 | 17 | 9, o último com 16 |
 | Velocidade andando / correndo | 3,8 / 6,5 m/s | 3,2 / 5,4 m/s | 2,2 / 3,8 m/s | 2,7 / 4,6 m/s |
 | BBs que saem na direção de um corpo a 30 m: parado / andando / correndo | 100 / 30 / 14% | 100 / 25 / 12% | 58 / 33 / 18% | 100 / 17 / 7% |
 | Limite por time | não | não | 1 | não |
@@ -52,7 +52,7 @@ A luneta amplia só dentro da lente; o resto da visão fica normal. Todas as mir
 
 O Support só é firme deitado: em pé treme 2,2x mais e sobe mais no coice (no automático, até 2 graus).
 
-A M249 serve para suprimir, não para acertar: atira enquanto o gatilho estiver apertado, com cadência um pouco menor que a dos bursts de antes (15 contra 22/s) e grupo 2,5x maior. Não mira pela arma: o botão de mira não faz nada, e o tiro sai sempre para o centro da tela. Os bots soltam rajadas de 10 a 34 BBs com pausas de 0,35 a 0,9 s, as mais longas quando atiram sem ver. De propósito, a mira deles varre em volta do alvo. Na revisão 58 (18/s, 120 cm), em 24 partidas simuladas de 8 x 8 antes e 24 depois, os bots de Support atiraram 1,8 vez mais BBs, com quase os mesmos hits (1,5 e 1,7 por partida). Valores arbitrados. Teste: `tests/suporte.tscn`.
+A M249 serve para suprimir, não para acertar: atira enquanto o gatilho estiver apertado, com cadência um pouco menor que a dos bursts de antes (15 contra 22/s) e grupo 2,5x maior. Não mira pela arma: o botão de mira não faz nada, e o tiro sai sempre para o centro da tela. A caixa tem 200 BBs, que acabam em 13 s de gatilho preso; a recarga leva 6,5 s. Quanto mais tempo ela atira sem parar, mais espalha: um desvio extra cresce até 22 mrad por eixo em 4 s e, solto o gatilho, some devagar, em 6 s (`Roster.heat_spread`, `cool`). Vale para pessoas e bots. Suprimindo, os bots seguram o gatilho por 45 a 100 BBs, com pausas de 0,25 a 0,6 s, ficam mais tempo fora do abrigo, atiram também andando e insistem até 25 s depois do último contato, mesmo que a BB bata no abrigo em frente do alvo; vendo o alvo, soltam 15 a 35. De propósito, a mira deles varre em volta do alvo. Na revisão 58 (18/s, 120 cm), em 24 partidas simuladas de 8 x 8 antes e 24 depois, os bots de Support atiraram 1,8 vez mais BBs, com quase os mesmos hits (1,5 e 1,7 por partida). Na revisão 63 (caixa de 200, dispersão crescente e bots mais generosos), em 24 partidas de cada versão, atiraram 55% mais BBs sem ver o alvo, com os mesmos hits (2,2 e 2,0 por partida); a supressão total que causaram não subiu. Valores arbitrados. Teste: `tests/suporte.tscn`.
 
 Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência são da classe.
 
@@ -204,7 +204,7 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 - Compensa queda e movimento do alvo com a tabela balística da própria arma, mais um erro humano conforme o nível.
 - Agachado, o topo da cabeça fica a 1,00 m e os olhos a 0,85 m, no desenho e na área de acerto, para bots e pessoas (`Player.LOW`, `Player.EYE`). Os covers baixos têm pelo menos 1,10 m (`World.COVER`), então nada da cabeça aparece. Teste: `tests/zg.tscn`.
 - Fogo de supressão (`_guess`): sem ver ninguém, atira onde acha que o adversário está ou vai aparecer. Usa só o que o time viu ou ouviu: o último lugar conhecido, para onde ele ia, as bordas dos abrigos que ele alcançaria desde então ou, com tudo tapado, o ponto visível mais próximo. Se o lugar está à vista e vazio há mais de 3 s, procura outro. Os companheiros repartem os pontos, e cada um troca a cada 1,5 a 3 s.
-  - Quem suprime atira até 14 s depois do último contato (Support 18, DMR 6, Sniper 4); quem segura uma posição, até 8 (14, 5 e 4). Guarda um carregador para quando vir alguém. Valores arbitrados em `Bot.BLIND`. Teste: `tests/za.tscn`.
+  - Quem suprime atira até 14 s depois do último contato (Support 25, DMR 6, Sniper 4); quem segura uma posição, até 8 (20, 5 e 4). Guarda um carregador para quando vir alguém. Valores arbitrados em `Bot.BLIND`. Teste: `tests/za.tscn`.
 - Não atira com companheiro na linha.
 
 **Dificuldade**: o jogo só tem a Realista. Recruta, Veterano e Elite saíram do menu e ficam como régua e para testes: dão a todos os bots a mesma habilidade (erro de mira, reação, visão, recuperação da supressão, leitura do vento e rapidez do giro). Teste: `tests/zl.tscn`.
