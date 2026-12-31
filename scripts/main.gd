@@ -807,7 +807,7 @@ func _tag() -> void:
 			continue
 		for h: float in [u.eye - 0.02, u.eye * 0.62]:
 			var b: Vector3 = u.global_position + Vector3.UP * h + u.side(h)
-			if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty() and bbs.view(a, b) * world.clima.clear(d) > 0.12:
+			if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty() and bbs.view(a, b) * world.clima.clear(d) * game.veil(a, b) > 0.12:
 				best = u
 				by = off
 				break

@@ -38,8 +38,8 @@ func _ready():
 	print("  andando ", sp, "  correndo ", run)
 	ok(sp.assault > sp.dmr * 1.12 and sp.dmr > sp.sniper * 1.12 and sp.sniper > sp.support * 1.12, "cada classe pelo menos 12% mais rápida que a seguinte")
 	for c in Roster.ORDER:
-		await begin(c); var q = m.player; q.throw_nade(); await w(2); var want = 2 if c == "assault" else 0
-		ok(m.game.nades.size() == mini(want, 1) and m.game.units.all(func(u): return u == q or u.nades == (2 if u.cls == "assault" else 0)), "%s: %d granadas; bots pela mesma regra" % [c, want]); q.revive(q.p2()); ok(q.nades == want, "%s: %d depois da volta" % [c, q.nades])
+		await begin(c); var q = m.player; q.throw_nade(); await w(2); var want = 2 if c in ["assault", "support"] else 0
+		ok(m.game.nades.size() == mini(want, 1) and m.game.units.all(func(u): return u == q or u.nades == (2 if u.cls in ["assault", "support"] else 0)), "%s: %d granadas; bots pela mesma regra" % [c, want]); q.revive(q.p2()); ok(q.nades == want, "%s: %d depois da volta" % [c, q.nades])
 	# 2. dispersão a 30 m, sem mira de verdade: 400 BBs por caso, mesma réplica
 	await begin("assault"); var p = m.player; var g = m.game
 	for wp in ["assault", "dmr", "support", "sniper", "pistol"]:

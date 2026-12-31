@@ -60,6 +60,7 @@ var uav_until := -1.0            ## até quando o mapa mostra todos
 var _quiet := 0.0                ## s desde o último tiro contra alguém ou hit
 var _warned := {}
 var nades := {}                  ## chave -> Nade no ar ou no chão
+var smokes: Array[Smoke] = []
 var downed := {}                 ## abatido -> {left, prog, by, dist, weapon, trail, say}
 var _tough := {}                 ## highlander -> horas dos últimos hits que não acusou
 var _deny_t := {}                ## highlander -> quando gritou pela última vez
@@ -741,6 +742,7 @@ func throw_nade(u: Node3D, p: Vector3, v: Vector3, age := 0.0, k := -1) -> Nade:
 	var n := Nade.new()
 	n.key = k if k >= 0 else u.id * 1000 + u.thrown
 	n.from = u
+	n.smoke = Nade.is_smoke(u.cls)
 	n.sfx = sfx
 	add_child(n)
 	age = clampf(age, 0.0, 0.5)
@@ -763,16 +765,23 @@ func _nades(dt: float) -> void:
 			var s := randi() & 0x7fffffff
 			var p := Nade.burst_point(get_world_3d().direct_space_state, n.at()).snapped(Vector3.ONE * 0.001)      # o mesmo ponto que vai pela rede
 			nade_burst.emit(n, p, s)
-			burst(k, n.from, p, s)
+			burst(k, n.from, p, s, 0.0, n.smoke)
 		elif n.time > Nade.FUSE + 1.5:       # quem hospeda não confirmou
 			nades.erase(k)
 			n.queue_free()
 
-## Explosão: 50 BBs, iguais em todas as máquinas. Só quem hospeda conta os hits (body_hit).
-func burst(k: int, who: Node3D, p: Vector3, s: int, age := 0.0) -> void:
+## Explosão: 50 BBs, iguais em todas as máquinas. Só quem hospeda conta os hits (body_hit). A de fumaça só abre a nuvem.
+func burst(k: int, who: Node3D, p: Vector3, s: int, age := 0.0, smoke := false) -> void:
 	if nades.has(k):
 		nades[k].queue_free()
 		nades.erase(k)
+	if smoke:
+		sfx.play("fumaca", p)
+		var c := Smoke.new()
+		add_child(c)
+		c.place(get_world_3d().direct_space_state, p, s, age)
+		smokes.append(c)
+		return
 	sfx.play("granada", p)
 	Nade.puff(self, p)
 	if not is_instance_valid(who):
@@ -782,9 +791,24 @@ func burst(k: int, who: Node3D, p: Vector3, s: int, age := 0.0) -> void:
 	if not client:
 		shot_fired(who, p)
 
+## O que a fumaça deixa ver entre dois pontos: 1 sem fumaça no caminho, Smoke.FLOOR no mínimo, mesmo com duas.
+func veil(a: Vector3, b: Vector3) -> float:
+	var o := 1.0
+	for c in smokes:
+		o = minf(o, c.veil(a, b))
+	return o
+
+func _smokes(dt: float) -> void:
+	for i in range(smokes.size() - 1, -1, -1):
+		smokes[i].advance(dt)
+		if smokes[i].done():
+			smokes[i].queue_free()
+			smokes.remove_at(i)
+
 func _physics_process(dt: float) -> void:
 	clock += dt
 	_nades(dt)
+	_smokes(dt)
 	if over:
 		return
 	left -= dt
