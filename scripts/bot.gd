@@ -395,7 +395,7 @@ func _decide(dt: float) -> void:
 			cov = s
 	if guns[cls].med <= 0.0:
 		_quick_draw(t)
-	if reload_t <= 0.0 and spare > 0 and (ammo == 0 or (not seen and supp < 0.3 and ammo < gun.mag * 0.3)):
+	if reload_t <= 0.0 and spare > 0 and (ammo == 0 or (not seen and supp < 0.3 and ammo < minf(gun.mag * 0.3, gun.mag if pist else Roster.next_mag(cls, spare)))):
 		reload_t = Roster.info("pistol" if pist else cls).reload * randf_range(1.0, 1.25)
 		_reload_d = reload_t
 		out = false
@@ -1314,7 +1314,7 @@ func _physics_process(dt: float) -> void:
 	if reload_t > 0.0:
 		reload_t -= dt
 		if reload_t <= 0.0:
-			ammo = gun.mag
+			ammo = gun.mag if pist else Roster.next_mag(cls, spare)
 			if not pist:
 				spare -= 1
 	_think -= dt

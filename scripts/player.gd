@@ -637,7 +637,7 @@ func _zoom(k: float) -> void:
 		zoom = clampf(zoom * k, z[0], z[1])
 
 func _reload() -> void:
-	if act == 0 and reload_t <= 0.0 and ammo < load_.mag and spare != 0:
+	if act == 0 and reload_t <= 0.0 and spare != 0 and ammo < (load_.mag if spare < 0 else Roster.next_mag(wep, spare)):
 		reload_t = Roster.info(wep).reload
 
 func _notification(what: int) -> void:
@@ -730,7 +730,7 @@ func _physics_process(dt: float) -> void:
 	if reload_t > 0.0:
 		reload_t -= dt
 		if reload_t <= 0.0:
-			ammo = load_.mag
+			ammo = load_.mag if spare < 0 else Roster.next_mag(wep, spare)
 			if spare > 0:
 				spare -= 1
 	elif ammo <= 0 and _clicked and cooldown <= 0.0:
