@@ -4,6 +4,7 @@ extends Node
 ## Conferência: godot --headless --path . --fixed-fps 60 tests/manobra.tscn
 var m
 var bad := 0
+var all := [0, 0]      ## nos três mapas: chegou ao lado, manobras. Por mapa são poucas para um limite
 func w(n): for i in n: await get_tree().physics_frame
 func ok(c, t):
 	if not c: bad += 1
@@ -60,6 +61,7 @@ func _ready():
 		ok(weak == tot, "  não sai se quem fixa está em desvantagem: %d de %d" % [weak, tot])
 		ok(got >= 3, "  manobrou: %d de %d (nos outros, nenhum caminho curto e escondido)" % [got, tot])
 		ok(lat == got and clear == got and one == got, "  vai pelo lado %d, passa longe dele %d, e só um sai %d, de %d" % [lat, clear, one, got])
-		ok(there >= side * 0.6, "  em até 60 s está a mais de 50 graus do outro esquadrão: %d de %d" % [there, side])
+		all[0] += there; all[1] += side; print("       em até 60 s está a mais de 50 graus do outro esquadrão: %d de %d" % [there, side])
 		ok(gaps > 0 and gap / maxi(gaps, 1) > 6.0, "  a dupla corre para abrigos a %.1f m um do outro, em média de %d" % [gap / maxi(gaps, 1), gaps])
+	ok(all[0] >= all[1] * 0.6, "chegou ao lado, somando os mapas: %d de %d" % all)
 	print("FIM, falhas: ", bad); get_tree().quit()
