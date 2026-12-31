@@ -146,6 +146,10 @@ Ricochete não conta como hit. Fogo amigo é opcional.
   - Partidas simuladas de 8 x 8 no Domínio, antes e depois da avaliação de risco (12 na mata e 8 na cidade): o socorrista era atingido durante a ida ou até 5 s depois em 64% e 60% das idas, e passou a 28% nos dois cenários. Os socorridos ficaram estáveis: de 35% a 47% antes, de 36% a 44% depois.
 - **Killcam**: começa na eliminação, não no hit. A visão vira 1,3 s para quem acertou e depois acompanha essa pessoa até a volta, mesmo que ela seja eliminada. Na Eliminação, em que ninguém volta, passa para o bot que pode ser assumido depois de 4 s, ou para um companheiro quando ela cai.
 
+### Repetir a partida
+- No fim, o menu oferece "Repetir a partida": mesmo mapa (mesma semente), modo, tempo, classe e tamanho dos times. O placar zera e os bots são sorteados de novo.
+- Na sala, todos voltam ao saguão e quem hospeda vê o botão ao lado de "Começar". Vale a classe e o time que cada um tiver escolhido ali; as regras são as da última partida. "Começar" sorteia outro mapa.
+
 ## IA
 **Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e as pessoas da sala ficam juntas no Alfa. A divisão sai da lista de jogadores, então é igual em todas as máquinas.
 - Quem conduz: a pessoa do esquadrão, se está de pé; senão, um bot. O esquadrão de uma pessoa vai aonde ela vai; o de bots escolhe um ponto, de preferência sem outro esquadrão do time.

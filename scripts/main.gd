@@ -14,6 +14,8 @@ var menu := PanelContainer.new()
 var menu_title := Label.new()
 var mode := ""
 var over := false
+var last := {}                   ## a última partida (regras e semente do mapa), para repetir
+var again: Button                ## "Repetir a partida", no menu do fim
 var game: Match
 var setup := SetupPanel.new()
 var net := Net.new()
@@ -89,6 +91,7 @@ func _ready() -> void:
 		else:
 			_begin(c))
 	_wire_room()
+	setup.repeat.connect(_repeat)
 	setup.back.connect(func() -> void:
 		net.leave()
 		setup.set_room(false)
@@ -153,7 +156,8 @@ func _build_menu() -> void:
 	menu_title.add_theme_font_size_override("font_size", 34)
 	menu_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(menu_title)
-	for d in [["Continuar", func() -> void: _show_menu(false)],
+	for d in [["Repetir a partida", _repeat],
+			["Continuar", func() -> void: _show_menu(false)],
 			["Estande de tiro", func() -> void: start("estande"); _show_menu(false)],
 			["Partida", _open_setup],
 			["Jogar com amigos (sala com código)", _open_room],
@@ -168,6 +172,14 @@ func _build_menu() -> void:
 		b.custom_minimum_size = Vector2(400, 44)
 		b.pressed.connect(d[1])
 		v.add_child(b)
+		if d[0] == "Repetir a partida":
+			again = b
+			var hot := StyleBoxFlat.new()
+			hot.bg_color = Color("c4601a")
+			hot.set_corner_radius_all(4)
+			for st in ["normal", "hover"]:
+				b.add_theme_stylebox_override(st, hot)
+			b.tooltip_text = SetupPanel.AGAIN
 	var sw := CheckButton.new()
 	sw.text = "Mirar com o botão esquerdo, atirar com o direito"
 	sw.focus_mode = Control.FOCUS_NONE
@@ -255,7 +267,9 @@ func _show_menu(on: bool) -> void:
 			continue
 		var leave := b.text == "Sair da sala"
 		b.visible = (leave or b.text == "Continuar") if net.role != "" else not leave
-	v.get_child(1).visible = not over
+		if b.text == "Continuar":
+			b.visible = not over
+	again.visible = over and game != null and net.role == ""
 	_update_active()
 
 func _open_lab() -> void:
@@ -336,6 +350,13 @@ func start(m: String, cfg := {}) -> void:
 	hop.visible = false
 	mode = m
 	over = false
+	if m == "mata":
+		cfg = cfg.duplicate()
+		if not cfg.has("seed"):
+			cfg.seed = randi()
+		last = cfg.duplicate()
+		for k in ["plan", "me", "client"]:      # os bots e as pessoas são de cada partida
+			last.erase(k)
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	if game:
@@ -369,7 +390,7 @@ func start(m: String, cfg := {}) -> void:
 	air.origin_z = 75.0 if m == "estande" else 70.0
 	world = World.new()
 	add_child(world)
-	world.build(m, bbs, cfg.get("seed", randi()) if m == "mata" else 1, cfg)
+	world.build(m, bbs, cfg.seed if m == "mata" else 1, cfg)
 	world.clima.air = air
 	world.clima.sfx = sfx
 	glare.reset()
@@ -504,6 +525,15 @@ func _begin(cfg: Dictionary) -> void:
 	setup.visible = false
 	start("mata", cfg)
 	_show_menu(false)
+
+## Mesmo mapa e mesmas regras, com placar zerado e bots sorteados de novo. Na sala, só quem hospeda.
+func _repeat() -> void:
+	var c := last.duplicate()
+	setup.restore(c)
+	if net.role == "host":
+		_begin_net(net.launch(c, air))
+	elif net.role == "":
+		_begin(c)
 
 func _open_setup() -> void:
 	menu.visible = false
@@ -648,6 +678,7 @@ func _end(w: int, why: String) -> void:
 	if net.role == "host":
 		net.to_lobby()
 		_open_lobby()
+		setup.offer_repeat()
 	elif net.role == "":
 		hud.board.visible = false
 		_show_menu(true)

@@ -160,3 +160,12 @@ func logic():
 	ok(m.glare.veil < 0.03 and m.glare.seen < 0.05, "parede na frente do sol: sem brilho nem ofuscamento")
 	await begin("mata", "nublado")
 	ok(not m.glare.visible, "nublado: sem brilho")
+	# repetir a partida
+	var same = 0
+	for i in 4:
+		await begin("mata", "" if i < 3 else "neve", 100 + i)
+		var a = [m.world.clima.kind, m.world.clima.sun_dir]
+		m._repeat()
+		await w(2)
+		same += int(a == [m.world.clima.kind, m.world.clima.sun_dir])
+	ok(same == 4, "a partida repetida tem o mesmo clima, sorteado ou escolhido")

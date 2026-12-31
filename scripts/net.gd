@@ -378,6 +378,7 @@ func mark(p: Vector2) -> void:
 ## Quem hospeda começa: a mesma semente e a mesma lista em todas as máquinas.
 func launch(c: Dictionary, air: Air) -> Dictionary:
 	cfg = c.duplicate()
+	cfg.erase("seed")
 	var humans := []
 	for p in people:
 		var h: Dictionary = people[p].duplicate()
@@ -386,7 +387,7 @@ func launch(c: Dictionary, air: Air) -> Dictionary:
 	var a := {}
 	for k in Air.KEYS:
 		a[k] = air.get(k)
-	var info := {"cfg": cfg, "seed": randi() % 1000000, "plan": Match.make_plan(cfg, humans), "air": a}
+	var info := {"cfg": cfg, "seed": int(c.get("seed", randi() % 1000000)), "plan": Match.make_plan(cfg, humans), "air": a}
 	running = true
 	_all({"t": "go", "info": info})
 	return info
