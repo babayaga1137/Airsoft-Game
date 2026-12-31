@@ -86,6 +86,7 @@ T torniquete   X puxar
 Eliminado: 1 a 4 escolhem a classe da volta
 Na Eliminação: A e D escolhem um bot, Espaço assume
 F tag no adversário   Botão do meio: indicar local
+M mapa e caixa de suprimentos
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
 Tab escolher arma, hop e ar
@@ -261,6 +262,7 @@ func _match_draw() -> void:
 				var s := cam.unproject_position(p)
 				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s) and s.y > 150.0:
 					_flag_box(font, s, f, 11.0)
+	_supply(font, cam)
 	if cam:
 		_wounded(font, cam)
 	if player.alive:
@@ -509,6 +511,28 @@ func _case(font: Font, cam: Camera3D) -> void:
 		_case_mark(s, 9.0)
 		_text(font, s + Vector2(-60, 28), "%d m" % roundi(player.p2().distance_to(game.bip_at)), 13, Color.WHITE, 120.0)
 
+## Caixa de suprimentos do time: lugar no terreno e, junto dela, o andamento.
+func _supply(font: Font, cam: Camera3D) -> void:
+	for c: Caixa in game.crates:
+		if c.team != game.my_team() or not player.alive:
+			continue
+		if c.prog.has(player):
+			var r := Rect2(size.x * 0.5 - 110, size.y * 0.5 + 118.0, 220, 12)
+			draw_rect(r, Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(r.position, Vector2(220.0 * minf(1.0, c.prog[player] / Caixa.LOAD), 12)), GREEN)
+			_text(font, r.position - Vector2(r.position.x, 10), "Enchendo a munição", 18, Color.WHITE, size.x)
+			continue
+		if cam == null or player.scoped:
+			continue
+		var p := c.global_position + Vector3.UP * 1.7
+		if cam.is_position_behind(p):
+			continue
+		var s := cam.unproject_position(p)
+		s.y = maxf(s.y, 170.0)
+		if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s):
+			MapPanel.icon(self, s, 7.0, Match.COLORS[c.team], c.landed)
+			_text(font, s + Vector2(-60, 24), "%d m" % roundi(player.p2().distance_to(c.p2())), 13, Color.WHITE, 120.0)
+
 ## Avisa quando a minha zona inverte o rumo e quando perde uma camada.
 func _layers() -> void:
 	var me := game.my_team()
@@ -648,6 +672,9 @@ func _minimap(font: Font) -> void:
 				draw_arc(zc, 6.0, 0, TAU, 20, col, 2.0, true)
 	if game.maleta and game.bip_at != Vector2.INF:
 		_case_mark(to.call(game.bip_at), 7.0)
+	for q: Caixa in game.crates:
+		if q.team == game.my_team():
+			MapPanel.icon(self, to.call(q.p2()), 5.5, Match.COLORS[q.team], q.landed)
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:
 			var p: Vector2 = to.call(u.p2())

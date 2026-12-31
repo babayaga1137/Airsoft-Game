@@ -24,6 +24,8 @@ func _buttons() -> Dictionary:
 		"recarga": [Vector2(w - 62, h - 312), 36.0, "RECAR."], "pula": [Vector2(w - 56, h - 56), 36.0, "PULAR"], "agacha": [Vector2(w - 372, h - 62), 34.0, "AGACHA"], "deita": [Vector2(w - 450, h - 62), 34.0, "DEITA"],
 		"esq": [Vector2(64, h - 330), 36.0, "< Q"], "dir": [Vector2(150, h - 330), 36.0, "E >"],
 		"menu": [Vector2(w - 262, 42), 30.0, "MENU"]}
+	if game:                             # o próprio minimapa abre o mapa
+		o.mapa = [Vector2(w - 102, 102), 78.0, "MAPA"]
 	if player.optic == "none":
 		o.erase("mira")
 	if player.down:
@@ -146,6 +148,10 @@ func _draw() -> void:
 		draw_circle(c, 28.0, Color(1, 1, 1, 0.16))
 	var b := _buttons()
 	for id in b:
+		if id == "mapa":
+			draw_string_outline(font, b[id][0] + Vector2(-60, 80), "MAPA", HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color(0, 0, 0, 0.8))
+			draw_string(font, b[id][0] + Vector2(-60, 80), "MAPA", HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color.WHITE)
+			continue
 		var lit: bool = _down.has(id) or id == "mira" and player.scoped or id == "agacha" and player.stance == "agachado" or id == "deita" and player.stance == "deitado" or id == "esq" and player.t_lean < 0.0 or id == "dir" and player.t_lean > 0.0
 		draw_circle(b[id][0], b[id][1], Color(0.77, 0.38, 0.10, 0.62) if lit else Color(0.05, 0.07, 0.08, 0.42))
 		draw_arc(b[id][0], b[id][1], 0, TAU, 36, Color(1, 1, 1, 0.45), 1.5, true)

@@ -561,6 +561,23 @@ func revive(p: Vector2) -> void:
 		_build_gun()
 	reload_t = 0.0
 
+## Falta BB em alguma arma.
+func short() -> bool:
+	for i in slots.size():
+		var q: Dictionary = slots[i]
+		var on := i == slot
+		if (ammo if on else q.ammo) < q.l.mag or (spare if on else q.spare) < Roster.info(Roster.of(q.l.name)).spare:
+			return true
+	return false
+
+## Caixa de suprimentos: BBs de todas as armas, como no começo da vida. Granadas e torniquetes, não.
+func restock() -> void:
+	for q in slots:
+		q.ammo = q.l.mag
+		q.spare = Roster.info(Roster.of(q.l.name)).spare
+	ammo = slots[slot].ammo
+	spare = slots[slot].spare
+
 ## Eliminação: segue a rodada no corpo de um bot (Bot.state), com o que ele tinha.
 func take_over(s: Dictionary) -> void:
 	become(str(s.cls), str(s.fit))
