@@ -13,7 +13,7 @@ var cells: Array = []             ## esquadrões, cada um com seu objetivo
 var tags := {}                   ## inimigo marcado -> até quando aparece no minimapa
 var ping := Vector2.INF
 var ping_t := -99.0
-var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0, "avancando": 0, "segurando": 0, "recuando": 0}
+var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0, "avancando": 0, "segurando": 0, "recuando": 0, "manobras": 0, "manobras_fim": 0}
 var losses: Array = []            ## onde os nossos caíram por fogo adversário: {pos, from (de onde veio o disparo), t}
 var _next := 0.0
 var _beat := 0.0
@@ -30,6 +30,10 @@ const PUSH := 1.2                ## força relativa para avançar; abaixo de GIV
 const GIVE := 0.6
 const STRONG := 1.5              ## com esta força, avança por lances até PRESS m do adversário, em vez de lutar de longe
 const PRESS := 20.0
+const SNEAK := 20.0              ## m à vista do adversário que se aceitam no caminho até o lado dele
+const OPEN := 6.5               ## m: cada um da dupla corre para um lado do rumo
+const GAP := 11.0               ## m entre abrigos de companheiros, se há outro que sirva
+const FLANK := 60.0              ## s que um esquadrão tem para chegar ao lado do adversário enquanto outro o fixa
 const REGROUP := 25.0            ## s que um esquadrão desfalcado espera pelos seus depois de um contato ruim
 const BREATH := 0.3              ## fôlego com que uma dupla sai para um lance; abaixo, espera até 5 s
 const PATIENCE := 9.0            ## s esperando uma chance melhor de correr
@@ -231,6 +235,25 @@ static func _far(way: PackedVector2Array, p: Vector2) -> float:
 ## O trajeto até `goal` já derrubou gente demais? Então o esquadrão inteiro contorna e chega pelo lado de quem atirava.
 ## Devolve o ponto para onde ir agora: o da rota alternativa, enquanto não chegar lá, ou o próprio `goal`.
 func _detour(q: Cell, goal: Vector2) -> Vector2:
+	if q.route.has("pal"):                # manobra: vale enquanto o outro esquadrão fixa o adversário ali
+		var o: Cell = q.route.pal
+		var l := q.anchor.distance_to(q.route.hot)
+		if q.anchor.distance_to(q.route.via) < 11.0 or l < 42.0 and absf((q.anchor - q.route.hot).angle_to(o.anchor - q.route.hot)) > 1.1:      # já o pega de lado
+			stats.manobras_fim += 1
+			q.route = {}
+			q.route_t = now() + 25.0
+		elif now() - q.route.t > FLANK or game.holds(q.lead) or o.standing().is_empty() or q.fallen \
+				or o.focus != Vector2.INF and o.focus.distance_to(q.route.hot) > 40.0:
+			q.route = {}
+			q.route_t = now() + 5.0
+		else:
+			if o.focus != Vector2.INF and o.focus.distance_to(q.route.hot) > 10.0:      # ele mudou de lugar: acompanha
+				var via := _side_of(q, o, o.focus)
+				if via != Vector2.INF:
+					q.route.via = via
+				q.route.hot = o.focus
+				q.route.goal = o.focus
+			return q.route.via
 	if not q.route.is_empty():
 		if q.anchor.distance_to(q.route.via) < 11.0:
 			stats.desvios_fim += 1
@@ -279,9 +302,83 @@ func _detour(q: Cell, goal: Vector2) -> Vector2:
 	stats.desvios += 1
 	return via
 
+## Dois esquadrões atrás do mesmo adversário, ou a caminho do mesmo lugar: um segue e o fixa, o outro vai pelo lado e o
+## surpreende. Vale também quando quem fixa é o esquadrão de uma pessoa. Um de cada vez, e sempre inteiro.
+func _maneuver(live: Array) -> void:
+	if game.maleta and game.case_team() != 1 - id:      # na Posse, só contra quem está com a maleta: no resto, o lugar da luta muda depressa
+		return
+	if live.size() < 2 or live.any(func(q: Cell) -> bool: return not q.route.is_empty()):
+		return
+	for q: Cell in live:
+		if q.led_by_human() or q.fallen or q.wait or q.near < mini(3, q.men.size()) or now() - q.route_t < 6.0 or game.holds(q.lead) or q.mood == "recuar":
+			continue
+		if q.focus != Vector2.INF and q.anchor.distance_to(q.focus) < 45.0 and now() - q.sight_t < 4.0 and q.odds < PUSH:
+			continue                          # já atira dali, e sem ele a força não sobra
+		var goal: Vector2 = q.spot if q.flag >= 0 else q.hunt
+		if game.mode == "dominio" and q.flag >= 0 and _owner(q) == id and q.anchor.distance_to(q.spot) < 25.0:
+			continue                          # está guardando uma bandeira nossa
+		for o: Cell in live:
+			if o == q or o.standing().is_empty():
+				continue
+			var at := Vector2.INF
+			if o.focus != Vector2.INF and now() - o.focus_t < 12.0 and o.mood != "recuar" and o.near >= mini(3, o.men.size()) and (o.led_by_human() or o.odds > 0.8) \
+					and o.anchor.distance_to(o.focus) < 62.0:
+				if q.anchor.distance_to(o.focus) < 95.0 and (goal == Vector2.INF or goal.distance_to(o.focus) < 50.0 or q.focus != Vector2.INF and q.focus.distance_to(o.focus) < 25.0):
+					at = o.focus
+			elif not game.maleta and q.focus == Vector2.INF and not o.led_by_human() and q.anchor.distance_to(o.anchor) < 30.0:      # antes do contato: não chegam pelo mesmo caminho
+				var g: Vector2 = o.spot if o.flag >= 0 else o.hunt
+				if g != Vector2.INF and goal != Vector2.INF and g.distance_to(goal) < 25.0 and q.anchor.distance_to(g) > maxf(45.0, o.anchor.distance_to(g)):
+					at = g
+			if at == Vector2.INF or q.anchor.distance_to(at) < 18.0 or absf((q.anchor - at).angle_to(o.anchor - at)) > 0.9:
+				continue
+			q.route_t = now()
+			var via := _side_of(q, o, at)
+			if via != Vector2.INF:
+				q.route = {"via": via, "hot": at, "goal": at, "t": now(), "pal": o}
+				q.flankers = []
+				stats.manobras += 1
+				return
+
+## De onde q pega de lado quem está em `at`, com o esquadrão o à frente dele. INF: nenhum caminho curto e escondido que valha.
+func _side_of(q: Cell, o: Cell, at: Vector2) -> Vector2:
+	var axis := (o.anchor - at).normalized()
+	var top := q.anchor.distance_to(at) * 1.3 + 30.0
+	var list := []
+	var foes := recent(20.0)
+	for i in 6:
+		var raw := at + axis.rotated([1.3, -1.3, 1.7, -1.7, 1.1, -1.1][i]) * (30.0 if i < 4 else 38.0)
+		var p := game.nav.free_near(legal(raw))
+		if p.distance_to(raw) > 8.0 or q.anchor.distance_to(p) < 14.0 or foes.any(func(k: Dictionary) -> bool: return k.pos.distance_to(p) < 18.0):
+			continue
+		var a := game.nav.path(q.anchor, p, at, 20.0)
+		if a.size() < 2 or a[-1].distance_to(p) > 2.0 or _far(a, at) < 14.0:
+			continue
+		var l := 0.0
+		for j in range(1, a.size()):
+			l += a[j - 1].distance_to(a[j])
+		if l > (45.0 if game.maleta else 90.0):      # quem fixa não aguenta muito tempo sozinho
+			continue
+		var c := _toll(a, {"pos": at})
+		if c < top:
+			list.append([c, p, a, l])
+	list.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	var them := eyes(at)
+	for e: Array in list.slice(0, 2):
+		if them.is_empty():
+			return e[1]
+		var seen := 0.0                       # m do caminho à vista de quem se conhece
+		var step := maxf(4.0, e[3] / 12.0)
+		var n := int(e[3] / step)
+		for i in range(1, n + 1):
+			if q.lead.aid_seen(q.lead._w3(_along(e[2], i * step), 1.1), them) > 0:
+				seen += step
+		if seen <= SNEAK:
+			return e[1]
+	return Vector2.INF
+
 ## Outro esquadrão está contornando agora para o mesmo objetivo?
 func _covering(q: Cell, goal: Vector2) -> bool:
-	return cells.any(func(o: Cell) -> bool: return o != q and not o.route.is_empty() and o.route.goal.distance_to(goal) < 25.0 and now() - o.route.t < 45.0 and not o.standing().is_empty())
+	return cells.any(func(o: Cell) -> bool: return o != q and not o.route.is_empty() and (o.route.goal.distance_to(goal) < 25.0 or o.route.get("pal") == q) and now() - o.route.t < 45.0 and not o.standing().is_empty())
 
 ## Contorno em marcha: longe de quem atira, juntos e correndo, porque a demora deixa os outros sozinhos.
 func _march(q: Cell, bots: Array) -> void:
@@ -473,6 +570,7 @@ func _plan() -> void:
 		_split_case(live)
 	else:
 		_split_hunt(live)
+	_maneuver(live)
 	var pinged: Cell = null
 	if now() - ping_t < 20.0:
 		var best := INF
@@ -837,7 +935,7 @@ func _hold(q: Cell, bots: Array, focus: Vector2) -> void:
 		if i < maxi(1, ceili(bots.size() * 0.5)):
 			b.order("suprimir", at, focus)
 		else:
-			b.order("segurar", at, q.stand + d.rotated([0.7, -0.7, PI][i % 3]) * 40.0)
+			b.order("segurar", at, q.stand + d.rotated([1.2, -1.2, PI][i % 3]) * 40.0)
 
 ## Depois de um contato ruim, com o esquadrão desfalcado, espera pelos seus em vez de voltar sozinho para cima do adversário.
 func _regroup(q: Cell) -> bool:
@@ -861,9 +959,15 @@ func _bounds(q: Cell, crew: Array, goal: Vector2, threat: Vector2) -> void:
 	q.threat = threat
 	q.close = threat != Vector2.INF and q.anchor.distance_to(threat) < 42.0
 	q.crew = crew
+	var guards := 0
 	for b: Bot in crew:
 		if b in q.movers and b.task == "lance":
 			b.face = threat if threat != Vector2.INF else goal
+			continue
+		if threat != Vector2.INF and b.cls != "support" and not b.sees_focus() and crew.any(func(o: Bot) -> bool: return o != b and not o in q.movers and o.sees_focus()):
+			guards += 1                       # outro já cobre o foco daqui: este vigia um lado
+			b.room = 7.0
+			b.order("segurar", b.p2(), b.p2() + (threat - q.anchor).normalized().rotated([1.2, -1.2, PI][(guards - 1) % 3] * q.side) * 40.0)
 			continue
 		_overwatch(q, b)
 
@@ -914,8 +1018,9 @@ func _hop(q: Cell) -> void:
 ## para cada lado. A escolha sai em até 6 quadros (_study).
 func _rush(q: Cell, pair: Array, p: Vector2, threat: Vector2) -> void:
 	var off := (p - _center(pair)).normalized().orthogonal() * 9.0
+	var hand := 1.0 if pair.size() < 2 or (pair[0].p2() - pair[1].p2()).dot(off) >= 0.0 else -1.0
 	q.job = {"pair": pair, "p": p, "threat": threat, "close": q.close, "contact": q.close or q.threat != Vector2.INF,
-		"ways": [p, p + off, p - off] if q.close else [p], "i": 0, "list": [], "plan": [], "best": INF, "seen": 0.0}
+		"ways": [p, p + off, p - off] if q.close else [p], "i": 0, "list": [], "plan": [], "best": INF, "seen": 0.0, "hand": hand}
 
 ## Compara mais um abrigo do lance em estudo. No fim, manda correr; se em todos os caminhos a corrida fica à vista do
 ## adversário sem ninguém o suprimindo, espera.
@@ -926,7 +1031,9 @@ func _study(q: Cell) -> void:
 		q.job = {}
 		return
 	var n := pair.size()
-	j.list.append(_cover(pair[j.list.size()], j.ways[j.i], j.threat, 8.0 if j.close else 9.0, j.contact))
+	# cada um da dupla para um lado do rumo
+	var apart: Vector2 = Vector2.ZERO if n < 2 else (j.ways[j.i] - _center(pair)).normalized().orthogonal() * (OPEN if j.list.is_empty() else -OPEN) * j.hand
+	j.list.append(_cover(pair[j.list.size()], j.ways[j.i] + apart, j.threat, 8.0 if j.close else 9.0, j.contact))
 	if j.list.size() < n:
 		return
 	var c := 0.0 if j.i == 0 else 3.0
@@ -979,7 +1086,8 @@ func _cover(b: Bot, p: Vector2, threat: Vector2, radius: float, contact: bool) -
 		var c: float = h.distance_to(p) * 0.7 + b.p2().distance_to(h) * 0.25 + Nav.TIERS[k.tier] * 0.8 - minf(k.r, 0.4) * 6.0
 		for u in units:                  # juntos, mas não no mesmo abrigo
 			if u != b and is_instance_valid(u) and u.alive:
-				c += 6.0 if (u.cov.hide if u is Bot and u.cov.has("hide") else u.p2()).distance_to(h) < 2.5 else 0.0
+				var l: float = (u.cov.hide if u is Bot and u.cov.has("hide") else u.p2()).distance_to(h)
+				c += 6.0 if l < 2.5 else maxf(0.0, GAP - l)
 		list.append([c, k, s])
 	list.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
 	var all := eyes(p) if contact else []

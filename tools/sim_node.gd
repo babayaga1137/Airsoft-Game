@@ -53,6 +53,9 @@ var graves := [[], []]
 var again := [[0, 0], [0, 0]]          ## por time: quedas, e quantas a até 13 m de duas ou mais dos seus nos 90 s anteriores
 var was := {}                          ## esquadrão -> onde estava cada um há 3 s
 var moods := {}                        ## força real e decisão do esquadrão -> [amostras, foi para cima, recuou]
+var open := [[0, 0.0, 0.0, 0.0, 0, 0.0], [0, 0.0, 0.0, 0.0, 0, 0.0]]      ## por time, esquadrões com adversário a até 60 m: amostras, m até o centro, m até o mais próximo, graus vigiados pelo esquadrão, amostras de gente, delas em abrigo
+var pairs := [[0, 0.0, 0, 0.0], [0, 0.0, 0, 0.0]]      ## por time, dois esquadrões perto dos mesmos adversários: amostras, ângulo entre eles visto de lá, com mais de 50 graus, m entre eles
+var shock := [[0, 0, 0], [0, 0, 0]]    ## por time de quem acertou: hits, de lado ou por trás (mais de 60 graus de para onde o outro olhava), de quem o time do outro não conhecia
 var judge := {}                        ## time -> por força real (0 inferior, 1 igual, 2 superior): [amostras, foi para cima, recuou, perdeu alguém, com alguém isolado (nenhum dos seus a até 15 m), uns para a frente e outros para trás]
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
@@ -75,6 +78,12 @@ func _ready() -> void:
 			var c = g.squads[x.team].contacts.get(by)
 			print("RECAIDA %s %.1f %.1f %.0f %s %s %s %s %s" % ["quem socorreu" if healed[x][1] else "socorrido", g.clock - healed[x][0], x.p2().distance_to(healed[x][2]), x.p2().distance_to(by.p2()), "conhecido" if c and healed[x][0] - c.t < 10.0 else "novo", "vendo" if x.seen else "-", x.task, "abrigo" if x.cov_k != null else "-", x.stance])
 		falls += 1
+		if by != null and by.team != x.team:
+			var to: Vector2 = by.p2() - x.p2()
+			var kn = x.squad.contacts.get(by)
+			shock[by.team][0] += 1
+			shock[by.team][1] += int(absf(angle_difference(x.yaw, atan2(-to.x, -to.y))) > PI / 3)
+			shock[by.team][2] += int(kn == null or g.clock - kn.t > 5.0)
 		side[x.team][0] += 1
 		if aid.has(x): side[x.team][3] += 1
 		if healed.has(x) and g.clock - healed[x][0] < 8.0: side[x.team][4] += 1
@@ -186,7 +195,7 @@ func _physics_process(_d: float) -> void:
 			var hs: Array = g.units.filter(func(u): return u.hard)
 			print("highlanders %d: gritos %d, caíram %d; os outros %d caíram %d" % [hs.size(), denies, hs.reduce(func(x, u): return x + u.deaths, 0), g.units.size() - hs.size(), g.units.reduce(func(x, u): return x + (0 if u.hard else u.deaths), 0)])
 			print("REAL ", JSON.stringify(g.units.map(func(u): return [snappedf(u.level, 0.01), int(u.hard), u.kills, u.deaths])))
-		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "judge": judge, "moods": moods, "again": again, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
+		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "judge": judge, "open": open, "pairs": pairs, "shock": shock, "moods": moods, "again": again, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
 		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)
@@ -285,6 +294,32 @@ func _groups() -> void:
 ## A cada 3 s: com adversários de verdade a até 50 m, o esquadrão foi para cima deles ou recuou? Separa por quem tinha mais gente ali.
 func _moves() -> void:
 	for sq in g.squads:
+		var foes0: Array = g.squads[1 - sq.id].units.filter(func(u): return is_instance_valid(u) and u.alive).map(func(u): return u.p2())
+		var mid := []
+		for q in sq.cells:
+			var up: Array = q.men.filter(func(u): return is_instance_valid(u) and u.alive and not u.gone)
+			if up.size() < 2: continue
+			var m: Vector2 = up.map(func(u): return u.p2()).reduce(func(x, y): return x + y, Vector2.ZERO) / up.size()
+			up = up.filter(func(u): return u.p2().distance_to(m) < 45.0)
+			if up.size() < 2: continue
+			m = up.map(func(u): return u.p2()).reduce(func(x, y): return x + y, Vector2.ZERO) / up.size()
+			var hot := foes0.filter(func(p): return p.distance_to(m) < 60.0)
+			if hot.is_empty(): continue
+			mid.append([m, hot.reduce(func(x, y): return x + y, Vector2.ZERO) / hot.size()])
+			var o: Array = open[sq.id]
+			o[0] += 1
+			o[1] += up.map(func(u): return u.p2().distance_to(m)).reduce(func(x, y): return x + y, 0.0) / up.size()
+			o[2] += up.map(func(u): return up.filter(func(v): return v != u).map(func(v): return v.p2().distance_to(u.p2())).min()).reduce(func(x, y): return x + y, 0.0) / up.size()
+			for i in range(0, 360, 10):
+				if up.any(func(u): return absf(angle_difference(u.yaw, deg_to_rad(i))) < PI / 4): o[3] += 10.0
+			o[4] += up.size(); o[5] += up.filter(func(u): return u._in_cover()).size()
+		for i in mid.size():
+			for j in i:
+				if mid[i][1].distance_to(mid[j][1]) > 25.0: continue
+				var e: Vector2 = (mid[i][1] + mid[j][1]) / 2.0
+				var an := absf((mid[i][0] - e).angle_to(mid[j][0] - e))
+				var pr: Array = pairs[sq.id]
+				pr[0] += 1; pr[1] += rad_to_deg(an); pr[2] += int(an > deg_to_rad(50)); pr[3] += mid[i][0].distance_to(mid[j][0])
 		for q in sq.cells:
 			var old: Dictionary = was.get(q, {})
 			var here := {}
