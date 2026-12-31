@@ -41,6 +41,9 @@ var press := {}                        ## time -> [amostras de gente de pé, del
 var denies := 0                         ## hits que highlanders não acusaram, pelo menos um grito cada
 var graves := [[], []]
 var again := [[0, 0], [0, 0]]          ## por time: quedas, e quantas a até 13 m de duas ou mais dos seus nos 90 s anteriores
+var was := {}                          ## esquadrão -> onde estava cada um há 3 s
+var moods := {}                        ## força real e decisão do esquadrão -> [amostras, foi para cima, recuou]
+var judge := {}                        ## time -> por força real (0 inferior, 1 igual, 2 superior): [amostras, foi para cima, recuou, perdeu alguém, com alguém isolado (nenhum dos seus a até 15 m), uns para a frente e outros para trás]
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -86,6 +89,7 @@ func _physics_process(_d: float) -> void:
 		if g.downed[d].puller == null and d.speed > 0.1: crawls[[d, d.deaths]] = true
 		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
 	if frames % 12 == 0: _lying()
+	if frames % 180 == 0: _moves()
 	if frames % 6 == 0:
 		for u in g.units:
 			if not u.alive or u.gone: continue
@@ -153,7 +157,7 @@ func _physics_process(_d: float) -> void:
 			var hs: Array = g.units.filter(func(u): return u.hard)
 			print("highlanders %d: gritos %d, caíram %d; os outros %d caíram %d" % [hs.size(), denies, hs.reduce(func(x, u): return x + u.deaths, 0), g.units.size() - hs.size(), g.units.reduce(func(x, u): return x + (0 if u.hard else u.deaths), 0)])
 			print("REAL ", JSON.stringify(g.units.map(func(u): return [snappedf(u.level, 0.01), int(u.hard), u.kills, u.deaths])))
-		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "again": again, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
+		print("DADOS ", JSON.stringify({"tiers": tiers, "move": move, "pts": g.points, "hits": h, "falls": falls, "saves": saves, "clock": g.clock, "fis": ms / frames, "cov": cov, "n": n, "where": where, "judge": judge, "moods": moods, "again": again, "press": press, "pal": pal, "lost": lost, "alive": trace.keys().map(func(u): return [u.team, trace[u].size()]), "stats": g.squads.map(func(q): return q.stats)}))
 		print("mapa meia largura %.0f  mata %.1f  pontos %s" % [g.world.half, g.world.wood, g.world.flags.map(func(f): return f.name)])
 		print("clock %.0f  fisica media %.2f ms  max %.1f ms  pico de BBs %d" % [g.clock, ms / frames, msmax, peak])
 		var f := FileAccess.open("/tmp/trace.json", FileAccess.WRITE)
@@ -219,3 +223,30 @@ func _groups() -> void:
 			near[3] += 1                     # graus do horizonte dentro dos 45 graus de cada lado de alguém
 			for a in range(0, 360, 10):
 				if m.any(func(u): return absf(angle_difference(u.yaw, deg_to_rad(a))) < PI / 4): near[4] += 10.0
+
+## A cada 3 s: com adversários de verdade a até 50 m, o esquadrão foi para cima deles ou recuou? Separa por quem tinha mais gente ali.
+func _moves() -> void:
+	for sq in g.squads:
+		for q in sq.cells:
+			var old: Dictionary = was.get(q, {})
+			var here := {}
+			for u in q.men: if is_instance_valid(u) and u.alive and not u.gone: here[u] = u.p2()
+			was[q] = here
+			if old.is_empty(): continue
+			var c: Vector2 = old.values().reduce(func(x, y): return x + y, Vector2.ZERO) / old.size()
+			var foes: Array = g.squads[1 - sq.id].units.filter(func(u): return is_instance_valid(u) and u.alive and u.p2().distance_to(c) < 50.0)
+			var same: Array = old.keys().filter(func(u): return here.has(u))
+			if foes.is_empty() or same.is_empty(): continue
+			var us: int = sq.units.filter(func(u): return is_instance_valid(u) and u.alive and u.p2().distance_to(c) < 35.0).size()
+			var e: Vector2 = foes.map(func(u): return u.p2()).reduce(func(x, y): return x + y, Vector2.ZERO) / foes.size()
+			var v: float = same.map(func(u): return (here[u] - old[u]).dot((e - old[u]).normalized())).reduce(func(x, y): return x + y, 0.0) / same.size()
+			var k := 0 if us * 3 <= foes.size() * 2 else (2 if us * 2 >= foes.size() * 3 else 1)
+			var j: Array = judge.get_or_add(sq.id, [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]])
+			if "mood" in q:
+				var kk := "%d %s" % [k, q.mood if q.focus != Vector2.INF else ("sem contato" if not q.led_by_human() else "pessoa")]
+				var mj: Array = moods.get_or_add(kk, [0, 0, 0]); mj[0] += 1; mj[1] += int(v > 1.5); mj[2] += int(v < -1.5)
+			j[k][0] += 1; j[k][1] += int(v > 1.5); j[k][2] += int(v < -1.5); j[k][3] += int(same.size() < old.size())
+			var near: Array = here.keys().filter(func(u): return u.p2().distance_to(c) < 45.0)      # sem quem ainda volta do spawn
+			var step: Array = same.map(func(u): return (here[u] - old[u]).dot((e - c).normalized()))
+			j[k][4] += int(here.size() > 1 and near.any(func(u): return not here.keys().any(func(o): return o != u and o.p2().distance_to(u.p2()) < 15.0)))
+			j[k][5] += int(step.min() < -3.0 and step.max() > 3.0)

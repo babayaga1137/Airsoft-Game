@@ -13,7 +13,7 @@ var cells: Array = []             ## esquadrões, cada um com seu objetivo
 var tags := {}                   ## inimigo marcado -> até quando aparece no minimapa
 var ping := Vector2.INF
 var ping_t := -99.0
-var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0}
+var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0, "avancando": 0, "segurando": 0, "recuando": 0}
 var losses: Array = []            ## onde os nossos caíram por fogo adversário: {pos, from (de onde veio o disparo), t}
 var _next := 0.0
 var _beat := 0.0
@@ -26,6 +26,9 @@ const RUSH := 8.0                ## s: passou disso, o lance acabou, chegando ou
 const OPEN_RUN := 4.0            ## m de corrida à vista do adversário que se aceitam sem fogo de cobertura; com ele, o dobro
 const GRIEF := 90.0              ## s que o time lembra de uma queda
 const KILLZONE := 13.0           ## m: quedas a até essa distância umas das outras são do mesmo trajeto
+const PUSH := 1.2                ## força relativa para avançar; abaixo de GIVE, recua; no meio, segura
+const GIVE := 0.6
+const REGROUP := 25.0            ## s que um esquadrão desfalcado espera pelos seus depois de um contato ruim
 const PATIENCE := 9.0            ## s esperando uma chance melhor de correr
 const LOST := 30.0               ## m: além disso está separado (voltou do spawn, por exemplo) e corre para se juntar
 
@@ -59,7 +62,14 @@ class Cell:
 	var movers: Array = []        ## a dupla que corre agora
 	var hop_t := -99.0
 	var sight_t := -99.0          ## última vez que alguém via o foco
-	var few_t := -99.0            ## último instante sem desvantagem numérica
+	var mood := ""                ## em contato, o esquadrão inteiro avança, segura ou recua (Squad._judge)
+	var mood_t := -99.0           ## desde quando
+	var odds := 1.0               ## força nossa dividida pela do adversário, ali
+	var stand := Vector2.INF      ## em volta de onde segura
+	var back := Vector2.INF       ## até onde recua
+	var back_t := -99.0           ## último recuo
+	var shy_t := -99.0            ## última vez em contato sem condições de avançar
+	var near := 0                 ## membros juntos
 	var job := {}                 ## lance em estudo: abrigos ainda a comparar (Squad._study)
 	var look_t := -99.0           ## última vez que procurou uma chance de correr e não achou
 	var route := {}               ## rota alternativa em curso: {via, hot, goal, t}
@@ -432,6 +442,7 @@ func _plan() -> void:
 		live.append(q)
 		var near := q.standing().filter(func(u: Node3D) -> bool: return u.p2().distance_to(q.lead.p2()) < LOST)
 		q.anchor = q.lead.p2() if q.led_by_human() else _center(near)
+		q.near = near.size()
 		q.lag = 0.0
 		for u in near:
 			q.lag = maxf(q.lag, u.p2().distance_to(q.lead.p2()))
@@ -478,6 +489,7 @@ func _plan() -> void:
 				here.append(b)
 		if cs.is_empty():
 			q.focus = Vector2.INF
+			q.mood = ""
 			_advance(q, here)
 		else:
 			_engage(q, here, c, cs)
@@ -514,7 +526,7 @@ func _split(live: Array) -> void:
 					taken[i] = 1
 			continue
 		for i in game.flags.size():
-			pairs.append([worth[i] - q.anchor.distance_to(game.flags[i].pos) / (game.world.half * 2.0) + (0.35 if q.flag == i else 0.0), q, i])
+			pairs.append([worth[i] - q.anchor.distance_to(game.flags[i].pos) / (game.world.half * 2.0) + (0.35 if q.flag == i else 0.0) + (0.45 if _pinned(live, q, game.flags[i].pos) else 0.0), q, i])
 	for q: Cell in live:
 		if q.flag >= 0:
 			q.spot = game.flags[q.flag].pos
@@ -597,7 +609,10 @@ func _toward(p: Vector2) -> Vector2:
 func _split_hunt(live: Array) -> void:
 	for i in live.size():
 		var q: Cell = live[i]
-		if q.hunt == Vector2.INF:
+		var help: Array = live.filter(func(o: Cell) -> bool: return o != q and _needs_help(o))
+		if q.focus == Vector2.INF and not help.is_empty() and not _needs_help(q):      # reforça quem está preso num combate
+			q.hunt = help[0].focus
+		elif q.hunt == Vector2.INF:
 			q.hunt = game.base(1 - id) * 0.15 + Vector2((i * 2 - live.size() + 1) * 0.4 * game.world.half, 0)
 		elif q.anchor.distance_to(q.hunt) < 15.0:
 			q.hunt = legal(Vector2(randf_range(-0.75, 0.75), randf_range(-0.75, 0.75)) * Nav.LIM)
@@ -640,6 +655,9 @@ func _advance(q: Cell, bots: Array) -> void:
 				b.keep = obj
 		_ring(here, obj, (game.base(1 - id) - obj).normalized(), 5.0)
 		bots = bots.filter(func(b: Bot) -> bool: return not b in here)
+	if bots.size() > 0 and q.anchor.distance_to(obj) > Match.FLAG_R and _regroup(q):
+		_ring(bots, q.anchor, (obj - q.anchor).normalized(), 3.5)
+		return
 	if bots.size() > 0:
 		obj = _detour(q, obj)
 	if not q.route.is_empty():
@@ -659,13 +677,159 @@ func _advance(q: Cell, bots: Array) -> void:
 		else:
 			b.order("seguir", q.lead.p2(), q.lead.p2())
 
-## Menos companheiros de pé por perto do que adversários conhecidos em volta do foco? Vale por até 20 s.
-func _outnumbered(q: Cell, focus: Vector2, cs: Array) -> bool:
-	var us := alive().filter(func(u: Node3D) -> bool: return u.p2().distance_to(q.anchor) < 35.0).size()
-	var them := cs.filter(func(k: Dictionary) -> bool: return k.pos.distance_to(focus) < 25.0).size()
-	if us >= them:
-		q.few_t = now()
-	return us < them and now() - q.few_t < 20.0
+## Em contato e sem força para avançar sozinho?
+func _needs_help(o: Cell) -> bool:
+	return o.mood in ["segurar", "recuar"] and o.focus != Vector2.INF and not o.standing().is_empty()
+
+func _pinned(live: Array, q: Cell, at: Vector2) -> bool:
+	return live.any(func(o: Cell) -> bool: return o != q and _needs_help(o) and o.spot.distance_to(at) < 5.0)
+
+## Força nossa dividida pela do adversário em volta do foco, só com o que o time viu ou ouviu. Conta gente, e quanto vale a
+## posição de cada um: abrigado, em lugar mais alto, sob supressão, atacado por dois lados.
+func _odds(q: Cell, focus: Vector2, cs: Array) -> float:
+	var c := q.anchor
+	var us := 0.0
+	var mine: Array = alive().filter(func(u: Node3D) -> bool: return u.p2().distance_to(c) < 35.0)
+	var y := 0.0
+	for u: Node3D in mine:
+		var v := 1.0
+		if u is Bot and not u.puppet:
+			v += 0.25 if u._in_cover() else (-0.15 if u.speed > 1.0 else 0.0)
+		if u.supp > 0.5:
+			v -= 0.35
+		us += v
+		y += u.global_position.y / mine.size()
+	var them := 0.0
+	var dirs: Array = []
+	for k: Dictionary in cs:
+		if k.pos.distance_to(focus) > 32.0 and k.pos.distance_to(c) > 40.0:
+			continue
+		var v := clampf(1.25 - (now() - k.t) / 25.0, 0.4, 1.0)
+		var best := 9
+		for a in game.nav.near(k.pos, 3.0):
+			if a.tier < best and not Nav.spot(a, c).is_empty():
+				best = a.tier
+		v *= 1.25 if best < 3 else (1.1 if best == 3 else 1.0)
+		if k.y > y + 1.8:
+			v *= 1.25
+		them += v
+		dirs.append((k.pos - c).normalized())
+	# quem ainda não apareceu: eles também andam em esquadrão, então onde há um deve haver três; e parte dos outros está por perto
+	var up := foe_up()
+	var guess := maxi(0, mini(3, up) - dirs.size())
+	them += guess * 0.9 + 0.1 * maxf(0.0, up - guess - recent(20.0).size())
+	if dirs.size() > 1 and _spread(dirs) > 1.7:      # atacado por dois lados
+		us *= 0.8
+	var ours: Array = mine.map(func(u: Node3D) -> Vector2: return (u.p2() - focus).normalized())
+	if ours.size() > 1 and _spread(ours) > 1.2:      # nós é que o pegamos por dois lados
+		us *= 1.2
+	return us / maxf(them, 0.5)
+
+func foe_up() -> int:
+	return game.squads[1 - id].alive().size()
+
+## Maior ângulo entre dois desses rumos.
+static func _spread(dirs: Array) -> float:
+	var o := 0.0
+	for a: Vector2 in dirs:
+		for b: Vector2 in dirs:
+			o = maxf(o, absf(a.angle_to(b)))
+	return o
+
+## O esquadrão inteiro avança, segura ou recua. Com vantagem de gente e posição, avança; sem ela, segura num lugar só; em clara
+## desvantagem, recua junto. Quem precisa tomar o objetivo aceita menos vantagem depois de esperar, para a partida não travar.
+func _judge(q: Cell, focus: Vector2, cs: Array) -> void:
+	var c := q.anchor
+	var r := _odds(q, focus, cs)
+	q.odds = r if q.mood == "" else lerpf(q.odds, r, 0.5)
+	var mine := q.flag >= 0 and _owner(q) == id
+	var push := PUSH
+	var give := GIVE
+	if mine:
+		if c.distance_to(q.spot) < 30.0:      # defende o que é seu: cede menos
+			give *= 0.7
+	else:
+		push -= clampf((now() - q.mood_t - 15.0) / 35.0, 0.0, 1.0) * 0.45 if q.mood == "segurar" else 0.0
+		if game.maleta:
+			push -= 0.3      # ponto se faz com a maleta: ceder terreno custa mais
+			give *= 0.75
+	var was := q.mood
+	match q.mood:
+		"avançar":
+			if q.odds < give:
+				q.mood = "recuar"
+			elif q.odds < push - 0.2:
+				q.mood = "segurar"
+		"recuar":
+			if q.odds > push:
+				q.mood = "avançar"
+			elif q.odds > give + 0.3 or c.distance_to(q.back) < 7.0 or now() - q.mood_t > 25.0:
+				q.mood = "segurar"
+		"segurar":
+			if q.odds > push:
+				q.mood = "avançar"
+			elif q.odds < give and now() - q.back_t > 12.0:
+				q.mood = "recuar"
+		_:
+			q.mood = "avançar" if q.odds > push else ("recuar" if q.odds < give else "segurar")
+	if q.mood == "recuar" and was != "recuar":
+		q.back = _fallback(q, focus)
+		if q.back == Vector2.INF or c.distance_to(focus) < 13.0:      # colado, dar as costas é pior
+			q.mood = "segurar"
+	if q.mood != was:
+		q.mood_t = now()
+		q.stand = c
+		if was == "recuar":
+			q.back_t = now()
+	if q.mood != "avançar":
+		q.shy_t = now()
+	stats[{"avançar": "avancando", "segurar": "segurando", "recuar": "recuando"}[q.mood]] += 1
+
+## Para onde recuar: outro esquadrão nosso, bandeira nossa ou a base, o que estiver mais perto sem ser na direção do adversário.
+func _fallback(q: Cell, focus: Vector2) -> Vector2:
+	var c := q.anchor
+	var d := (focus - c).normalized()
+	var to: Array = [game.base(id)]
+	for o: Cell in cells:
+		if o != q and o.standing().size() > 1:
+			to.append(o.anchor)
+	if game.mode == "dominio":
+		for f: Dictionary in game.flags:
+			if f.owner == id:
+				to.append(f.pos)
+	var best := INF
+	var p := Vector2.INF
+	for a: Vector2 in to:
+		var l := a.distance_to(c)
+		if l > 14.0 and l < best and (a - c).normalized().dot(d) < 0.2:
+			best = l
+			p = a
+	if p == Vector2.INF:
+		p = c - d * 25.0
+	p = legal(_along(game.nav.path(c, legal(p)), 24.0))
+	return p if p.distance_to(focus) > c.distance_to(focus) + 4.0 else Vector2.INF
+
+## Segura: todos em volta do mesmo ponto, cada um no seu abrigo. Quem vê ou pode suprimir o foco atira; os outros cuidam dos lados.
+func _hold(q: Cell, bots: Array, focus: Vector2) -> void:
+	var d := (focus - q.stand).normalized()
+	bots.sort_custom(func(a: Bot, b: Bot) -> bool: return int(a.cls == "support") * 9 + int(a.sees_focus()) > int(b.cls == "support") * 9 + int(b.sees_focus()))
+	for i in bots.size():
+		var b: Bot = bots[i]
+		b.room = 7.0
+		var off := d.orthogonal() * (i - (bots.size() - 1) * 0.5) * 5.0
+		var at := legal(q.stand + off)
+		if i < maxi(1, ceili(bots.size() * 0.5)):
+			b.order("suprimir", at, focus)
+		else:
+			b.order("segurar", at, q.stand + d.rotated([0.7, -0.7, PI][i % 3]) * 40.0)
+
+## Depois de um contato ruim, com o esquadrão desfalcado, espera pelos seus em vez de voltar sozinho para cima do adversário.
+func _regroup(q: Cell) -> bool:
+	if game.holds(q.lead):
+		return false
+	if not game.comes_back():            # na Eliminação ninguém volta: em minoria, deixa o adversário vir
+		return alive().size() * 4 < foe_up() * 3 and now() - q.shy_t < 60.0
+	return q.near < mini(q.men.size(), 3) and now() - q.shy_t < REGROUP
 
 ## Contato provável: perto do objetivo, se ele é do adversário, ou com adversário visto ou ouvido há pouco.
 func _hot(q: Cell, obj: Vector2) -> bool:
@@ -722,13 +886,13 @@ func _hop(q: Cell) -> void:
 	crew.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().dot(dir) < b.p2().dot(dir))
 	var pair := crew.slice(0, clampi(crew.size() / 2, 1, 2))
 	var base := crew.slice(pair.size())
-	if q.close and t < 5.0 and (pair.any(func(b: Bot) -> bool: return b.supp > 0.5 or b.reload_t > 0.5) \
+	if q.close and q.mood != "recuar" and t < 5.0 and (pair.any(func(b: Bot) -> bool: return b.supp > 0.5 or b.reload_t > 0.5) \
 			or not base.is_empty() and base.all(func(b: Bot) -> bool: return b.supp > 0.5 or b.reload_t > 0.0)):
 		return                            # sob fogo, ou sem ninguém para cobrir: espera
 	var front := 0.0
 	for b: Bot in crew:
 		front = maxf(front, (b.p2() - way[0]).dot(dir))
-	_rush(q, pair, _along(way, front + STRIDE[int(q.close)]), q.threat if q.threat != Vector2.INF else _along(way, front + 45.0))
+	_rush(q, pair, _along(way, front + STRIDE[int(q.close and q.mood != "recuar")]), q.threat if q.threat != Vector2.INF else _along(way, front + 45.0))
 
 ## Prepara a corrida de `pair` até abrigos perto de p. Com o adversário perto, compara o caminho direto com um desvio
 ## para cada lado. A escolha sai em até 6 quadros (_study).
@@ -763,7 +927,7 @@ func _study(q: Cell) -> void:
 	if j.i < j.ways.size():
 		return
 	q.job = {}
-	if j.close and j.seen > (OPEN_RUN if now() - q.last_supp > 1.5 else OPEN_RUN * 2.0) and now() - q.hop_t < PATIENCE:
+	if j.close and j.seen > (OPEN_RUN if now() - q.last_supp > 1.5 and q.mood != "recuar" else OPEN_RUN * 2.0) and now() - q.hop_t < PATIENCE:
 		q.look_t = now()
 		return
 	q.movers = pair
@@ -899,6 +1063,26 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 			mid = c + d * clampf(c.distance_to(focus) - 27.0, -9.0, 11.0)
 	if bots.any(func(b: Bot) -> bool: return b.sees_focus()) or old != Vector2.INF and old.distance_to(focus) > 25.0:
 		q.sight_t = now()
+	if not q.led_by_human() and not q.fallen and not game.holds(q.lead) and n > 0:
+		_judge(q, focus, cs)
+		if q.wait and q.mood == "avançar":      # a maioria ainda está voltando
+			q.mood = "segurar"
+		if q.mood == "segurar" and not q.route.is_empty():      # sem força para ir de frente, continua contornando
+			q.mood = "avançar"
+		if q.mood == "recuar":
+			q.route = {}
+			q.flankers = []
+			_bounds(q, bots, q.back, focus)
+			return
+		if q.mood == "segurar" and not (flag != Vector2.INF and c.distance_to(flag) < 15.0):      # dentro do objetivo, segura do jeito de sempre
+			q.flankers = []
+			_hold(q, bots, focus)
+			return
+		if q.mood == "segurar":      # no objetivo: fica em volta dele, sem ir ao encontro do adversário nem separar uma dupla
+			mid = flag + (q.stand - flag).limit_length(8.0)
+			q.flankers = []
+	else:
+		q.mood = ""
 	# o flanco em curso só para se alguém da dupla cai ou se cala, se demora, ou se não há mais ninguém onde ele ia
 	if not q.flankers.is_empty() and (q.fallen or now() - q.flank_t > 45.0 or bots.size() < 3 or q.flankers.any(func(b: Variant) -> bool: return not b in bots or b.supp > 0.9) \
 			or not cs.any(func(k: Dictionary) -> bool: return k.pos.distance_to(q.flank_f) < 20.0)):
@@ -921,7 +1105,7 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 		if not q.route.is_empty() and c.distance_to(focus) > 28.0:
 			_march(q, bots)
 			return
-		if q.anchor.distance_to(focus) < 42.0 and _outnumbered(q, focus, cs):      # em desvantagem: luta do abrigo até chegar mais gente
+		if q.mood == "segurar":
 			to = Vector2.INF
 		if to != Vector2.INF and not (game.maleta and _owner(q) < 0 and c.distance_to(focus) > 25.0):
 			_bounds(q, bots, to, focus)
@@ -969,7 +1153,7 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 		if b.cls == "support":
 			supp.append(b)
 	# flanco em dupla, com alguém na base de fogo e ninguém no chão; com uma pessoa conduzindo, os bots ficam com ela
-	var may := bots.size() >= 3 and not q.fallen and not q.led_by_human() and not q.wait \
+	var may := bots.size() >= 3 and not q.fallen and not q.led_by_human() and not q.wait and q.mood != "segurar" \
 			and (flag == Vector2.INF or not game.maleta and _owner(q) != id)      # quem defende, ou disputa a maleta, não se separa para flanquear
 	flank = q.flankers.duplicate()
 	var want_f := 2 if may and flank.is_empty() and now() - q.flank_t > 15.0 else flank.size()
