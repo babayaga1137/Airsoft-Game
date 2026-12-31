@@ -98,6 +98,7 @@ func _ready():
 	if OS.get_environment("BRILHO_IMG") != "":      # no chão, na mata
 		m.hud.visible = false
 		var eyes = Vector3.UP * 1.6
+		seed(3)
 		var spots = []
 		for i in 20000:
 			var x = Vector2(randf_range(-55, 55), randf_range(-55, 55))
