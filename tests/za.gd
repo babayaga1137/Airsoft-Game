@@ -31,7 +31,7 @@ func _ready():
 			# o adversário sumiu atrás do abrigo k; na verdade está longe dali, do outro lado do bot
 			e.global_position = b._w3(g.nav.free_near(at + a * 25.0), 0.0); e.velocity = Vector3.ZERO
 			b.global_position = b._w3(at, 0.0); b._leave_cover(); b.dest = Vector2.INF; b.stance = "em pé"; b.eye = 1.6; b.supp = 0.0; b.speed = 0.0; b.seen = false; b.target = null
-			b.ammo = 120; b.spare = 6; b.reload_t = 0.0; b.pist = false; b._guess_t = 0.0; b._cool = 0.0; b.cov_k = null
+			b.ammo = b.gun.mag; b.spare = 16; b.reload_t = 0.0; b.pist = false; b._guess_t = 0.0; b._cool = 0.0; b.cov_k = null
 			b.task = "suprimir"; b.post = at; b.face = s.hide; b.cell.focus = s.hide
 			g.squads[0].contacts = {e: {"pos": s.hide, "t": g.clock - 2.0, "err": 0.0, "y": g.world.height(s.hide.x, s.hide.y), "v": Vector2.ZERO}}
 			b.guess = Vector3.INF; b._guess(0.2)

@@ -94,6 +94,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Passos e folhagem: `steps.gd` (quando tocam), `World.surface()` (em que piso), `tools/passos.py` (montagem). Teste: `godot --headless --path . --fixed-fps 60 tests/zp.tscn`; em sala: `tests/zn.tscn`
 - Granada: `nade.gd`. Teste de granada, killcam, dispersão em movimento e velocidades: `godot --headless --path . --fixed-fps 60 tests/zk.tscn`
 - Pistola nas classes e fumaça do Support: `smoke.gd` (nuvem e vista através dela), `match.gd` (`veil`), `bot.gd` (`_try_smoke`, `_quick_draw`). Teste: `godot --headless --path . --fixed-fps 60 tests/fumaca.tscn` (`FUMACA_R=0` só uma partida de bots; `FUMACA_IMG=mata` para imagens, com xvfb)
+- Munição por classe: `roster.gd` (`mag`, `spare`, `last`). Teste: `godot --headless --path . --fixed-fps 60 tests/municao.tscn`
 - Stamina: `stamina.gd` (tempos), `player.gd`, `bot.gd` (`_can_dash`, `RESERVE`). Teste: `godot --headless --path . --fixed-fps 60 tests/stamina.tscn`
 - Pulo e transposição: `vault.gd` (o que dá para passar) e `player.gd` (`jump`, `_vault_tick`); ponta do cano: `player.gd` (`muzzle`, `barrel`). Teste: `godot --headless --path . --fixed-fps 60 tests/zy.tscn`; a parte da sala, com `ZY_PARTE=4` e sem `--fixed-fps`
 - Arma erguida por falta de espaço: `reach.gd`, `player.gd` (`_room_tick`) e `bot.gd` (`_room`). Teste: `godot --headless --path . --fixed-fps 60 tests/zx.tscn`

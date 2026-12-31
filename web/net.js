@@ -9,7 +9,7 @@
   // Os servidores de retransmissão (TURN) gratuitos do PeerJS foram desativados. Quem precisar informa um próprio na tela inicial.
   const relayCfg = () => { try { const t = JSON.parse(localStorage.getItem('airsoft-turn')); return t && t.urls && t.urls.length ? t : null; } catch { return null; } };
   const iceNow = () => { const t = relayCfg(); return t ? [...ICE, t] : ICE; };
-  const REV = 'revisão 58 (31/12)';
+  const REV = 'revisão 59 (31/12)';
   // Só quando a página vem do servidor próprio (servidor/): se as redes não se ligam direto, o jogo passa por ele.
   const RELAY = () => !!window.AIRSOFT_RELAY;
   const rnd = () => Math.random().toString(36).slice(2, 12);

@@ -5,30 +5,31 @@ extends RefCounted
 ## (tools/calibrate.gd) para o agrupamento-alvo de cada classe. Ver DESIGN.md.
 
 const ORDER := ["assault", "dmr", "support", "sniper"]
+## spare: carregadores extras; last: BBs do último deles, quando o total não dá carregadores cheios.
 const CLASSES := {
 	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "holo", "zoom": [1.25, 1.25],
-		"reload": 2.4, "spare": 6, "speed": 1.20, "shake": 1.0, "range": [12.0, 40.0], "limit": 99,
+		"reload": 2.4, "spare": 16, "last": 40, "speed": 1.20, "shake": 1.0, "range": [12.0, 40.0], "limit": 99,
 		"group": "40 cm a 30 m", "text": "A classe mais rápida e a única com granadas de BBs, duas por vida. Forte até uns 40 m. Avança e flanqueia."},
 	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 4.0],
-		"reload": 2.8, "spare": 5, "speed": 1.0, "shake": 1.3, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
+		"reload": 2.8, "spare": 17, "last": 5, "speed": 1.0, "shake": 1.3, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
 	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S", "optic": "iron", "zoom": [1.2, 1.2],
 		"reload": 6.5, "spare": 2, "speed": 0.70, "shake": 1.3, "range": [15.0, 45.0], "limit": 1,
 		"group": "120 cm a 30 m", "text": "Automática: segura o gatilho e prende o adversário no abrigo. Espalha mais do que acerta. Duas granadas de fumaça por vida, para esconder o time. Sem pistola. A classe mais lenta. Um por equipe."},
 	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N", "optic": "scope", "zoom": [6.0, 10.0],
-		"reload": 3.2, "spare": 6, "speed": 0.85, "shake": 1.8, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
+		"reload": 3.2, "spare": 9, "last": 16, "speed": 0.85, "shake": 1.8, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
 }
 const PRESETS := {
-	"Assault (M4)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.125, "mag": 120, "energy": 1.5, "mass_g": 0.25, "zero_dist": 40.0,
+	"Assault (M4)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.125, "mag": 50, "energy": 1.5, "mass_g": 0.25, "zero_dist": 40.0,
 		"sd_speed": 2.0, "sd_hop": 0.09, "sd_axis_deg": 5.6, "sd_bore": 2.3},
-	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.5, "mag": 100, "energy": 1.9, "mass_g": 0.35, "zero_dist": 50.0,
+	"DMR (SR-25)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.5, "mag": 35, "energy": 1.9, "mass_g": 0.35, "zero_dist": 50.0,
 		"sd_speed": 1.0, "sd_hop": 0.027, "sd_axis_deg": 1.6, "sd_bore": 0.65},
 	"Support (M249)": {"type": "AEG", "fire_mode": "auto", "cycle": 1.0 / 18.0, "mag": 1200, "energy": 1.5, "mass_g": 0.25, "zero_dist": 40.0,
 		"sd_speed": 5.2, "sd_hop": 0.26, "sd_axis_deg": 15.0, "sd_bore": 8.0},
 	"Pistola (GBB)": {"type": "GBB", "fire_mode": "semi", "cycle": 0.16, "mag": 24, "energy": 1.0, "mass_g": 0.25, "zero_dist": 15.0,
 		"sd_speed": 2.0, "sd_hop": 0.10, "sd_axis_deg": 7.0, "sd_bore": 5.5},
-	"Sniper (M24)": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 2.0, "mag": 28, "energy": 2.4, "mass_g": 0.48, "zero_dist": 60.0,
+	"Sniper (M24)": {"type": "Spring", "fire_mode": "ferrolho", "cycle": 2.0, "mag": 20, "energy": 2.4, "mass_g": 0.48, "zero_dist": 60.0,
 		"sd_speed": 0.7, "sd_hop": 0.018, "sd_axis_deg": 1.0, "sd_bore": 0.3},
 }
 ## Composição automática dos bots, em ordem de entrada.
@@ -76,6 +77,18 @@ static func move_spread(w: String, unrest: float) -> float:
 
 static func info(w: String) -> Dictionary:
 	return PISTOL if w == "pistol" else CLASSES[w]
+
+## BBs do próximo carregador, com `spare` extras ainda no colete (-1 = sem limite). O incompleto fica para o fim.
+static func next_mag(w: String, spare: int) -> int:
+	var full: int = PRESETS[info(w).preset].mag
+	return info(w).get("last", full) if spare == 1 else full
+
+## Todas as BBs da arma por vida, com o carregador que já vem nela.
+static func total(w: String) -> int:
+	var n: int = PRESETS[info(w).preset].mag
+	for s in info(w).spare:
+		n += next_mag(w, s + 1)
+	return n
 
 ## O Support leva fumaça no lugar da secundária.
 static func has_pistol(cls: String) -> bool:

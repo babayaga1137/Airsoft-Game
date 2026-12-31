@@ -112,7 +112,7 @@ func solo():
 		get_window().content_scale_factor = 1.0
 	g.respawn[p] = 0.02
 	await w(5)
-	ok(p.alive and p.cls == "dmr" and p.wep == "dmr" and p.slots.size() == 2 and p.nades == 0 and p.ammo == p.load_.mag and p.load_.mag == 100, "volta de DMR: SR-25, pistola, sem granada, carregador cheio")
+	ok(p.alive and p.cls == "dmr" and p.wep == "dmr" and p.slots.size() == 2 and p.nades == 0 and p.ammo == p.load_.mag and p.load_.mag == 35, "volta de DMR: SR-25, pistola, sem granada, carregador cheio")
 	ok(not m.troca.visible and g.picks.is_empty() and Roster.CLASSES[p.cls].speed * p.SPEED["em pé"] < v0, "opções somem; velocidade da classe nova")
 	if OS.get_environment("TROCA_IMG") != "":
 		return

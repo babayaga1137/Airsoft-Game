@@ -22,7 +22,9 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 | Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 120 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
 | Mira | holográfica, anel de 65 MOA | luneta 2 a 4x | ferro, aro e massa | luneta 6 a 10x |
-| Carregador | 120 | 100 | 1200 | 28 |
+| Carregador | 50 | 35 | 1200 | 20 |
+| BBs por vida, no total | 840 | 600 | 3600 | 196 |
+| Carregadores extras | 16, o último com 40 | 17, o último com 5 | 2 | 9, o último com 16 |
 | Velocidade andando / correndo | 3,8 / 6,5 m/s | 3,2 / 5,4 m/s | 2,2 / 3,8 m/s | 2,7 / 4,6 m/s |
 | BBs que saem na direção de um corpo a 30 m: parado / andando / correndo | 100 / 30 / 14% | 100 / 25 / 12% | 68 / 36 / 19% | 100 / 17 / 7% |
 | Limite por time | não | não | 1 | não |
