@@ -1153,7 +1153,7 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 			continue
 		if keep != Vector2.INF and h.distance_to(keep) > Match.FLAG_R - 0.7:
 			continue
-		if hold and ((h - cell.stand).length() > 13.0 or (h - cell.stand).dot(fwd) > 6.0):
+		if hold and ((h - cell.stand).length() > 14.0 or (h - cell.stand).dot(fwd) > 6.0):
 			continue
 		var d := h.distance_to(t)
 		var c: float = p2().distance_to(h) * (1.4 if urgent else 0.6) + around.distance_to(h) * 0.5 + Nav.TIERS[k.tier] * tk
@@ -1171,9 +1171,16 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 			if u != self and is_instance_valid(u) and u.alive and u.p2().distance_to(h) < 3.5:
 				c += 6.0
 		if is_instance_valid(cell.lead):      # abrigo longe do esquadrão vale menos
-			c += maxf(0.0, h.distance_to(cell.anchor) - 12.0) * 1.2
-		if not pals.is_empty() and pals.all(func(p: Vector2) -> bool: return p.distance_to(h) > 12.0):
-			c += 12.0
+			c += maxf(0.0, h.distance_to(cell.anchor) - 16.0) * 1.2
+		if not pals.is_empty():              # com abrigo, espalha-se: longe o bastante para ver a ameaça de outro ângulo, perto o bastante para ser coberto
+			var near := INF
+			var angle := 0.7
+			for p: Vector2 in pals:
+				near = minf(near, p.distance_to(h))
+				angle = minf(angle, absf((p - t).angle_to(h - t)))
+			c += 12.0 if near > 16.0 else maxf(0.0, Squad.GAP - near) * 0.6
+			if not urgent:
+				c -= angle * 3.0
 		list.append([c, k, s])
 	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var eyes := squad.eyes(around, t)
