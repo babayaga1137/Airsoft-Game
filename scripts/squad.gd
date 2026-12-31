@@ -31,6 +31,7 @@ const GIVE := 0.6
 const STRONG := 1.5              ## com esta força, avança por lances até PRESS m do adversário, em vez de lutar de longe
 const PRESS := 20.0
 const REGROUP := 25.0            ## s que um esquadrão desfalcado espera pelos seus depois de um contato ruim
+const BREATH := 0.3              ## fôlego com que uma dupla sai para um lance; abaixo, espera até 5 s
 const PATIENCE := 9.0            ## s esperando uma chance melhor de correr
 const LOST := 30.0               ## m: além disso está separado (voltou do spawn, por exemplo) e corre para se juntar
 
@@ -892,9 +893,9 @@ func _hop(q: Cell) -> void:
 	crew.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().dot(dir) < b.p2().dot(dir))
 	var pair := crew.slice(0, clampi(crew.size() / 2, 1, 2))
 	var base := crew.slice(pair.size())
-	if q.close and q.mood != "recuar" and t < 5.0 and (pair.any(func(b: Bot) -> bool: return b.supp > 0.5 or b.reload_t > 0.5) \
+	if q.close and q.mood != "recuar" and t < 5.0 and (pair.any(func(b: Bot) -> bool: return b.supp > 0.5 or b.reload_t > 0.5 or b.stam.left < BREATH) \
 			or not base.is_empty() and base.all(func(b: Bot) -> bool: return b.supp > 0.5 or b.reload_t > 0.0)):
-		return                            # sob fogo, ou sem ninguém para cobrir: espera
+		return                            # sob fogo, sem fôlego, ou sem ninguém para cobrir: espera
 	var front := 0.0
 	for b: Bot in crew:
 		front = maxf(front, (b.p2() - way[0]).dot(dir))

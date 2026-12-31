@@ -11,6 +11,8 @@ var help := Label.new()
 var range_m := -1.0
 var msg_t := 0.0
 var game: Match
+var _lead := -1                  ## de quem é a posse, como já avisado
+var _note := ""
 var _shut := 0                   ## camadas excluídas da minha Hot Zone, como já avisado
 var feed: Array = []             ## [texto, time, segundos restantes]
 var top := Label.new()
@@ -68,8 +70,8 @@ func _ready() -> void:
 func set_help(in_match: bool) -> void:
 	help.visible = not touch
 	_help_t = 14.0 if in_match else 1e9
-	help.text = """WASD mover   Shift correr
-C agachar   Z deitar   Espaço pular
+	help.text = """WASD mover   Shift correr (10 s de stamina)
+C agachar   Z deitar   Espaço pular (1/4 da stamina)
 %s
 Roda zoom da luneta
 Shift (na luneta) prender o ar
@@ -185,6 +187,7 @@ func _draw() -> void:
 		_match_draw()
 	if not player.active or not player.alive:
 		return
+	_stamina()
 	var c := size * 0.5
 	if not player.scoped:                # sem cruz na tela: quem quer precisão usa a mira da arma
 		return
@@ -227,6 +230,20 @@ func _draw() -> void:
 			draw_line(p - o, p + o, k, 1.2)
 			if big and d.y >= 0:
 				draw_string(font, p + (Vector2(12, 5) if d.y > 0 else Vector2(-5, 24)), str(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, k)
+
+## Fôlego para correr: cinza enquanto espera para voltar, vermelho quando acabou, apagado quando está cheio.
+func _stamina() -> void:
+	var k := player.stam
+	var w := 220.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y - 80.0, w, 8.0)
+	var a := 0.35 if k.left >= 1.0 else 0.95
+	var col := RED if k.tired or k.lack > 0.0 else (Color("aab4bc") if k.wait > 0.0 and k.wait < Stamina.WAIT - 0.05 else Color("e9c46a"))
+	draw_rect(r.grow(2.0), Color(0, 0, 0, 0.6 * a))
+	draw_rect(Rect2(r.position, Vector2(w * k.left, r.size.y)), Color(col, a))
+	var font := get_theme_default_font()
+	var t := "Sem fôlego" if k.tired or k.lack > 0.0 else "Stamina"
+	draw_string_outline(font, r.position + Vector2(0, -7), t, HORIZONTAL_ALIGNMENT_CENTER, w, 13, 4, Color(0, 0, 0, 0.8 * a))
+	draw_string(font, r.position + Vector2(0, -7), t, HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(Color.WHITE if t == "Stamina" else RED.lightened(0.4), a))
 
 # ---------- partida ----------
 func _match_draw() -> void:
@@ -515,16 +532,19 @@ func _case(font: Font, cam: Camera3D) -> void:
 		_case_mark(s, 9.0)
 		_text(font, s + Vector2(-60, 28), "%d m" % roundi(player.p2().distance_to(game.bip_at)), 13, Color.WHITE, 120.0)
 
-## Avisa quando muda uma camada da minha zona.
+## Avisa quando a minha zona inverte o rumo e quando perde uma camada.
 func _layers() -> void:
-	var e := game.hot.shut(game.my_team())
-	if e == _shut:
-		return
-	var near := e > 0 or e == 0 and _shut > 0      # do lado do meu spawn?
-	var more := absi(e) > absi(_shut)
+	var me := game.my_team()
+	var e := game.hot.shut(me)
+	if game.hot.lead != _lead:
+		_lead = game.hot.lead
+		_note = "Seu time está com a maleta: sua Hot Zone se afasta do spawn" if _lead == me else "A maleta é deles: sua Hot Zone volta para perto do spawn"
+	elif absi(e) > absi(_shut):
+		_note = "Hot Zone: camada mais %s do spawn excluída" % ("próxima" if e > 0 else "distante")
 	_shut = e
-	if msg_t <= 0.0 and not game.over:
-		say("Hot Zone: sua camada mais %s foi %s" % ["próxima do spawn" if near else "distante do spawn", "excluída" if more else "liberada"], 3.0)
+	if _note != "" and msg_t <= 0.0 and not game.over:
+		say(_note, 3.0)
+		_note = ""
 
 ## Hot Zones: marca e distância no terreno. Quem carrega a maleta vê se está pontuando.
 func _hot(font: Font, cam: Camera3D) -> void:
@@ -549,7 +569,7 @@ func _hot(font: Font, cam: Camera3D) -> void:
 		draw_arc(s, 11.0, 0, TAU, 28, Color(0, 0, 0, 0.6), 6.0, true)
 		draw_arc(s, 11.0, 0, TAU, 28, col, 3.0, true)
 		draw_circle(s, 3.5, col)
-		_text(font, s + Vector2(-120, 30), "%s %d m%s" % ["Sua zona" if t == me else "Zona adversária", roundi(player.p2().distance_to(p2)), "" if game.hot.excess(t, p2) <= 0.0 else ", afastando-se" if game.hot.shut(t) > 0 else ", voltando"], 13, col.lightened(0.45), 240.0)
+		_text(font, s + Vector2(-120, 30), "%s %d m%s" % ["Sua zona" if t == me else "Zona adversária", roundi(player.p2().distance_to(p2)), "" if game.hot.lead < 0 or absi(game.hot.shut(t)) == game.hot.layers - 1 and game.hot.excess(t, p2) <= 0.0 else ", afastando-se" if game.hot.lead == t else ", voltando"], 13, col.lightened(0.45), 240.0)
 
 ## Símbolo da maleta na cor de quem está com ela; o anel se abre a cada bip.
 func _case_mark(s: Vector2, r: float) -> void:

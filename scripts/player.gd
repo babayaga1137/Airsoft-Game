@@ -30,6 +30,7 @@ var act := 0                ## 1 aplicando torniquete, 2 puxando
 var act_on: Node3D
 var t_care := 0             ## o mesmo, pelo botão de toque
 var drag_to := Vector3.INF  ## abatido, em sala: onde quem hospeda diz que ele está
+var stam := Stamina.new()
 var supp := 0.0
 var shock := 0.0            ## clarão curto de borrão a cada raspão, 0..1
 var _calm := 0.0            ## s até a supressão começar a baixar
@@ -311,6 +312,7 @@ func suppress(k: float, _from: Node3D, at := Vector3.ZERO, heavy := false) -> vo
 	if not alive:
 		return
 	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
+	stam.scare()
 	shock = minf(1.0, shock + k * (1.0 if heavy else 0.7))
 	_calm = 0.5
 	var away := signf(cam.to_local(at).x)      # +1: passou à direita, a mira vai para a esquerda
@@ -415,6 +417,8 @@ func jump() -> void:
 		if not Vault.room(get_world_3d().direct_space_state, global_position, 1.75):
 			return
 		set_stance("em pé")
+	if not stam.jump():                  # transpor um obstáculo não custa: ninguém fica preso atrás de uma mureta
+		return
 	velocity.y = Vault.JUMP
 	_reach_t = 0.6
 	_air_t = 0.06
@@ -508,6 +512,7 @@ func revive(p: Vector2) -> void:
 	alive = true
 	down = false
 	calm_down()
+	stam.fill()
 	unrest = 0.0
 	nades = Nade.count(cls)
 	tqs = Match.TQ
@@ -537,6 +542,7 @@ func take_over(s: Dictionary) -> void:
 	nades = int(s.nades)
 	tqs = int(s.tqs)
 	supp = float(s.supp)
+	stam.fill(float(s.get("stam", 1.0)))
 	slots[0].ammo = int(s.ammo)
 	slots[0].spare = int(s.spare)
 	ammo = slots[0].ammo
@@ -664,6 +670,7 @@ func _physics_process(dt: float) -> void:
 	elif down:
 		_crawl()
 	if not alive:
+		stam.tick(dt, false)
 		return
 	_care_tick()
 	var dir := Vector3.ZERO
@@ -673,6 +680,8 @@ func _physics_process(dt: float) -> void:
 		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		dir = (Basis(Vector3.UP, yaw) * Vector3(s + t_move.x, 0, -f + t_move.y)).limit_length(1.0)
 		run = (Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -0.5) and not scoped and stance == "em pé" and act == 0 and not (squad and squad.game.holds(self))      # com a maleta não se corre
+		run = run and dir != Vector3.ZERO and stam.can()
+	stam.tick(dt, run)
 	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0) * Roster.CLASSES[cls].speed
 	_lean_tick(dt, run)
 	sp *= 1.0 - 0.4 * absf(lean)
