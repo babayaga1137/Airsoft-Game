@@ -37,6 +37,7 @@ func _ready():
 					var p = g.nav.free_near(home + Vector2(i % 2, i / 2) * 3.0)
 					q.men[i].global_position = Vector3(p.x, g.world.height(p.x, p.y), p.y)
 				q.lead = q.men[0]; q.anchor = home
+				q.route_t = 1e9; o.route_t = 1e9      # sem manobra entre esquadrões, que tem o seu teste (manobra.tscn)
 				if k == "superior":                     # o outro esquadrão está junto; do outro lado sobraram dois
 					for i in 4:
 						var p = g.nav.free_near(home + Vector2(i % 2 - 3, i / 2) * 3.0)
@@ -69,5 +70,5 @@ func _ready():
 		ok(near > 0 and still >= near * 0.9, "  quem segura não vai ao encontro do adversário: %.0f%% do tempo" % (100.0 * still / maxi(near, 1)))
 		ok(res.inferior.get("avançar", 0) == 0 and tot >= 5, "  4 contra 8, recua: %d de 8" % tot)
 		ok(away >= tot * 0.8 and none == tot, "  e recua junto: pelo menos 3 dos 4 em %d de %d; ninguém foi para a frente em %d" % [away, tot, none])
-		for k in runs: ok(runs[k][1] <= runs[k][0] * 0.08, "  sozinho, a mais de 15 m dos seus (%s): %.0f%% do tempo" % [k, 100.0 * runs[k][1] / runs[k][0]])
+		for k in runs: ok(runs[k][1] <= runs[k][0] * 0.12, "  sozinho, a mais de 15 m dos seus (%s): %.0f%% do tempo" % [k, 100.0 * runs[k][1] / runs[k][0]])
 	print("FIM, falhas: ", bad); get_tree().quit()

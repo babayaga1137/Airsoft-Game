@@ -31,7 +31,8 @@ const GIVE := 0.6
 const STRONG := 1.5              ## com esta força, avança por lances até PRESS m do adversário, em vez de lutar de longe
 const PRESS := 20.0
 const SNEAK := 20.0              ## m à vista do adversário que se aceitam no caminho até o lado dele
-const OPEN := 6.5               ## m: cada um da dupla corre para um lado do rumo
+const OPEN := 3.5               ## m: cada um da dupla corre para um lado do rumo
+const SPLIT := 6.0              ## m entre os abrigos de uma dupla no lance
 const GAP := 11.0               ## m entre abrigos de companheiros, se há outro que sirva
 const FLANK := 60.0              ## s que um esquadrão tem para chegar ao lado do adversário enquanto outro o fixa
 const REGROUP := 25.0            ## s que um esquadrão desfalcado espera pelos seus depois de um contato ruim
@@ -323,7 +324,7 @@ func _maneuver(live: Array) -> void:
 			var at := Vector2.INF
 			if o.focus != Vector2.INF and now() - o.focus_t < 12.0 and o.mood != "recuar" and o.near >= mini(3, o.men.size()) and (o.led_by_human() or o.odds > 0.8) \
 					and o.anchor.distance_to(o.focus) < 62.0:
-				if q.anchor.distance_to(o.focus) < 95.0 and (goal == Vector2.INF or goal.distance_to(o.focus) < 50.0 or q.focus != Vector2.INF and q.focus.distance_to(o.focus) < 25.0):
+				if q.anchor.distance_to(o.focus) < 95.0 and (goal == Vector2.INF or q.flag < 0 and q.focus == Vector2.INF or goal.distance_to(o.focus) < 50.0 or q.focus != Vector2.INF and q.focus.distance_to(o.focus) < 25.0):
 					at = o.focus
 			elif not game.maleta and q.focus == Vector2.INF and not o.led_by_human() and q.anchor.distance_to(o.anchor) < 30.0:      # antes do contato: não chegam pelo mesmo caminho
 				var g: Vector2 = o.spot if o.flag >= 0 else o.hunt
@@ -1087,7 +1088,7 @@ func _cover(b: Bot, p: Vector2, threat: Vector2, radius: float, contact: bool) -
 		for u in units:                  # juntos, mas não no mesmo abrigo
 			if u != b and is_instance_valid(u) and u.alive:
 				var l: float = (u.cov.hide if u is Bot and u.cov.has("hide") else u.p2()).distance_to(h)
-				c += 6.0 if l < 2.5 else maxf(0.0, GAP - l)
+				c += 6.0 if l < 2.5 else maxf(0.0, SPLIT - l)
 		list.append([c, k, s])
 	list.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
 	var all := eyes(p) if contact else []
