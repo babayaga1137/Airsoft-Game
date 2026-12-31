@@ -134,6 +134,9 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 Ricochete não conta como hit. Fogo amigo é opcional.
 
 - **Tiro em movimento**: cada BB ganha um desvio extra proporcional à velocidade (4,5 mrad por m/s em cada eixo; 1,3x no DMR e no Support, 1,8x no Sniper; `Roster.move_spread`). Mirar reduz a velocidade à metade e, com ela, o desvio. Depois de parar, a arma leva até 0,8 s para firmar. Não há cruz na tela: para precisão, a mira da própria arma. Vale para pessoas e bots. Valores arbitrados.
+- **Stamina** (`stamina.gd`; barra embaixo, no centro): correr gasta a barra inteira em 10 s. Depois de 3 s sem correr ela começa a voltar, e leva 10 s de vazia a cheia. Cada raspão recomeça os 3 s de espera. Cada pulo gasta 1/4. Vale para pessoas e bots, em todos os modos e no estande.
+  - Regras arbitradas: com menos de 1/4 não se pula; transpor um obstáculo sem pular não custa; depois de zerar, só se corre de novo com 10% da barra (4 s depois). Quem volta do spawn vem com ela cheia; o abatido descansa; quem assume um bot recebe a dele.
+  - Bots: longe do contato correm até sobrar 40% e andam até encher; em contato, socorrendo, fugindo de granada ou buscando a maleta, usam tudo. Com pressa e sem fôlego, andam no passo de uma pessoa (3,2 m/s vezes a classe). Uma dupla com menos de 30% espera até 5 s antes do próximo lance.
 - **Pulo e transposição** (`vault.gd`, Espaço; PULAR no toque): o pulo sobe uns 45 cm. Com um obstáculo de 0,45 a 1,25 m de altura e até 1,5 m de espessura logo à frente (tora, sacos de areia, mureta, barreira, caixote), a pessoa passa por cima em 0,5 a 0,8 s. Quem pula correndo um pouco antes ainda o agarra.
   - Precisa caber do outro lado, que pode ficar até 1 m mais baixo. Não passa por janelas nem por cima de carros.
   - Na transposição a arma baixa: não atira, não mira nem arremessa. No ar dá para atirar, com a dispersão de quem corre. A queda faz barulho.

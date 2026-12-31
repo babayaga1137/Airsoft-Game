@@ -33,7 +33,7 @@ const Y := 60.0
 func pad():
 	m.world.box(Vector3(60, 0.2, 60), Vector3(0, Y - 0.1, 0), Color.WHITE, "madeira"); await w(2)
 func put(p, z, yaw := 0.0, st := "em pé"):
-	p.active = true; p.alive = true; p._still(); p.velocity = Vector3.ZERO; p.yaw = yaw; p.pitch = 0.0; if p.stance != st: p.set_stance(st)
+	p.active = true; p.stam.fill(); p.alive = true; p._still(); p.velocity = Vector3.ZERO; p.yaw = yaw; p.pitch = 0.0; if p.stance != st: p.set_stance(st)
 	p.global_position = Vector3(0, Y + 0.02, z); await w(12)
 func over(p, box):          # aperta espaço e espera acabar; devolve [atravessou, altura máxima, s]
 	var top = 0.0; var t = 0; await tap(KEY_SPACE)
@@ -55,7 +55,7 @@ func alone():
 	# 1. pulo
 	await put(p, 0.0); var r = await over(p, -99.0)
 	ok(absf(r[1] - 0.46) < 0.04 and absf(p.global_position.y - Y) < 0.03 and r[2] < 0.75, "pulo parado: sobe %.2f m, %.2f s" % [r[1], r[2]])
-	p.jump(); ok(p.velocity.y <= 0.0, "não emenda um pulo no outro"); await w(30)
+	p.stam.fill(); p.jump(); ok(p.velocity.y <= 0.0, "não emenda um pulo no outro"); await w(30)
 	await put(p, 0.0, 0.0, "deitado"); await tap(KEY_SPACE); await w(3); ok(p.stance == "em pé" and not p.airborne(), "deitado, o espaço levanta")
 	await put(p, 0.0, 0.0, "agachado"); r = await over(p, -99.0); ok(p.stance == "em pé" and r[1] > 0.4, "agachado, levanta e pula")
 	await put(p, 0.0); p.velocity = Vector3(0, 0, -6.5); key(KEY_W, true); key(KEY_SHIFT, true); await w(20); var z0 = p.global_position.z; await tap(KEY_SPACE); await w(2); ok(p.unrest >= 5.0, "no ar a dispersão é a de quem corre")
@@ -99,7 +99,7 @@ func pieces():
 				p._still(); p.velocity = Vector3.ZERO; p.global_position = pos; p.yaw = atan2(o.n.x * s, o.n.y * s); p.active = true; p.alive = true
 				for i in 12:
 					await w(1); if p.is_on_floor(): break
-				p.jump()
+				p.stam.fill(); p.jump()
 				if p._vault.is_empty(): await w(1); continue
 				yes[k] = yes.get(k, 0) + 1
 				while not p._vault.is_empty(): await w(1)
@@ -146,11 +146,11 @@ func room():
 			if q.has("half") and q.low:
 				for s in [1.0, -1.0]:
 					var at = q.c + q.n * s * (q.half.y + 0.5); var pos = Vector3(at.x, wd.height(at.x, at.y) + 0.05, at.y); if o == null and Vault.room(p.get_world_3d().direct_space_state, pos, 1.75) and not Vault.find(p.get_world_3d().direct_space_state, pos, Vector3(-q.n.x * s, 0, -q.n.y * s), pos.y, 1.75).is_empty(): o = [pos, atan2(q.n.x * s, q.n.y * s), q]
-		p.active = true; p.global_position = o[0]; p.yaw = o[1]; p.velocity = Vector3.ZERO; await w(60); var y0 = seen.global_position.y; var hi = 0.0; p.jump(); ok(not p._vault.is_empty(), "%s começa a passar o obstáculo" % who)
+		p.active = true; p.global_position = o[0]; p.yaw = o[1]; p.velocity = Vector3.ZERO; await w(60); var y0 = seen.global_position.y; var hi = 0.0; p.stam.fill(); p.jump(); ok(not p._vault.is_empty(), "%s começa a passar o obstáculo" % who)
 		for i in 70: await w(1); hi = maxf(hi, seen.global_position.y - y0)
 		ok(hi > 0.6 and seen.p2().distance_to(p.p2()) < 0.15, "a outra máquina o vê subir %.2f m e chegar ao mesmo lugar" % hi)
 	# hit no meio do pulo: os dois lados o põem no mesmo chão
-	var p = gb.player; var u = ga.peers.amigo; await w(30); p.velocity = Vector3.ZERO; p.yaw += PI; await w(20); p.jump()
+	var p = gb.player; var u = ga.peers.amigo; await w(30); p.velocity = Vector3.ZERO; p.yaw += PI; await w(20); p.stam.fill(); p.jump()
 	for i in 60:
 		await w(1); if u.airborne(): break
 	await w(3); ga.body_hit(u, ga.units.filter(func(x): return x.team != u.team)[0], 25.0, 1.0, 0.0, "assault"); await w(40)
@@ -161,7 +161,7 @@ func room():
 func images():
 	RenderingServer.render_loop_enabled = false; await begin("mata", "assault"); var p = m.player; var o
 	for q in m.world.obstacles: if o == null and q.has("half") and q.low and q.half.y > 0.4: o = q
-	var at = o.c + o.n * (o.half.y + 0.6); p.global_position = Vector3(at.x, m.world.height(at.x, at.y) + 0.05, at.y); p.yaw = atan2(o.n.x, o.n.y); p.pitch = -0.25; p.active = true; await w(30); await shot("antes"); p.jump(); print(p._vault); await w(12); await shot("meio"); await w(10); await shot("fim"); await w(40)
+	var at = o.c + o.n * (o.half.y + 0.6); p.global_position = Vector3(at.x, m.world.height(at.x, at.y) + 0.05, at.y); p.yaw = atan2(o.n.x, o.n.y); p.pitch = -0.25; p.active = true; await w(30); await shot("antes"); p.stam.fill(); p.jump(); print(p._vault); await w(12); await shot("meio"); await w(10); await shot("fim"); await w(40)
 	for c in ["assault", "sniper"]:
 		await begin("mata", c); p = m.player; p.active = true; p.pitch = 0.0; await w(40); m.bbs.set_physics_process(false)
 		for t in [0.0, 0.25, 0.6, 1.2, 2.5, 5.0, 10.0]:      # a mesma linha de tiro, em vários instantes

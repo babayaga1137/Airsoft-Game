@@ -68,8 +68,8 @@ func _ready() -> void:
 func set_help(in_match: bool) -> void:
 	help.visible = not touch
 	_help_t = 14.0 if in_match else 1e9
-	help.text = """WASD mover   Shift correr
-C agachar   Z deitar   Espaço pular
+	help.text = """WASD mover   Shift correr (10 s de stamina)
+C agachar   Z deitar   Espaço pular (1/4 da stamina)
 %s
 Roda zoom da luneta
 Shift (na luneta) prender o ar
@@ -185,6 +185,7 @@ func _draw() -> void:
 		_match_draw()
 	if not player.active or not player.alive:
 		return
+	_stamina()
 	var c := size * 0.5
 	if not player.scoped:                # sem cruz na tela: quem quer precisão usa a mira da arma
 		return
@@ -227,6 +228,20 @@ func _draw() -> void:
 			draw_line(p - o, p + o, k, 1.2)
 			if big and d.y >= 0:
 				draw_string(font, p + (Vector2(12, 5) if d.y > 0 else Vector2(-5, 24)), str(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, k)
+
+## Fôlego para correr: cinza enquanto espera para voltar, vermelho quando acabou, apagado quando está cheio.
+func _stamina() -> void:
+	var k := player.stam
+	var w := 220.0
+	var r := Rect2(size.x * 0.5 - w * 0.5, size.y - 80.0, w, 8.0)
+	var a := 0.35 if k.left >= 1.0 else 0.95
+	var col := RED if k.tired or k.lack > 0.0 else (Color("aab4bc") if k.wait > 0.0 and k.wait < Stamina.WAIT - 0.05 else Color("e9c46a"))
+	draw_rect(r.grow(2.0), Color(0, 0, 0, 0.6 * a))
+	draw_rect(Rect2(r.position, Vector2(w * k.left, r.size.y)), Color(col, a))
+	var font := get_theme_default_font()
+	var t := "Sem fôlego" if k.tired or k.lack > 0.0 else "Stamina"
+	draw_string_outline(font, r.position + Vector2(0, -7), t, HORIZONTAL_ALIGNMENT_CENTER, w, 13, 4, Color(0, 0, 0, 0.8 * a))
+	draw_string(font, r.position + Vector2(0, -7), t, HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(Color.WHITE if t == "Stamina" else RED.lightened(0.4), a))
 
 # ---------- partida ----------
 func _match_draw() -> void:

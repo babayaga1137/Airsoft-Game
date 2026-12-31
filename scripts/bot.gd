@@ -52,6 +52,10 @@ var thrown := 0
 var _nade_cd := 0.0
 var lean := 0.0
 var supp := 0.0                 ## supressão 0..1
+var stam := Stamina.new()
+var _rest := false              ## em marcha: anda até o fôlego voltar
+var _dash := false              ## correndo de fato, e não só com vontade (run)
+var _fear := 0.0                ## s fugindo de uma granada
 var kills := 0
 var deaths := 0
 var ammo := 0
@@ -263,6 +267,7 @@ func suppress(k: float, from: Node3D, _at := Vector3.ZERO, heavy := false) -> vo
 		squad.report(from, from.p2(), 5.0)
 	if puppet:
 		return
+	stam.scare()
 	# o susto também tira a mira do bot do lugar, na mesma medida que a do jogador
 	_err += Vector2(randfn(0, 1), randfn(0, 0.8)) * Roster.flinch(k, heavy) * 0.7
 	if target == null and is_instance_valid(from) and randf() < 0.3:
@@ -541,6 +546,7 @@ func _flee_nade() -> bool:
 		var away := p2() - Vector2(n.at().x, n.at().z)
 		if not n.smoke and n.time > 0.3 + _s(1) and away.length() < 6.0 and absf(n.at().y - global_position.y) < 3.0:
 			_leave_cover()
+			_fear = 1.0
 			_go(p2() + (away.normalized() if away.length() > 0.1 else Vector2.RIGHT.rotated(yaw)) * 8.0, true)
 			return true
 	return false
@@ -737,7 +743,7 @@ func aid_cost(d: Node3D) -> float:
 	var k: Dictionary = game.downed.get(d, {})
 	if k.is_empty() or tqs <= 0 or _aid_cd > 0.0 or supp > 0.45 or reload_t > 0.0 or seen and is_instance_valid(target) and p2().distance_to(target.p2()) < 45.0:
 		return INF
-	if p2().distance_to(d.p2()) / 3.2 > k.left - 1.0:      # basta chegar: a contagem para durante a aplicação
+	if eta(p2().distance_to(d.p2())) > k.left - 1.0:      # basta chegar: a contagem para durante a aplicação
 		return INF
 	var eyes := aid_threats(d.p2(), k)
 	var limit: float = [3.0, 9.0, 16.0][mini(aid_cover(d), 2)]
@@ -753,7 +759,7 @@ func aid_cost(d: Node3D) -> float:
 	var len := 0.0
 	for i in range(1, way.size()):
 		len += way[i - 1].distance_to(way[i])
-	if len / 3.2 > k.left - 1.0:
+	if eta(len) > k.left - 1.0:
 		return INF
 	if not eyes.is_empty():
 		for i in range(1, way.size()):
@@ -1186,7 +1192,7 @@ func _aim(dt: float) -> void:
 		return
 	if cov_k != null and _in_cover() and not out:
 		return
-	if stance == "em pé" and run and speed > 2.6:
+	if stance == "em pé" and _dash and speed > 2.6:
 		return
 	if raised or _raise > 0.3:           # sem espaço para apontar
 		return
@@ -1243,6 +1249,7 @@ func _aim(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	_snd -= dt
 	if not alive:
+		stam.tick(dt, false)
 		if down:
 			velocity = Vector3.ZERO
 			speed = 0.0
@@ -1418,7 +1425,30 @@ func _follow(_dt: float) -> void:
 	velocity = Vector3(v.x, 0, v.y)
 	speed = v.length()
 
+## Guarda para o contato: longe dele, corre até RESERVE do fôlego e anda até recuperar tudo.
+const RESERVE := 0.4
+const RUN_V := 4.4
+const WALK_V := 2.3
+const BRISK_V := 3.2             ## com pressa e sem fôlego: o passo de uma pessoa andando
+
+func _urgent() -> bool:
+	return seen or supp > 0.1 or _fear > 0.0 or fetch or cell.close or task == "lance" or is_instance_valid(rescue) or game.zone.has(self)
+
+func _can_dash() -> bool:
+	if stam.left <= RESERVE:
+		_rest = true
+	elif stam.left >= 1.0:
+		_rest = false
+	return run and stance == "em pé" and act == 0 and stam.can() and not game.holds(self) and (not _rest or _urgent())
+
+## Tempo para percorrer l metros correndo o que o fôlego deixa. Ritmos com folga para curvas e paradas.
+func eta(l: float) -> float:
+	var r := minf(l, 0.0 if stam.tired else stam.left * Stamina.RUN * RUN_V * Roster.CLASSES[cls].speed)
+	return r / 3.2 + (l - r) / 2.4
+
 func _move(dt: float) -> void:
+	_fear -= dt
+	_dash = false
 	var ln := 0.0
 	if out and _in_cover() and not cov.low and cov.peeks.size() > 1 and p2().distance_to(cov.peeks[pside % 2]) < 0.5:
 		ln = 1.0 if pside % 2 == 0 else -1.0      # espia só com o corpo inclinado
@@ -1431,7 +1461,8 @@ func _move(dt: float) -> void:
 			if _pi >= path.size() and not _in_cover():
 				dest = Vector2.INF
 		else:
-			var sp: float = (4.4 if run and not game.holds(self) else 2.3) * PACE[stance] * Roster.CLASSES[cls].speed * (Match.DRAG_PACE if act == 2 else 1.0)
+			_dash = _can_dash()
+			var sp: float = (RUN_V if _dash else (BRISK_V if run and not game.holds(self) else WALK_V)) * PACE[stance] * Roster.CLASSES[cls].speed * (Match.DRAG_PACE if act == 2 else 1.0)
 			v = to.normalized() * minf(sp, to.length() / dt)
 	var push := Vector2.ZERO
 	for u in squad.units:                      # não andar um por cima do outro
@@ -1442,6 +1473,7 @@ func _move(dt: float) -> void:
 	if push != Vector2.ZERO and not nav.is_shut(p2() + (v + push) * 0.2):
 		v += push
 	var n := p2() + v * dt
+	stam.tick(dt, _dash)
 	if v != Vector2.ZERO and nav.grid.is_in_boundsv(Vector2i(n.round())):
 		global_position = Vector3(n.x, world.floor_y(n, global_position.y), n.y)
 	velocity = Vector3(v.x, 0, v.y)
@@ -1544,6 +1576,8 @@ func revive(p: Vector2) -> void:
 	alive = true
 	down = false
 	unrest = 0.0
+	stam.fill()
+	_rest = false
 	nades = Nade.count(cls)
 	tqs = Match.TQ
 	collision_layer = 2
@@ -1567,7 +1601,7 @@ func revive(p: Vector2) -> void:
 ## O que passa para quem assume este bot. `pist`: qual das duas armas está na mão.
 func state() -> Dictionary:
 	return {"cls": cls, "fit": Wear.valid(cls, fit), "p": Net._a3(global_position), "yaw": snappedf(wrapf(yaw, -PI, PI), 0.001), "pitch": snappedf(pitch, 0.001), "st": stance, "pist": pist,
-		"ammo": _ammo2 if pist else ammo, "ammo2": ammo if pist else _ammo2, "spare": spare, "nades": nades, "tqs": tqs, "falls": falls, "supp": snappedf(supp, 0.01)}
+		"ammo": _ammo2 if pist else ammo, "ammo2": ammo if pist else _ammo2, "spare": spare, "nades": nades, "tqs": tqs, "falls": falls, "supp": snappedf(supp, 0.01), "stam": snappedf(stam.left, 0.01)}
 
 ## Uma pessoa assumiu este bot: ele some da rodada.
 func vanish() -> void:
