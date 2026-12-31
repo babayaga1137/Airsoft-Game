@@ -75,7 +75,7 @@ func _ready():
 		# 2. interrompida: volta ao lugar
 		p.ammo = 1; p._reload(); await w(int(d * 60 * 0.4)); p.reload_t = 0.0; await w(20); ok(mag.position == Vector3.ZERO and mag.visible and p.arms.left.transform == rest_l and p.ammo == 1, "  interrompida: volta ao lugar, sem munição nova")
 		# 3. mirando: sai da mira e volta a ela
-		p.scoped = true; await w(40); p.ammo = 1; p._reload(); await w(int(d * 30)); var off = p.gun.position.distance_to(p.aim_pos()); await w(int(d * 30) + 40); ok(p.scoped and off > 0.1 and p.gun.position.distance_to(p.aim_pos()) < 0.01, "  mirando: a arma sai da mira (%.2f m) e volta" % off); p.scoped = false
+		if p.optic != "none": p.scoped = true; await w(40); p.ammo = 1; p._reload(); await w(int(d * 30)); var off = p.gun.position.distance_to(p.aim_pos()); await w(int(d * 30) + 40); ok(p.scoped and off > 0.1 and p.gun.position.distance_to(p.aim_pos()) < 0.01, "  mirando: a arma sai da mira (%.2f m) e volta" % off); p.scoped = false
 		# 4. perto da parede, em todas as distâncias: a ponta não passa
 		var wall = box(Vector3(8, 4, 0.1), Vector3(0, Y + 2, -0.05)); var worst = 9.0; var up = 0
 		for i in 10:

@@ -17,14 +17,14 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 |---|---|---|---|---|
 | Energia | 1,5 J | 1,9 J | 1,5 J | 2,4 J |
 | BB | 0,25 g | 0,35 g | 0,25 g | 0,48 g |
-| Chega ao torso a 35 m, sem mato / arbusto de 0,5 m / de 1 m no meio do caminho | 91 / 0 / 0% | 100 / 2 / 0% | 28 / 0 / 0% | 100 / 58 / 19% |
-| Tiro | semi, até 8/s | semi, até 2/s | automático, 18/s | ferrolho, 2 s |
-| Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 120 cm a 30 m | 27 cm a 60 m |
+| Chega ao torso a 35 m, sem mato / arbusto de 0,5 m / de 1 m no meio do caminho | 91 / 0 / 0% | 100 / 2 / 0% | 20 / 0 / 0% | 100 / 58 / 19% |
+| Tiro | semi, até 8/s | semi, até 2/s | automático, 15/s | ferrolho, 2 s |
+| Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 150 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
-| Mira | holográfica, anel de 65 MOA | luneta 2 a 4x | ferro, aro e massa | luneta 6 a 10x |
+| Mira | holográfica, anel de 65 MOA | luneta 2 a 4x | não mira | luneta 6 a 10x |
 | Carregador | 120 | 100 | 1200 | 28 |
 | Velocidade andando / correndo | 3,8 / 6,5 m/s | 3,2 / 5,4 m/s | 2,2 / 3,8 m/s | 2,7 / 4,6 m/s |
-| BBs que saem na direção de um corpo a 30 m: parado / andando / correndo | 100 / 30 / 14% | 100 / 25 / 12% | 68 / 36 / 19% | 100 / 17 / 7% |
+| BBs que saem na direção de um corpo a 30 m: parado / andando / correndo | 100 / 30 / 14% | 100 / 25 / 12% | 58 / 33 / 18% | 100 / 17 / 7% |
 | Limite por time | não | não | 1 | não |
 
 ### Trocar de classe
@@ -36,14 +36,14 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 - Energia: definida no projeto. É coerente com campos que usam 1,55 J para rifle e LMG, 1,9 J para DMR em semi e até 2,81 J para sniper (xtremeairsoft.net/rules/chrono).
 - Cadência do M249: relatos de donos vão de 10 a 28 BBs/s; o teto comum em campos é 30.
 - Grupo do Assault: relato de 30x30 a 50x50 cm por volta de 30 m com 0,30 g (airsoft-forums.uk). Grupo do DMR: relato de dono de SR-25 de "meio torso" a mais de 60 m. São relatos, não ensaios.
-- Grupo do Support e do Sniper: arbitrados (3x o Assault; 0,6x o DMR).
+- Grupo do Support e do Sniper: arbitrados (3,75x o Assault; 0,6x o DMR).
 - O desvio-padrão de cada classe foi calculado por Monte Carlo para dar esses grupos: `tools/calibrate.gd`.
 
 A luneta amplia só dentro da lente; o resto da visão fica normal. Todas as miras estão alinhadas ao eixo óptico, e a torre e o zero seguem valendo.
 
 O Support só é firme deitado: em pé treme 2,2x mais e sobe mais no coice (no automático, até 2 graus).
 
-A M249 serve para suprimir, não para acertar: atira enquanto o gatilho estiver apertado, com cadência um pouco menor que a dos bursts de antes (18 contra 22/s) e grupo 2x maior. Os bots soltam rajadas de 10 a 34 BBs com pausas de 0,35 a 0,9 s, as mais longas quando atiram sem ver. De propósito, a mira deles varre em volta do alvo. Em 24 partidas simuladas de 8 x 8 antes e 24 depois, os bots de Support atiraram 1,8 vez mais BBs, com quase os mesmos hits (1,5 e 1,7 por partida). Valores arbitrados. Teste: `tests/suporte.tscn`.
+A M249 serve para suprimir, não para acertar: atira enquanto o gatilho estiver apertado, com cadência um pouco menor que a dos bursts de antes (15 contra 22/s) e grupo 2,5x maior. Não mira pela arma: o botão de mira não faz nada, e o tiro sai sempre para o centro da tela. Os bots soltam rajadas de 10 a 34 BBs com pausas de 0,35 a 0,9 s, as mais longas quando atiram sem ver. De propósito, a mira deles varre em volta do alvo. Na revisão 58 (18/s, 120 cm), em 24 partidas simuladas de 8 x 8 antes e 24 depois, os bots de Support atiraram 1,8 vez mais BBs, com quase os mesmos hits (1,5 e 1,7 por partida). Valores arbitrados. Teste: `tests/suporte.tscn`.
 
 Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência são da classe.
 

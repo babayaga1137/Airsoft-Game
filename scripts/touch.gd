@@ -24,6 +24,8 @@ func _buttons() -> Dictionary:
 		"recarga": [Vector2(w - 62, h - 312), 36.0, "RECAR."], "pula": [Vector2(w - 56, h - 56), 36.0, "PULAR"], "agacha": [Vector2(w - 372, h - 62), 34.0, "AGACHA"], "deita": [Vector2(w - 450, h - 62), 34.0, "DEITA"],
 		"esq": [Vector2(64, h - 330), 36.0, "< Q"], "dir": [Vector2(150, h - 330), 36.0, "E >"],
 		"menu": [Vector2(w - 262, 42), 30.0, "MENU"]}
+	if player.optic == "none":
+		o.erase("mira")
 	if player.down:
 		return {"menu": o.menu, "placar": [Vector2(w - 332, 42), 30.0, "PLACAR"]}
 	if game and (player.act != 0 or player.care_target() != null):

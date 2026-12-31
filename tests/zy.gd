@@ -127,6 +127,7 @@ func bore():
 			worst = maxf(worst, maxf(absf(e.x), absf(e.y) if d <= p.load_.zero_dist else 0.0)); wl.free()
 		p.click_e = 0.0; await w(2); ok(worst < 0.03, "%s: bate no centro da tela de 1,6 a 60 m; na vertical, até o zero (%d m). Pior %.1f cm. %s" % [c, p.load_.zero_dist, worst * 100, res])
 		var s0 = m.bbs.shots.size(); p.shoot(); var sh = m.bbs.shots[-1]; ok(m.bbs.shots.size() == s0 + 1 and sh.muzzle.distance_to(p.cam.global_transform * p._tip()) < 0.06, "%s: a BB sai dali" % c); m.bbs.shots.clear()
+		if c == "support": p.scoped = true; ok(not p.scoped, "support não mira"); continue
 		p.scoped = true; await w(60); mz = p.muzzle(); o0 = p.cam.global_position; ok(mz.distance_to(o0 - p.cam.global_basis.z * 0.45 - p._level().y * p.load_.sight_height) < 0.003 and p._aimed() > 0.99, "%s mirando: como antes, sob a linha de mira" % c); p.scoped = false
 	await put(p, 20.0); var wall = m.world.box(Vector3(6, 4, 0.1), Vector3(0, Y + 2, 19.6), Color.WHITE, "madeira"); await w(20)
 	ok(p.muzzle().z > 19.65, "encostado na parede, a BB nasce deste lado (z %.2f)" % p.muzzle().z); wall.free()

@@ -57,12 +57,12 @@ func _ready():
 		e = e.duplicate(); e.pressed = false; Input.parse_input_event(e); s = s.duplicate(); s.pressed = false; Input.parse_input_event(s); ok(worst > -0.02, "  correndo contra a parede: a ponta chega no máximo a %.2f m dela" % worst); await w(10)
 		wall.free()
 		# cover baixo, janela e quina
-		var low = box(Vector3(4, 1.1, 0.4), Vector3(0, Y + 0.55, -0.2)); await put(p, 0.3); ok(not p.raised and await fires(p), "  por cima de um cover de 1,10 m: atira"); p.scoped = true; await w(20); ok(p.scoped and await fires(p), "    e mira")
+		var low = box(Vector3(4, 1.1, 0.4), Vector3(0, Y + 0.55, -0.2)); await put(p, 0.3); ok(not p.raised and await fires(p), "  por cima de um cover de 1,10 m: atira"); p.scoped = true; await w(20); ok(p.scoped == (c != "support") and await fires(p), "    e mira (o Support, não)")
 		await put(p, 0.3, "agachado"); ok(p.raised, "  agachado atrás dele: erguida"); low.free()
 		var a = box(Vector3(4, 0.95, 0.2), Vector3(0, Y + 0.475, -0.1)); var b = box(Vector3(4, 1, 0.2), Vector3(0, Y + 2.6, -0.1)); await put(p, 0.3); ok(not p.raised and await fires(p), "  em janela: atira"); a.free(); b.free()
 		for k in [1.0, -1.0]:      # quina à esquerda (inclina para a direita) e à direita
 			var q = box(Vector3(4, 4, 0.2), Vector3(-k * 2.0 - k * 0.0, Y + 2, -0.1)); await put(p, 0.35); p.global_position.x = -k * 0.12; await w(20); var before = p.raised; p.active = true; p.t_lean = k; await w(40)
-			ok(not p.raised and await fires(p), "  quina, inclinado para a %s: atira (reto: %s)" % ["direita" if k > 0 else "esquerda", "erguida" if before else "livre"]); p.scoped = true; await w(20); ok(p.scoped and await fires(p), "    e mira"); p.t_lean = 0.0; q.free(); await w(20)
+			ok(not p.raised and await fires(p), "  quina, inclinado para a %s: atira (reto: %s)" % ["direita" if k > 0 else "esquerda", "erguida" if before else "livre"]); p.scoped = true; await w(20); ok(p.scoped == (c != "support") and await fires(p), "    e mira (o Support, não)"); p.t_lean = 0.0; q.free(); await w(20)
 		await put(p, 5.0, "deitado", 0.0, -0.12); ok(not p.raised, "  deitado, apontando um pouco para baixo: o chão não ergue a arma")
 		# recarga e troca de arma com a arma erguida
 		wall = box(Vector3(8, 4, 0.1), Vector3(0, Y + 2, -0.05)); await put(p, 0.35); p.ammo = 1; p.spare = 5; p._reload(); await w(int(Roster.info(p.wep).reload * 60) + 10); ok(p.ammo == p.load_.mag and p.raised, "  recarrega com ela erguida"); wall.free(); await w(2)

@@ -77,7 +77,7 @@ Roda zoom da luneta
 Shift (na luneta) prender o ar
 Setas torre 0.1 mrad   0 zera torre
 R recarregar   F3 hop-up
-""" % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola (menos Support)
+""" % ("Esquerdo mira (menos Support)   Direito atira" if Player.swap_buttons else "Direito mira (menos Support)   Esquerdo atira") + ("""1 arma principal   2 pistola (menos Support)
 Q e E inclinam o corpo
 G granada (Assault) ou fumaça (Support)
 B soltar a maleta

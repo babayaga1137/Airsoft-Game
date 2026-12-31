@@ -23,10 +23,13 @@ func _ready():
 		if p.ammo < last: gaps.append(since); since = 0; last = p.ammo
 	var n = 1200 - p.ammo; p.t_fire = false; await w(2); var a = p.ammo; await w(40)
 	print("  em 3 s: %d BBs; maior intervalo %d quadros; a mira subiu %.1f graus" % [n, gaps.max(), rad_to_deg(top)])
-	ok(p.load_.fire_mode == "auto" and absi(n - 54) <= 2 and gaps.max() <= 5, "automático a 18/s, sem pausa enquanto segura")
+	ok(p.load_.fire_mode == "auto" and absi(n - 45) <= 2 and gaps.max() <= 5, "automático a 15/s, sem pausa enquanto segura")
 	ok(p.ammo == a, "soltou o gatilho, para")
 	ok(top <= p.RECOIL_MAX + 1e-4, "o coice tem limite")
 	p.ammo = 3; p.t_fire = true; await w(40); ok(p.ammo == 0, "para ao esvaziar"); p.t_fire = false; await w(5)
+	# sem mira: botão direito e toque não fazem nada
+	p.scoped = true; await w(20); ok(not p.scoped and p._aimed() == 0.0, "o Support não mira")
+	ok(not m.find_children("*", "", true, false).any(func(q): return q is TouchPad and q._buttons().has("mira")), "sem botão MIRA no toque")
 	p.touch = false
 	# alvo parado a 30 m: quantas acertam e quantas passam perto
 	var s = Scenario.new(); s.air.wind_speed = 0.0; s.air.gust = 0.0; s.air.refresh(); s.height = 30.0

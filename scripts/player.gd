@@ -62,7 +62,8 @@ var gun := Node3D.new()
 var shape := CapsuleShape3D.new()
 var col := CollisionShape3D.new()
 var stance := "em pé"
-var scoped := false
+var scoped := false:             ## mirando pela arma; o Support não mira
+	set(v): scoped = v and optic != "none"
 var zoom := 4.0
 var click_e := 0.0          ## mrad na torre
 var click_w := 0.0
