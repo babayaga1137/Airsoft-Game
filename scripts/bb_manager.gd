@@ -13,6 +13,8 @@ const LEAF_P := 0.0273           ## quantidade de movimento dessa BB, kg.m/s
 const LEAF_CELL := 4.0
 ## Supressão por raspão [valores arbitrados]: distância da BB ao eixo do corpo, em m.
 const GRAZE_R := 1.5
+const ROLL_V := 1.2              ## m/s contra o piso: abaixo disto a BB da granada rola [arbitrado]
+const ROLL_DRAG := 0.8           ## m/s perdidos a cada contato rolando [arbitrado]
 const GRAZE_MIN := 0.3           ## raio do corpo: mais perto que isso é hit
 
 var air: Air
@@ -226,7 +228,7 @@ func _physics_process(dt: float) -> void:
 				if is_instance_valid(s.from) and s.from is CollisionObject3D and s.bounces == 0 and s.weapon != "granada":
 					q.exclude = [s.from.get_rid()]
 				# granada debaixo dos pés: a BB já nasce dentro do corpo, e sem isto ela o atravessaria
-				q.hit_from_inside = s.weapon == "granada" and a == s.muzzle
+				q.hit_from_inside = s.weapon == "granada" and s.bounces == 0 and a == s.muzzle
 				var h := space.intersect_ray(q)
 				if not h.is_empty():
 					var f := a.distance_to(h.position) / maxf(a.distance_to(b.pos), 1e-6)
@@ -235,6 +237,8 @@ func _physics_process(dt: float) -> void:
 					bump = h.position
 					s.near_to.erase(h.collider)      # hit não é raspão
 					dead = _hit(s, h)
+					if s.weapon == "granada" and not dead:
+						_unstick(space, b, a)
 					break
 			if leaf.is_empty():
 				break
@@ -245,13 +249,23 @@ func _physics_process(dt: float) -> void:
 			b.step(left)
 		if not s.near_to.is_empty():
 			_near_miss(s, p0, bump if bump != Vector3.INF else b.pos, bump != Vector3.INF)
+		if s.slow and s.bounces > 0:
+			s.near_to.clear()                # ricochete de BB alheia não suprime
 		s.prev = p0
 		if s == newest and s.bounces < 2:
 			_trail_pts.append(b.pos)
 		s.rest = s.rest + h_t if b.vel.length_squared() < 1.0 else 0.0
-		if dead or (s.slow and s.bounces > 0) or b.time > 12.0 or s.rest > 0.5 or b.pos.y < -60.0:
+		if dead or (s.slow and s.bounces > 0 and s.weapon != "granada") or b.time > (25.0 if s.weapon == "granada" else 12.0) or s.rest > 0.5 or b.pos.y < -60.0:
 			shots.remove_at(i)
 	_draw_trail()
+
+## Quique encostado num tronco ou parede não pode empurrar a BB para dentro do chão. a: de onde ela vinha.
+func _unstick(space: PhysicsDirectSpaceState3D, b: BB, a: Vector3) -> void:
+	if a.distance_squared_to(b.pos) > 1e-10 and not space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b.pos, 1)).is_empty():
+		b.pos = a
+	var h := space.intersect_ray(PhysicsRayQueryParameters3D.create(b.pos + Vector3.UP * b.r * 3.0, b.pos + Vector3.DOWN * b.r, 1))
+	if not h.is_empty() and h.normal.y > 0.3:
+		b.pos = h.position + Vector3.UP * (b.r + 0.001)
 
 ## Primeiro arbusto ainda não atravessado entre a e b: [fração do trecho, arbusto, caminho lá dentro em m]; vazio se não há.
 func next_leaf(s: Shot, a: Vector3, b: Vector3) -> Array:
@@ -349,6 +363,11 @@ func _hit(s: Shot, h: Dictionary) -> bool:
 		b.pos = h.position + b.vel.normalized() * 0.02      # fura e segue
 		b.vel *= 0.9
 		return false
+	if h.normal == Vector3.ZERO:         # granada: a BB nasceu dentro de algo
+		impact.emit(info)
+		s.bounces += 1
+		b.vel *= 0.05                    # no corpo, perde a força e cai ali mesmo
+		return kind != "corpo"
 	var e := 0.3
 	var fr := 0.5
 	match kind:
@@ -360,12 +379,16 @@ func _hit(s: Shot, h: Dictionary) -> bool:
 		"chao": e = 0.22; fr = 0.6
 	# velocidade maior = mais deformação plástica = menos quique
 	e *= clampf(1.15 - 0.004 * absf(b.vel.dot(h.normal)), 0.5, 1.1)
+	var soft := -b.vel.dot(h.normal)
 	b.bounce(h.normal, e, fr)
+	if s.weapon == "granada" and h.normal.y > 0.6 and soft < ROLL_V:      # já não quica: rola e o piso segura
+		b.vel = b.vel.move_toward(Vector3.ZERO, ROLL_DRAG)
+		b.omega *= 0.6
 	b.pos = h.position + h.normal * (b.r + 0.001)
 	if s.bounces == 0 or kind == "corpo":
 		impact.emit(info)
 	s.bounces += 1
-	return s.bounces > 6
+	return s.weapon != "granada" and s.bounces > 6      # as da granada só somem paradas no chão
 
 func _process(_dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
