@@ -28,7 +28,7 @@ func _ready():
 	ok(top <= p.RECOIL_MAX + 1e-4, "o coice tem limite")
 	p.ammo = 3; p.t_fire = true; await w(40); ok(p.ammo == 0, "para ao esvaziar"); p.t_fire = false; await w(5)
 	p.touch = false
-	# 540 BBs num alvo parado a 30 m: quantas acertam e quantas passam perto
+	# alvo parado a 30 m: quantas acertam e quantas passam perto
 	var s = Scenario.new(); s.air.wind_speed = 0.0; s.air.gust = 0.0; s.air.refresh(); s.height = 30.0
 	for c in ["assault", "support"]:
 		s.l = Roster.make(c, s.air); var r = MonteCarlo.run(s, 2000, 30.0); var hit = 0; var near = 0
