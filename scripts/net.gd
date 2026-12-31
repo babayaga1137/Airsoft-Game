@@ -10,7 +10,7 @@ signal finished                          ## partida acabou, de volta ao saguão
 signal class_denied                      ## outra pessoa pegou antes a classe escolhida para a volta
 signal closed(why: String)
 
-const VERSION := 44
+const VERSION := 45
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -545,7 +545,7 @@ func _send_pose() -> void:
 	b.put_16(roundi(u.pitch * 10000.0))
 	b.put_8(clampi(roundi(u.velocity.x * 15.0), -127, 127))
 	b.put_8(clampi(roundi(u.velocity.z * 15.0), -127, 127))
-	b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if u.slot == 1 else 0) | (16 if u.down else 0) | (64 if u.reload_t > 0.0 else 0))
+	b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if u.slot == 1 else 0) | (16 if u.down else 0) | (64 if u.reload_t > 0.0 else 0) | (128 if u.scope_aim() else 0))
 	b.put_8(roundi(u.lean * 100.0))
 	b.put_u8(u.act)
 	b.put_u8(u.act_on.id if u.act != 0 else 0)
@@ -579,6 +579,7 @@ func _read_client(peer: String, b: StreamPeerBuffer) -> void:
 				u.push(minf(t, game.clock + 0.2), p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
 				u.hold_pistol(f & 8 != 0)
 				u.reloading = f & 64 != 0
+				u.aimed = f & 128 != 0
 				var act := b.get_u8()
 				var on := b.get_u8()
 				u.act = act if act <= 2 and on < game.units.size() else 0
@@ -614,7 +615,7 @@ func _snap(team: int) -> PackedByteArray:
 	b.put_u8(game.units.size())
 	for u in game.units:
 		var pist: bool = u.pist if u is Bot else u.slot == 1
-		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0) | (16 if u.down else 0) | (32 if u.down and game.downed.get(u, {}).get("puller") != null else 0) | (64 if u.reload_t > 0.0 or u is Bot and u.reloading else 0))
+		b.put_u8(STANCES.find(u.stance) | (4 if u.alive else 0) | (8 if pist else 0) | (16 if u.down else 0) | (32 if u.down and game.downed.get(u, {}).get("puller") != null else 0) | (64 if u.reload_t > 0.0 or u is Bot and u.reloading else 0) | (128 if u.scope_aim() else 0))
 		b.put_16(roundi(u.global_position.x * PX))
 		b.put_16(roundi(u.global_position.z * PX))
 		b.put_16(clampi(roundi(u.global_position.y * PX), -32767, 32767))
@@ -712,6 +713,7 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 			u.push(t, p, y, pt, STANCES[mini(f & 3, 2)], v, ln, h)
 			u.hold_pistol(f & 8 != 0)
 			u.reloading = f & 64 != 0
+			u.aimed = f & 128 != 0
 	var q := game.player.squad
 	var c := {}
 	for i in b.get_u8():

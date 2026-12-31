@@ -48,6 +48,12 @@ func _ready():
 		var z = l.zero_dist
 		Parts.apply(l, c, Parts.stock(c))
 		ok(l.zero_dist == z and is_equal_approx(l.sight_height, 0.055), "%s de fábrica: zero de %d m, mira a 5,5 cm" % [c, z])
+	ok(Parts.GUNS.assault.sights.all(func(q): return Parts.SIGHTS[q].kind != "scope") and Parts.GUNS.dmr.sights == ["lpvo"] and Parts.GUNS.sniper.sights.all(func(q): return q.begins_with("luneta")), "Assault só 1x, DMR só LPVO, Sniper só luneta")
+	var cf = ConfigFile.new()
+	cf.set_value("pecas", "assault", {"mira": "lpvo", "tinta": "tan"})
+	cf.save(Parts.CFG)
+	ok(Parts.chosen("assault").mira == "holo" and Parts.chosen("assault").tinta == "tan", "quem tinha LPVO guardada na M4 volta à holográfica, com o resto igual")
+	DirAccess.remove_absolute(Parts.CFG)
 	# 2. valor estranho do arquivo ou da rede
 	var odd = Parts.clean("assault", {"mira": "canhao", "dist": 900, "alt": -4, "cor": 7, "zero": NAN, "tinta": ["x"]})
 	ok(odd.mira == "holo" and odd.dist == 40 and odd.alt == 0 and odd.cor == "vermelho" and odd.zero == 40 and odd.tinta == "fabrica", "valor inválido volta ao de fábrica ou ao limite")
@@ -111,7 +117,7 @@ func _ready():
 		await pic("tela_" + c)
 		ok(get_viewport().get_visible_rect().encloses(a.get_global_rect()), "tela de %s cabe" % c)
 	a.show_gun("assault")
-	a._change("mira", "lpvo")
+	a._change("mira", "dot")
 	a._change("tinta", "tan")
 	a._change("punho", "angular")
 	a._rows.zero[1].value = 50
@@ -119,12 +125,14 @@ func _ready():
 	await pic("tela_lpvo")
 	if OS.get_environment("PECAS_IMG") != "":      # de lado, para conferir a peça no trilho
 		a._drag = 99.0
-		for q in [["assault", "dot", 40], ["assault", "dot", 10], ["assault", "holo", 40], ["assault", "ferro", 15], ["dmr", "lpvo", 18], ["dmr", "ferro", 18], ["dmr", "holo", 45], ["sniper", "dot", 34], ["sniper", "dot", 14], ["sniper", "luneta9", 18], ["pistol", "mini", 0]]:
+		for q in [["assault", "dot", 40], ["assault", "dot", 10], ["assault", "holo", 40], ["assault", "ferro", 15], ["dmr", "lpvo", 0], ["sniper", "luneta9", 0], ["sniper", "luneta4", 0], ["pistol", "mini", 0]]:
 			a.show_gun(q[0]); a._change("mira", q[1]); a._change("dist", q[2]); a._turn = -PI / 2 + 0.25; a._tilt = 0.1
 			await w(3)
 			await pic("lado_%s_%s_%d" % q)
-		a.show_gun("assault"); a._change("mira", "lpvo")
-	ok(not a._rows.dist[0].visible and not a._rows.ret[0].visible and a._rows.aumento[0].visible, "com luneta: aumento no lugar de distância e retículo")
+		a.show_gun("assault"); a._change("mira", "dot")
+	a.show_gun("dmr")
+	ok(a.look.mira == "lpvo" and not a._rows.dist[0].visible and not a._rows.ret[0].visible and a._rows.aumento[0].visible, "com luneta: aumento no lugar de distância e retículo")
+	a.show_gun("assault")
 	a.closed.emit()
 	ok(m.menu.visible and not a.visible, "Pronto volta ao menu")
 	a.open("dmr")
@@ -142,27 +150,27 @@ func _ready():
 	await w(5)
 	p = m.player
 	var bots = m.game.units.filter(func(u): return u is Bot)
-	ok(p.parts.mira == "lpvo" and p.optic == "scope" and p.load_.zero_dist == 50.0 and absf(miss(p, 50)) < 0.01, "partida: LPVO na M4, zero de 50 m")
+	ok(p.parts.mira == "dot" and p.optic == "holo" and p.load_.zero_dist == 50.0 and absf(miss(p, 50)) < 0.01, "partida: red dot na M4, zero de 50 m")
 	ok(m.game.guns.assault.zero_dist == 40.0 and bots.all(func(b): return b.looks.is_empty()), "bots seguem com as de fábrica")
 	m._show_menu(true)
 	m._open_armory("assault", "menu")
 	ok(get_tree().paused, "sozinho, a partida fica parada com a tela aberta")
-	a._change("mira", "dot")
+	a._change("mira", "ferro")
 	a.closed.emit()
 	m._show_menu(false)
-	ok(p.parts.mira == "lpvo", "no meio da partida, a arma na mão não muda")
+	ok(p.parts.mira == "dot", "no meio da partida, a arma na mão não muda")
 	p.revive(p.p2())
-	ok(p.parts.mira == "dot" and p.optic == "holo" and p.load_.zero_dist == 50.0, "na volta, já é a nova")
+	ok(p.parts.mira == "ferro" and p.optic == "iron" and p.load_.zero_dist == 50.0, "na volta, já é a nova")
 	p.swap(1)
 	ok(p.wep == "pistol" and p.optic == "holo" and p.load_.zero_dist == 15.0, "pistola com o mini red dot e o zero dela")
 	# 7. sala: a peça viaja com a pessoa e aparece no boneco
-	var plan = Match.make_plan({"allies": 0, "foes": 0}, [{"peer": "x", "nick": "X", "cls": "dmr", "team": 0, "fit": "", "pecas": JSON.parse_string(JSON.stringify({"dmr": {"mira": "holo", "dist": 30, "tinta": "tan"}}))}])
+	var plan = Match.make_plan({"allies": 0, "foes": 0}, [{"peer": "x", "nick": "X", "cls": "dmr", "team": 0, "fit": "", "pecas": JSON.parse_string(JSON.stringify({"sniper": {"mira": "luneta4", "tinta": "tan"}, "assault": {"mira": "lpvo"}, "dmr": {"mira": "luneta9"}}))}])
 	var look = Parts.clean_looks(plan[0].pecas)
-	ok(look.dmr.mira == "holo" and look.dmr.dist == 30 and look.assault.mira == "holo", "peças chegam pela rede")
+	ok(look.sniper.mira == "luneta4" and look.sniper.tinta == "tan" and look.assault.mira == "holo" and look.dmr.mira == "lpvo", "peças chegam pela rede; mira que a classe não usa cai na de fábrica")
 	var n0 = Node3D.new()
 	add_child(n0)
-	var s0 = Kit.soldier(n0, "dmr", Color.RED, "multicam")
-	var s1 = Kit.soldier(n0, "dmr", Color.RED, "multicam", look)
+	var s0 = Kit.soldier(n0, "sniper", Color.RED, "multicam")
+	var s1 = Kit.soldier(n0, "sniper", Color.RED, "multicam", look)
 	var size = func(g): return g.get_child(0).mesh.get_aabb()
 	ok(size.call(s0.gun) != size.call(s1.gun), "o boneco da outra pessoa mostra a mira dela")
 	m.queue_free()
@@ -204,14 +212,14 @@ func room():
 		d.mira = s
 		d.tinta = col
 		Parts.keep("assault", d)
-	set_sight.call("lpvo", "tan")
+	set_sight.call("holo", "tan")
 	a.net.create("A", cc)
 	set_sight.call("dot", "verde")
 	b.net.cfg = cc.duplicate()
 	b.net.enter(a.net.code, "B")
 	b.net._event(["open", "host", ""])
 	await w(5)
-	ok(a.net.people.amigo.pecas.assault.mira == "dot" and b.net.people.host.pecas.assault.mira == "lpvo", "sala: cada um recebe as peças do outro")
+	ok(a.net.people.amigo.pecas.assault.mira == "dot" and b.net.people.host.pecas.assault.mira == "holo", "sala: cada um recebe as peças do outro")
 	b._open_lobby()
 	b.setup.customize.emit("assault")
 	b.armory._change("mira", "ferro")
@@ -224,7 +232,7 @@ func room():
 	ok(b.game != null and not b.armory.visible and b.player.active, "a partida começa com a tela de peças aberta: ela fecha")
 	var f = a.game.units[b.game.player.id]
 	var h = b.game.units[a.game.player.id]
-	ok(f.looks.assault.mira == "ferro" and f.looks.assault.tinta == "verde" and h.looks.assault.mira == "lpvo", "cada boneco com a arma do dono, nas duas máquinas")
+	ok(f.looks.assault.mira == "ferro" and f.looks.assault.tinta == "verde" and h.looks.assault.tinta == "tan", "cada boneco com a arma do dono, nas duas máquinas")
 	b._show_menu(true)
 	b._open_armory("assault", "menu")
 	ok(not get_tree().paused and b.armory.visible, "na sala a partida não para")

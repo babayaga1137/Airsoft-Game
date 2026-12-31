@@ -287,6 +287,8 @@ func _sync() -> void:
 	if show.zero:
 		_slide("zero", g.zero[0], g.zero[1], look.zero)
 	_note.text = Parts.SIGHTS[look.mira].text if kind != "none" else "O Support não mira pela arma: aponta com o corpo. Aqui dá para mudar a cor."
+	if wep == "sniper":
+		_note.text += " Enquanto você mira, quem está à sua frente e longe vê a lente brilhar."
 	if show.dist:
 		_note.text += " Mais longe do olho, a janela fica menor e tapa menos; mais perto, fica maior e é mais fácil achar o ponto."
 	_cap.text = "Na mão, sem mirar" if kind == "none" else "Vista pela mira: adversário a %d m%s" % [int(TARGET), ". A roda do mouse muda o aumento" if kind == "scope" else ""]

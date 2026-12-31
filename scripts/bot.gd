@@ -101,6 +101,8 @@ var face := Vector2.ZERO
 
 # percepção
 var aware := {}
+var aimed := false              ## boneco de outra máquina: está na luneta
+var _scope_t := 0.0             ## s até tirar o olho da luneta
 var _veil := {}                 ## adversário -> quanto a fumaça deixava ver dele na última olhada
 var target: Node3D
 var seen := false
@@ -169,6 +171,7 @@ func _ready() -> void:
 	_col.position.y = 0.88
 	add_child(_col)
 	_body = Kit.soldier(self, cls, Match.COLORS[team], Wear.valid(cls, fit), looks)
+	add_child(Glint.new(self))
 	_think = randf() * 0.2
 	ammo = gun.mag
 	nades = Nade.count(cls)
@@ -288,6 +291,20 @@ func suppress(k: float, from: Node3D, _at := Vector3.ZERO, w := "") -> void:
 		peek_t = randf_range(0.5, 1.1) * (1.0 + supp * 1.8)
 
 ## Quanto se enxerga de `u` (0..1), considerando troncos e folhagem.
+## Olhando pela luneta do Sniper, que brilha para quem está longe (Glint). Quem joga de outra máquina manda o seu.
+func scope_aim() -> bool:
+	if not alive or cls != "sniper" or pist:
+		return false
+	return aimed if puppet else _scope_t > 0.0
+
+## O bot leva a luneta ao olho quando vê alguém ou vigia onde ele deve aparecer; fica nela mais um instante.
+func _scope_tick(dt: float) -> void:
+	_scope_t -= dt
+	if act != 0 or reload_t > 0.0 or raised or _raise > 0.3 or speed > 2.6 or cov_k != null and _in_cover() and not out:
+		_scope_t = 0.0
+	elif seen or guess != Vector3.INF:
+		_scope_t = 0.6
+
 func look_at_unit(u: Node3D) -> float:
 	var a := global_position + Vector3.UP * eye + side(eye)
 	var best := 0.0
@@ -332,6 +349,7 @@ func _perceive(dt: float) -> void:
 		_veil[u] = veil
 		var st: float = {"em pé": 1.0, "agachado": 0.55, "deitado": 0.25}[u.stance]
 		var rate: float = 3.2 * v * st * (0.45 + minf(u.speed, 4.0) * 0.45) * pow(20.0 / maxf(e[2], 5.0), 1.4) * (1.0 if e[3] < 0.55 else 0.35) * _s(2)
+		rate *= 1.0 + Glint.LEAK * Glint.reach(u, global_position + Vector3.UP * eye)      # a lente dele brilha para cá
 		if squad.contacts.has(u) and squad.now() - squad.contacts[u].t < 6.0:
 			rate *= 2.5            # já avisaram: sabe onde procurar
 		if cls in ["sniper", "dmr"] and e[3] < 0.3:
@@ -1357,6 +1375,7 @@ func _solution(d: float) -> Vector3:
 func _aim(dt: float) -> void:
 	_cool = maxf(-0.05, _cool - dt)
 	_settle = maxf(0.0, _settle - dt)
+	_scope_tick(dt)
 	var mz := global_position + Vector3.UP * (eye - 0.08) + side(eye)
 	var pt := Vector3.INF
 	var shoot := false

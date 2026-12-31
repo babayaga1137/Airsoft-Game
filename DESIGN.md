@@ -21,7 +21,7 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 | Tiro | semi, até 8/s | semi, até 2/s | automático, 15/s | ferrolho, 2 s |
 | Grupo de 10 tiros | 40 cm a 30 m | 45 cm a 60 m | 150 cm a 30 m | 27 cm a 60 m |
 | Distância de uso | 12 a 40 m | 25 a 58 m | 15 a 45 m | 38 a 72 m |
-| Mira de fábrica | holográfica, anel de 65 MOA | luneta 2 a 4x | não mira | luneta 6 a 10x |
+| Mira de fábrica | holográfica, anel de 65 MOA | LPVO 1 a 6x | não mira | luneta 6 a 10x |
 | Carregador | 50 | 35 | 200 | 20 |
 | BBs por vida, no total | 840 | 600 | 3600 | 196 |
 | Carregadores extras | 16, o último com 40 | 17, o último com 5 | 17 | 9, o último com 16 |
@@ -44,10 +44,11 @@ Toda BB, sua ou de bot, voa pela mesma física. PvPvE: dois times mistos de pess
 A luneta amplia só dentro da lente; o resto da visão fica normal. Todas as miras estão alinhadas ao eixo óptico, e a torre e o zero seguem valendo.
 
 **Peças** (`parts.gd`): cada pessoa escolhe a mira, onde ela fica, o zero, o retículo, o punho e a cor de cada arma. A escolha muda só o que se vê e a geometria da mira:
-- M4: holográfica, red dot, ferro, LPVO 1 a 6x, luneta 2 a 4x. SR-25: as mesmas, mais 3 a 9x. M24: 6 a 10x, 3 a 9x, 2 a 4x, LPVO e red dot. Pistola: ferro ou mini red dot. A M249 segue sem mira.
-- O olho fica no mesmo ponto da coronha; a mira sem aumento anda no trilho (10 a 45 cm do olho, conforme a arma). Longe, a janela parece menor e tapa menos.
+- M4: só 1x (holográfica, red dot, ferro). SR-25: só LPVO 1 a 6x. M24: só luneta (6 a 10x, 3 a 9x ou 2 a 4x). Pistola: ferro ou mini red dot. A M249 segue sem mira.
+- O olho fica no mesmo ponto da coronha; a mira sem aumento anda no trilho (10 a 40 cm do olho). Longe, a janela parece menor e tapa menos.
 - Suporte mais alto aumenta a distância entre a mira e o cano, e com ela o erro fora do zero. A elevação é refeita para o zero escolhido.
 - Energia, BB, cadência e dispersão continuam as da classe. Bots usam as de fábrica.
+- Brilho da luneta (`glint.gd`): enquanto o Sniper olha por ela, quem está a até 9 graus da linha dele e a mais de 25 m vê a lente faiscar; some aos 26 graus e a 12 m. Vale para os dois times, pessoas e bots. Parede e tronco tapam; folhas, fumaça e neblina apagam. Sem sol, brilha 25% menos. Bot na linha do brilho percebe o Sniper até 3x mais rápido. [arbitrado]
 - No meio da partida, a troca vale na próxima vida. Na sala, as peças vão com a pessoa e aparecem no boneco dela.
 
 O Support só é firme deitado: em pé treme 2,2x mais e sobe mais no coice (no automático, até 2 graus).

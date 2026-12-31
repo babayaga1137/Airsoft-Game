@@ -12,13 +12,13 @@ const CLASSES := {
 		"group": "40 cm a 30 m", "text": "A classe mais rápida e a única com granadas de BBs, duas por vida. Forte até uns 40 m. Avança e flanqueia."},
 	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D",
 		"reload": 2.8, "spare": 17, "last": 5, "speed": 1.0, "shake": 1.3, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
-		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
+		"group": "45 cm a 60 m", "text": "Semiautomática com LPVO de 1 a 6x. Cobre o avanço e acerta além do alcance do assault."},
 	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S",
 		"reload": 6.5, "spare": 17, "sustain": 22.0, "speed": 0.70, "shake": 1.3, "range": [15.0, 45.0], "limit": 1,
 		"group": "150 cm a 30 m", "text": "Automática, com caixa de 200 BBs: prende o adversário no abrigo. Quanto mais tempo atira sem parar, mais espalha. Não tem mira: aponta com o corpo. Duas granadas de fumaça por vida, para esconder o time. Sem pistola. A classe mais lenta. Um por equipe."},
 	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N",
 		"reload": 3.2, "spare": 9, "last": 16, "speed": 0.85, "shake": 1.8, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
-		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
+		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos. Enquanto mira, a luneta brilha para quem está à frente e longe."},
 }
 const PRESETS := {
 	"Assault (M4)": {"type": "AEG", "fire_mode": "semi", "cycle": 0.125, "mag": 50, "energy": 1.5, "mass_g": 0.25, "zero_dist": 40.0,

@@ -216,6 +216,10 @@ func _scope_view() -> void:
 func lens_tan() -> float:
 	return lens_r / sight[2]
 
+## Olhando pela luneta do Sniper, que brilha para quem está longe (Glint).
+func scope_aim() -> bool:
+	return alive and wep == "sniper" and scope_on() and reload_t <= 0.0
+
 func scope_on() -> bool:
 	return scoped and optic == "scope" and lens != null
 

@@ -15,13 +15,14 @@ const SIGHTS := {
 	"luneta10": {"title": "Luneta 6 a 10x", "kind": "scope", "zoom": [6.0, 10.0], "lens": 0.0227, "len": 0.17, "r": 0.016, "text": "Para longe. Campo estreito: difícil achar alguém perto."},
 	"mini": {"title": "Mini red dot", "kind": "holo", "zoom": [1.15, 1.15], "text": "Janela pequena presa ao ferrolho."},
 }
+## Por classe, a pedido do Lucas: Assault só com miras de 1x, DMR só com LPVO, Sniper só com luneta (que brilha: Glint).
 ## sights: a primeira é a de fábrica. eye: do gatilho ao olho, m. y: altura da mira. rail: topo do trilho.
 ## far: distância da mira ao olho, cm [mínima, máxima, de fábrica]. zero: m [mínimo, máximo].
 const GUNS := {
-	"assault": {"sights": ["holo", "dot", "ferro", "lpvo", "luneta4"], "eye": 0.174, "y": 0.084, "scope_y": 0.092, "rail": 0.047, "iron_z": 0.068, "far": [10, 40, 15], "zero": [10, 60], "grips": true},
-	"dmr": {"sights": ["luneta4", "lpvo", "luneta9", "holo", "dot", "ferro"], "eye": 0.20, "y": 0.084, "scope_y": 0.092, "rail": 0.047, "iron_z": 0.078, "far": [13, 45, 18], "zero": [20, 80]},
+	"assault": {"sights": ["holo", "dot", "ferro"], "eye": 0.174, "y": 0.084, "rail": 0.047, "iron_z": 0.068, "far": [10, 40, 15], "zero": [10, 60], "grips": true},
+	"dmr": {"sights": ["lpvo"], "eye": 0.20, "y": 0.092, "zero": [20, 80]},
 	"support": {"sights": [], "eye": 0.22, "y": 0.112},
-	"sniper": {"sights": ["luneta10", "luneta9", "luneta4", "lpvo", "dot"], "eye": 0.21, "y": 0.084, "scope_y": 0.088, "rail": 0.049, "far": [14, 34, 18], "zero": [30, 80]},
+	"sniper": {"sights": ["luneta10", "luneta9", "luneta4"], "eye": 0.21, "y": 0.088, "zero": [30, 80]},
 	"pistol": {"sights": ["ferro", "mini"], "eye": 0.456, "y": 0.031, "mini_y": 0.0435, "mini_z": 0.018, "iron_z": 0.036, "zero": [5, 30]},
 }
 const RISE := [["Baixo", 0.0], ["Médio (+8 mm)", 0.008], ["Alto (+16 mm)", 0.016]]
@@ -109,9 +110,7 @@ static func sight(w: String, d: Dictionary) -> Array:
 	var y: float = g.y
 	var z: float = 0.05
 	match kind(d):
-		"scope":
-			y = g.scope_y
-			z = g.eye - 0.06
+		"scope": z = g.eye - 0.06
 		"iron": z = g.iron_z
 		"holo":
 			if w == "pistol":

@@ -179,7 +179,7 @@ static func _dot(k: Kit, y: float, z: float, top: float) -> void:
 ## Alça com furo e massa com abas, sobre o trilho.
 static func _irons(k: Kit, w: String, s: Array) -> void:
 	var top: float = Parts.GUNS[w].rail
-	var front := -0.31 if w == "assault" else -0.405
+	var front := -0.31
 	k.box(Vector3(0.026, 0.010, 0.022), Vector3(0, top + 0.004, s[1]), BLACK)
 	k.box(Vector3(0.012, s[0] - 0.008 - top, 0.006), Vector3(0, (s[0] - 0.008 + top) * 0.5, s[1]), BLACK)
 	k.ring(0.0052, 0.0092, 0.005, Vector3(0, s[0], s[1]), BLACK, 24)
@@ -358,8 +358,6 @@ static func _m24(n: Node3D, sh: bool, look: Dictionary) -> void:
 	k.box(Vector3(0.028, 0.012, 0.09), Vector3(0, -0.04, -0.10), BLACK)
 	for x in [-0.02, 0.02]:
 		k.cyl(0.005, 0.005, Vector3(x, -0.034, -0.37), Vector3(x, -0.045, -0.17), STEEL, 6)
-	if Parts.kind(look) != "scope":
-		_rail(k, -0.155, 0.085, 0.045)
 	_optic(k, "sniper", look)
 	k.node(n, "", sh)
 	var b := Kit.new()
