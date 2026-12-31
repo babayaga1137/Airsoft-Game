@@ -4,7 +4,9 @@ extends Node3D
 ## O sorteio sai de uma semente, então as BBs são as mesmas em todas as máquinas da sala.
 ## A do Support não tem BBs: no fim do pavio abre fumaça (Smoke).
 
-const FUSE := 2.5                ## s do arremesso à explosão
+const DELAY := 2.0               ## s do primeiro toque em algo (chão, parede) à explosão
+const AIR_MAX := 6.0             ## s: se não tocar em nada, explode assim mesmo
+const FUSE := 2.5                ## a de fumaça: s do arremesso à abertura
 const COUNT := 50
 const PER_LIFE := 2              ## granadas por vida
 const REACH := 20.0              ## m: a granada nunca passa disto, na horizontal, contando quique e rolagem
@@ -20,6 +22,7 @@ var smoke := false               ## de fumaça; vale a classe de quem arremessou
 var from: Node3D
 var vel := Vector3.ZERO
 var time := 0.0
+var touch := -1.0               ## time do primeiro toque; -1 enquanto voa
 var rest := false
 var p0 := Vector3.ZERO           ## arremesso: com p0, v0 e t0 qualquer máquina refaz o mesmo caminho
 var v0 := Vector3.ZERO
@@ -65,8 +68,20 @@ func advance(dt: float) -> void:
 		_at = s[0]
 		vel = s[1]
 		rest = s[2]
+		if touch < 0.0 and touched(s):
+			touch = time
 		if s[3] > 1.2 and sfx:
 			sfx.play("quica", _at, clampf(20.0 * log(s[3] / 8.0) / log(10.0), -14.0, 0.0))
+
+## Instante (em time) em que ela explode ou, a de fumaça, abre.
+func due() -> float:
+	if smoke:
+		return FUSE
+	return touch + DELAY if touch >= 0.0 else AIR_MAX
+
+## Um passo de move() ou fly() encostou em algo?
+static func touched(s: Array) -> bool:
+	return s[2] or s[3] > 0.0
 
 func _process(dt: float) -> void:
 	global_position = _prev.lerp(_at, Engine.get_physics_interpolation_fraction())
@@ -133,14 +148,20 @@ static func burst_point(space: PhysicsDirectSpaceState3D, p: Vector3) -> Vector3
 	return up if clear(space, p, up + Vector3.UP * 0.01) else p
 
 ## Ponto em que ela explode se for arremessada assim (IA).
-static func landing(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Vector3:
+static func landing(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3, smoke_ := false) -> Vector3:
 	var o := p
-	for i in int(FUSE / STEP):
+	var left := roundi((FUSE if smoke_ else AIR_MAX) / STEP)
+	var hit := false
+	while left > 0:
+		left -= 1
 		var s := fly(space, o, p, v)
 		p = s[0]
 		v = s[1]
 		if s[2]:
 			break
+		if not hit and not smoke_ and touched(s):
+			hit = true
+			left = roundi(DELAY / STEP)
 	return p
 
 static func bb() -> Loadout:

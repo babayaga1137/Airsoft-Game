@@ -630,7 +630,7 @@ func _try_smoke(dt: float, t: Vector2) -> void:
 	var e := Vector3.INF
 	for k: float in [1.0, 0.9, 1.12]:        # o quique varia com o chão: fica com a força que cai mais perto do ponto
 		var v := _lob((at - p2()) / d, d * k)
-		var q := Nade.landing(get_world_3d().direct_space_state, o, v)
+		var q := Nade.landing(get_world_3d().direct_space_state, o, v, true)
 		if e == Vector3.INF or at.distance_to(Vector2(q.x, q.z)) < at.distance_to(Vector2(e.x, e.z)):
 			e = q
 			vel = v

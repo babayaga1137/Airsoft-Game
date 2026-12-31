@@ -759,14 +759,14 @@ func _nades(dt: float) -> void:
 	for k in nades.keys():
 		var n: Nade = nades[k]
 		n.advance(dt)
-		if n.time < Nade.FUSE:
+		if n.time < n.due() - 1e-4:
 			continue
 		if not client:
 			var s := randi() & 0x7fffffff
 			var p := Nade.burst_point(get_world_3d().direct_space_state, n.at()).snapped(Vector3.ONE * 0.001)      # o mesmo ponto que vai pela rede
 			nade_burst.emit(n, p, s)
 			burst(k, n.from, p, s, 0.0, n.smoke)
-		elif n.time > Nade.FUSE + 1.5:       # quem hospeda não confirmou
+		elif n.time > n.due() + 1.5:       # quem hospeda não confirmou
 			nades.erase(k)
 			n.queue_free()
 
