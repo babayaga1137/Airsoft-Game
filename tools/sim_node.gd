@@ -30,6 +30,16 @@ var went := {}                         ## quem -> [última vez indo socorrer, ch
 var late := {}                         ## idas em que o socorrista caiu durante ou até 5 s depois
 var crawls := {}                       ## abatidos que se arrastaram
 var lie := {}                          ## abatido e vez -> [caiu à vista de quem o derrubou, saiu da vista antes de alguém o puxar, amostras no chão, delas à vista de algum adversário, s até sair, s de contagem]
+var aid := {}                          ## socorrista -> [abatido, vez, fase]: a ida em curso
+var side := [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]      ## por time: quedas, socorros, idas, idas em que o socorrista caiu, quedas até 8 s depois do torniquete
+var fears := {}
+var fate := [{}, {}]
+var ends := {}                         ## como cada ida acabou -> vezes
+var whys := {}                         ## por que o mais próximo do esquadrão não foi (Bot.aid_why) -> s
+var alone := [0, 0]                    ## sem socorro: sem ninguém de pé a até 40 m ao cair; nunca teve socorrista
+var had := {}                          ## abatido e vez -> [m até o companheiro mais próximo ao cair, teve socorrista]
+var healed := {}                       ## socorrido e quem socorreu -> [s, caso]
+var relapse := [0, 0]                  ## socorridos e socorristas que caíram até 8 s depois do torniquete
 var close := 0                         ## caíram a até 8 m de um companheiro abatido
 var tiers := [[0, 0, 0, 0], [0, 0, 0, 0]]      ## por time: amostras em abrigo, por nível (Nav.TIERS)
 var where := {}                        ## time, tarefa e situação -> [s perto do adversário, s à vista dele]
@@ -60,8 +70,16 @@ func _ready() -> void:
 		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy, i.shot.med, i.shot.weapon))
 	g.feed.connect(func(t, k): ev.append("%5.0fs %s: %s" % [g.clock, Match.TEAMS[k], t]))
 	g.nade_burst.connect(func(_n, _p, _s): booms += 1)
-	g.hit_called.connect(func(x, _b, _d, _e, _w):
+	g.hit_called.connect(func(x, by, _d, _e, _w):
+		if healed.has(x) and g.clock - healed[x][0] < 8.0:
+			var c = g.squads[x.team].contacts.get(by)
+			print("RECAIDA %s %.1f %.1f %.0f %s %s %s %s %s" % ["quem socorreu" if healed[x][1] else "socorrido", g.clock - healed[x][0], x.p2().distance_to(healed[x][2]), x.p2().distance_to(by.p2()), "conhecido" if c and healed[x][0] - c.t < 10.0 else "novo", "vendo" if x.seen else "-", x.task, "abrigo" if x.cov_k != null else "-", x.stance])
 		falls += 1
+		side[x.team][0] += 1
+		if aid.has(x): side[x.team][3] += 1
+		if healed.has(x) and g.clock - healed[x][0] < 8.0: side[x.team][4] += 1
+		if aid.has(x): _end(x, "atingido " + aid[x][2])
+		if healed.has(x) and g.clock - healed[x][0] < 8.0: relapse[healed[x][1]] += 1
 		if state.has(x): lost["%d %s" % [x.team, state[x]]] = lost.get("%d %s" % [x.team, state[x]], 0) + 1
 		if went.has(x) and g.clock - went[x][0] < 5.0: late[went[x][1]] = true
 		again[x.team][0] += 1
@@ -69,9 +87,14 @@ func _ready() -> void:
 		graves[x.team].append([x.p2(), g.clock])
 		if going(x): tries[[x, x.rescue, x.rescue.deaths]] = true
 		if g.downed.keys().any(func(d): return d.team == x.team and d.p2().distance_to(x.p2()) < 8.0): close += 1)
-	g.saved.connect(func(x, y): saves += 1; own += int(x.cell == y.cell))
+	g.saved.connect(func(x, y): side[x.team][1] += 1; _end(y, "socorreu"); healed[x] = [g.clock, 0, x.p2()]; healed[y] = [g.clock, 1, y.p2()]; saves += 1; own += int(x.cell == y.cell))
 	g.denied.connect(func(_x, _y): denies += 1)
-	g.bled.connect(func(_a): bleeds += 1)
+	g.bled.connect(func(x):
+		bleeds += 1
+		for u in aid.keys():
+			if aid[u][0] == x: _end(u, "não deu tempo " + aid[u][2])
+		var h: Array = had.get([x, x.deaths], [0.0, false])
+		alone[0] += int(h[0] > 40.0); alone[1] += int(not h[1]))
 	g.ended.connect(func(x, y): ev.append("%5.0fs FIM vencedor %s (%s)" % [g.clock, x, y]))
 	g.case_moved.connect(func(k, x, _p): turns[k] = turns.get(k, 0) + 1; ev.append("%5.0fs maleta %s %s placar %.0f %.0f" % [g.clock, k, x.nick if x else "", g.points[0], g.points[1]]))
 	for u in g.units: trace[u] = []
@@ -89,6 +112,7 @@ func _physics_process(_d: float) -> void:
 		if g.downed[d].puller == null and d.speed > 0.1: crawls[[d, d.deaths]] = true
 		if g.downed[d].puller != null: pulls[[d, d.deaths]] = true
 	if frames % 12 == 0: _lying()
+	if frames % 3 == 0: _aids()
 	if frames % 180 == 0: _moves()
 	if frames % 6 == 0:
 		for u in g.units:
@@ -139,6 +163,11 @@ func _physics_process(_d: float) -> void:
 		var sm: int = li.reduce(func(x, q): return x + q[2], 0)
 		print("caidos expostos %d de %d, saíram da vista sozinhos %d, em média em %.1f s; tempo no chão à vista de algum adversário %.1f%%" % [ex.size(), li.size(), ok.size(), ok.reduce(func(x, q): return x + q[4], 0.0) / maxi(ok.size(), 1), 100.0 * li.reduce(func(x, q): return x + q[3], 0) / maxi(sm, 1)])
 		for t in Match.BLEED: print("  contagem de %d s: %d expostos, saíram sozinhos %d" % [t, ex.filter(func(x): return x[5] == t).size(), ok.filter(func(x): return x[5] == t).size()])
+		print("LADOS ", JSON.stringify({"s": side, "e": fate, "p": g.points, "h": g.squads.map(func(q): return q.units.reduce(func(x, u): return x + u.kills, 0)), "ia": [OS.get_environment("IA0"), OS.get_environment("IA1")]}))
+		print("IDAS ", JSON.stringify(ends))
+		print("LARGOU ", JSON.stringify(fears))
+		print("PORQUE ", JSON.stringify(whys))
+		print("DEPOIS sem socorro %d, ninguém perto %d, sem socorrista %d, recaídas %d, socorrista logo depois %d" % [bleeds, alone[0], alone[1], relapse[0], relapse[1]])
 		print("arrastaram-se %d" % crawls.size())
 		print("idas de socorro %d, socorristas atingidos %d, ou até 5 s depois %d, atingidos junto de um abatido %d" % [tries.size(), tries.values().count(true), late.size(), close])
 		print("perto: companheiro mais próximo a %.1f m, com alguém a até 15 m %d%%, setor vigiado pelo grupo %d graus" % [near[1] / maxi(near[0], 1), 100 * near[2] / maxi(near[0], 1), near[4] / maxi(near[3], 1)])
@@ -165,6 +194,35 @@ func _physics_process(_d: float) -> void:
 		f.close()
 		set_physics_process(false)
 		get_tree().quit()
+
+func _end(u, how: String) -> void:
+	if aid.has(u):
+		ends[how] = ends.get(how, 0) + 1
+		fate[u.team][how] = fate[u.team].get(how, 0) + 1
+		aid.erase(u)
+
+## Acompanha cada ida de socorro, do começo ao fim, e por que ninguém foi.
+func _aids() -> void:
+	for u in g.units:
+		var d = u.rescue
+		if u.alive and is_instance_valid(d) and d.down:
+			if not aid.has(u): side[u.team][2] += 1
+			if not aid.has(u): aid[u] = [d, d.deaths, "indo"]
+			aid[u][2] = ["indo", "aplicando", "puxando"][u.act]
+		elif aid.has(u) and u.alive:
+			var dd: float = u.p2().distance_to(aid[u][0].p2())
+			var key := "%s, %s" % [u.aid_fear if "aid_fear" in u else "", "a até 5 m" if dd < 5.0 else ("5 a 15 m" if dd < 15.0 else "mais de 15 m")]
+			fears[key] = fears.get(key, 0) + 1
+			_end(u, "desistiu " + aid[u][2])
+	for d in g.downed:
+		var id := [d, d.deaths]
+		var pals: Array = g.squads[d.team].units.filter(func(u): return u.alive)
+		pals.sort_custom(func(x, y): return x.p2().distance_to(d.p2()) < y.p2().distance_to(d.p2()))
+		if not had.has(id): had[id] = [pals[0].p2().distance_to(d.p2()) if not pals.is_empty() else 99.0, false]
+		if pals.any(func(u): return u.rescue == d): had[id][1] = true
+		elif not pals.is_empty() and "aid_why" in pals[0]:
+			var y: String = "ninguém a até 40 m" if pals[0].p2().distance_to(d.p2()) > 40.0 else pals[0].aid_why.get(d, "ainda não avaliou")
+			whys[y] = whys.get(y, 0.0) + 0.05
 
 ## Quanto os abatidos ficam à vista, e se saem dela sozinhos.
 func _lying() -> void:

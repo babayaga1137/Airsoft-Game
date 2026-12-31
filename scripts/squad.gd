@@ -412,16 +412,25 @@ func _medics() -> void:
 		if pick == null:
 			pick = _best_medic(d, free.filter(func(b: Bot) -> bool: return b.cell != home), far)
 		if pick:
-			pick.rescue = d
+			pick.go_aid(d)
 			free.erase(pick)
 
-## Dos três mais próximos, o que chega com menos risco; null se nenhum deve ir.
+## De onde está a ameaça ao socorro em curso a até 35 m de `b`, para o fogo de cobertura; INF se não há.
+func aid_fire(b: Bot) -> Vector2:
+	for u in units:
+		if u is Bot and is_instance_valid(u) and u != b and u.alive and is_instance_valid(u.rescue) and u.rescue.down and u.p2().distance_to(b.p2()) < 35.0:
+			var k: Dictionary = game.downed.get(u.rescue, {})
+			if not k.is_empty() and now() - k.at < 20.0 and is_instance_valid(k.by) and k.by.alive:
+				return contacts[k.by].pos if contacts.has(k.by) else k.from
+	return Vector2.INF
+
+## Dos quatro mais próximos, o que chega com menos risco; null se nenhum deve ir.
 func _best_medic(d: Node3D, from: Array, far: float) -> Bot:
 	from = from.filter(func(b: Bot) -> bool: return b.p2().distance_to(d.p2()) < far)
 	from.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().distance_squared_to(d.p2()) < b.p2().distance_squared_to(d.p2()))
 	var best := INF
 	var pick: Bot = null
-	for b: Bot in from.slice(0, 3):
+	for b: Bot in from.slice(0, 4):
 		var c := b.aid_cost(d)
 		if c < best:
 			best = c

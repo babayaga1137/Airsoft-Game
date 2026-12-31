@@ -309,6 +309,7 @@ func bots():
 	ok(done >= 5, "bot socorreu bot em %d de 6 casos; puxou antes em %d" % [done, hauled])
 	await risk()
 	await den()
+	await pull()
 	await begin()
 	var g = m.game
 	var p = m.player
@@ -316,8 +317,9 @@ func bots():
 	var b = g.squads[0].units.filter(func(u): return u is Bot)[0]
 	b.global_position = b._w3(g.nav.free_near(p.p2() + Vector2(12, 3)), 0)
 	b.set_physics_process(true)
-	for u in g.squads[1].units:
+	for u in g.squads[1].units:              # fora do jogo: vivos debaixo da terra, contariam como quem vê o abatido
 		u.global_position = Vector3(0, -50, 0)
+		u.alive = false
 	await w(5)
 	g.apply_hit(p, g.squads[1].units[0], 20.0, 1.0, "assault")
 	for i in 60 * 29:
@@ -423,6 +425,48 @@ func den():
 		still += int(b[0].p2().distance_to(stop) < 0.05)
 	ok(cases >= 4 and hid >= cases - 1, "bot caído à vista: chegou atrás da cobertura em %d de %d, até %.1f m" % [hid, cases, far])
 	ok(room_ >= cases - 1 and still >= cases - 1, "e fica ali, com lugar escondido ao lado para quem socorre: %d e %d" % [still, room_])
+
+## O jogador cai à vista do adversário, com cobertura a poucos passos: o bot puxa os dois para trás dela antes do torniquete.
+func pull():
+	var cases = 0; var saved = 0; var both = 0
+	for s in 6:
+		await begin()
+		seed(40 + s)
+		var g = m.game
+		var p = m.player
+		var b = g.squads[0].units.filter(func(u): return u is Bot)[0]
+		for u in g.squads[1].units:
+			u.global_position = Vector3(0, -50, 0)
+			u.alive = false
+		var foe = g.squads[1].units[0]
+		var at = Vector2.INF; var eye; var way
+		for t in 1500:
+			var c = g.nav.free_near(Vector2(randf_range(-40, 40), randf_range(-40, 40)))
+			var e = g.nav.free_near(c + Vector2.from_angle(randf() * TAU) * 30.0)
+			eye = foe._w3(e, 1.4)
+			p.place(c)
+			if b.aid_seen(b._w3(c, 0.8), [eye]) != 1: continue
+			way = b.refuge(p, [eye], 3.0, 1.1)
+			if not way.is_empty() and p.p2().distance_to(way[-1]) < 3.3 and p.p2().distance_to(way[-1]) > 1.5:
+				at = c; foe.global_position = foe._w3(e, 0); break
+		if at == Vector2.INF: continue
+		cases += 1
+		foe.alive = true; foe.collision_layer = 0
+		foe.yaw = atan2(eye.x - at.x, eye.z - at.y) + PI      # olha para o outro lado
+		b.global_position = b._w3(g.nav.free_near(at + (at - Vector2(eye.x, eye.z)).normalized() * 5.0), 0)
+		await w(2)
+		g.apply_hit(p, foe, 25.0, 1.0, "assault")
+		b.rescue = p
+		b.set_physics_process(true)
+		for i in 60 * 28:
+			await w(1)
+			if g.downed.has(p) and g.downed[p].prog > 0.9:
+				both += int(b.tucked(p.p2(), [eye]) and b.tucked(b.p2(), [eye]))
+				break
+		await w(60)
+		saved += int(p.alive)
+	ok(cases >= 4 and saved >= cases - 1, "à vista, com cobertura ao lado: socorrido em %d de %d" % [saved, cases])
+	ok(both >= cases - 2, "os dois atrás da cobertura durante o torniquete em %d de %d" % [both, cases])
 
 func make():
 	var v = SubViewport.new()

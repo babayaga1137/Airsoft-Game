@@ -37,11 +37,19 @@ var act := 0                    ## 1 aplicando torniquete, 2 puxando
 var act_on: Node3D
 var fetch := false               ## o time mandou buscar a maleta (Squad._runner)
 var rescue: Node3D              ## abatido que o time mandou socorrer (Squad._medics)
+var aid_why := {}               ## abatido -> por que não foi socorrê-lo na última avaliação
+var aid_fear := ""             ## por que largou o último socorro
 var _aid_cd := 0.0              ## s até aceitar outro socorro depois de desistir de um
 var _crawl_t := 0.0
 var den := Vector2.INF          ## abatido: lugar atrás da cobertura para onde vai
 var _den_way := PackedVector2Array()
-var _haul := Vector2.INF        ## abrigo para onde puxa o abatido antes de socorrer
+var _haul := []                 ## pontos por onde puxa o abatido antes de socorrer: o lugar dele e o de quem socorre
+var _slot := Vector2.INF        ## lugar de quem socorre, ao lado do último refuge()
+var _kneel := Vector2.INF       ## lado escondido de onde aplica o torniquete
+var _kneel_t := 0.0
+var _haul_t := 0.0
+var _aid_via := Vector2.INF     ## desvio para chegar ao abatido por trás
+var aid_plan := {}
 var _haul_for: Node3D
 var stance := "em pé"
 var eye := 1.6
@@ -684,45 +692,80 @@ func _smokes_us(c: Vector2) -> bool:
 				return true
 	return false
 
-## Socorro: vai até o abatido, puxa para um abrigo próximo se ele está à vista do adversário e aplica o torniquete.
+## Socorro: vai até o abatido pelo caminho menos exposto, puxa os dois para trás de uma cobertura se ele está à vista,
+## e aplica o torniquete do lado escondido.
 func _help(t: Vector2) -> bool:
 	act = 0
 	act_on = null
 	var d := rescue
 	if d == null or not is_instance_valid(d) or not d.down or tqs <= 0:
 		rescue = null
+		_haul_for = null
 		return false
 	var k: Dictionary = game.downed.get(d, {})
 	if k.is_empty():
 		return false
-	if k.prog < 0.7 and _aid_danger(d):      # ficou perigoso no meio do caminho: larga e se protege
-		rescue = null
-		_haul_for = null
-		_aid_cd = randf_range(2.5, 4.0)
-		dest = Vector2.INF
-		if cov_k == null and t != Vector2.INF:
-			_seek(p2(), t, 12.0, true)
-		return false
+	var there: bool = game.can_care(self, d, 1.7 if _haul_for != d else Match.CARE_R)
+	if k.prog < 0.7 and _aid_danger(d, there):      # ficou perigoso: se dá, sai dali com ele; senão, larga e se protege
+		if there and supp <= 0.5 and _haul.is_empty() and way_flat(d) and k.left > 3.0:
+			_haul = _haul_to(d, k, 2.5)
+			_haul_t = 4.0
+			_haul_for = d
+		if not there or _haul.is_empty() or supp > 0.5:
+			rescue = null
+			_haul_for = null
+			_haul = []
+			_aid_cd = randf_range(2.5, 4.0)
+			dest = Vector2.INF
+			if cov_k == null and t != Vector2.INF:
+				_seek(p2(), t, 12.0, true)
+			return false
 	if reload_t > 0.0:
 		return false
 	var to: Vector2 = d.p2()
-	if not game.can_care(self, d, 1.7 if _haul_for != d else Match.CARE_R):
+	if not there:
 		_leave_cover()
-		_climb(d)
+		if _aid_via != Vector2.INF and p2().distance_to(_aid_via) > 2.0 and p2().distance_to(to) > 3.0:
+			_go(_aid_via, true)
+			return true
+		_aid_via = Vector2.INF
+		var m := aid_meet(d, p2().distance_to(to) / 4.0)
+		if m.distance_to(to) > 0.5:          # ele se arrasta: encontra-o adiante
+			_go(m, true)
+		else:
+			_climb(d)
 		return true
 	if _haul_for != d:
 		_haul_for = d
-		_haul = _haul_to(d, k) if way_flat(d) else Vector2.INF
+		_haul = []
+		_haul_t = 8.0
+		_kneel = Vector2.INF
+		if way_flat(d):
+			_haul = _haul_to(d, k, 5.5)
+			if _haul.is_empty():
+				_kneel = _side_spot(d, k)
+				_kneel_t = 1.5
 	face = to
-	if _haul != Vector2.INF:
-		if p2().distance_to(_haul) > 0.6 and k.left > 2.0:
+	_haul_t -= 0.2
+	if not _haul.is_empty() and k.left > 1.5 and _haul_t > 0.0:
+		if p2().distance_to(_haul[0]) < (0.35 if _haul.size() > 1 else 0.2):
+			_haul.pop_front()
+		if not _haul.is_empty():
 			_leave_cover()
-			_go(_haul, false)
+			dest = Vector2.INF if _goal.distance_to(_haul[0]) > 0.05 else dest
+			_go(_haul[0], false)
 			_set_stance("em pé")
 			act = 2
 			act_on = d
 			return true
-		_haul = Vector2.INF
+	_haul = []
+	if _kneel != Vector2.INF and _kneel_t > 0.0 and p2().distance_to(_kneel) > 0.35:      # dá a volta para o lado escondido
+		_kneel_t -= 0.2
+		_leave_cover()
+		dest = Vector2.INF if _goal.distance_to(_kneel) > 0.05 else dest
+		_go(_kneel, false)
+		return true
+	_kneel = Vector2.INF
 	_leave_cover()
 	dest = Vector2.INF
 	path = PackedVector2Array()
@@ -731,18 +774,84 @@ func _help(t: Vector2) -> bool:
 	act_on = d
 	return true
 
-## Para onde puxar o abatido, se ele está à vista: mais que uns 6 m expõe os dois por mais tempo que aplicar ali mesmo.
-func _haul_to(d: Node3D, k: Dictionary) -> Vector2:
-	var eyes := aid_threats(d.p2(), k, 20.0).slice(0, 4)
-	if eyes.is_empty() or tucked(d.p2(), eyes):
-		return Vector2.INF
-	var way := refuge(d, eyes, minf(5.0, k.left - 2.0), 1.2)
-	if way.is_empty():
-		return Vector2.INF
-	var len := 0.0
+## Onde o abatido estará daqui a `secs`: o bot segue para o abrigo dele.
+func aid_meet(d: Node3D, secs: float) -> Vector2:
+	var p: Vector2 = d.p2()
+	if not d is Bot or d.puppet or d.den == Vector2.INF:
+		return p
+	var go := Match.CRAWL * secs
+	for q: Vector2 in d._den_way:
+		var l := p.distance_to(q)
+		if l >= go:
+			return p.move_toward(q, go)
+		go -= l
+		p = q
+	return p
+
+## Metros de `way` à vista desses olhos, contados uma vez por adversário; para de contar em `most`.
+func open_len(way: PackedVector2Array, eyes: Array, most: float) -> float:
+	var o := 0.0
+	if eyes.is_empty():
+		return o
 	for i in range(1, way.size()):
-		len += way[i - 1].distance_to(way[i])
-	return way[-1] if len < 1.2 * minf(5.0, k.left - 2.0) else Vector2.INF
+		var l := way[i - 1].distance_to(way[i])
+		var n := ceili(l / 3.0)
+		for j in n:
+			o += l / n * aid_seen(_w3(way[i - 1].lerp(way[i], (j + 0.5) / n), 1.1), eyes)
+			if o > most:
+				return o
+	return o
+
+static func way_len(way: PackedVector2Array) -> float:
+	var o := 0.0
+	for i in range(1, way.size()):
+		o += way[i - 1].distance_to(way[i])
+	return o
+
+const HAUL_PACE := 1.1          ## m/s de quem puxa, para as contas
+
+## Para onde puxar o abatido, se ele está à vista: [onde ele fica, onde fica quem socorre], ou vazio.
+## Só vale se os dois ficam menos tempo expostos do que aplicando ali mesmo.
+func _haul_to(d: Node3D, k: Dictionary, secs: float) -> Array:
+	var eyes := aid_threats(d.p2(), k, 20.0).slice(0, 4)
+	if eyes.is_empty() or veiled(d.p2(), eyes):
+		return []
+	secs = minf(secs, k.left - 2.0)
+	var way := refuge(d, eyes, secs, HAUL_PACE)
+	if way.is_empty() or way_len(way) > HAUL_PACE * secs:
+		return []
+	var stay := Match.TQ_TIME * maxi(1, aid_seen(d.global_position + Vector3.UP * 0.8, eyes))
+	if open_len(way, eyes, 99.0) / HAUL_PACE > stay * 0.7:
+		return []
+	return [way[-1], _tow(way, eyes)]
+
+const LEASH := 1.0             ## m entre quem puxa e o abatido, que vem atrás
+
+## Até onde quem puxa segue além de `way`, para o abatido também parar escondido, e não 1 m antes da cobertura.
+func _tow(way: PackedVector2Array, eyes: Array) -> Vector2:
+	var p := way[-1]
+	var dir := (p - way[-2]).normalized() if way.size() > 1 else Vector2.ZERO
+	for r: float in [1.0, 1.5, 2.0]:
+		for a: float in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0]:
+			var o := p + dir.rotated(a) * r
+			var q := o - (o - (p - dir * LEASH)).normalized() * LEASH
+			if not nav.is_shut(o) and nav.clear(p, o) and tucked(o, eyes) and tucked(q, eyes) and tucked(q - (o - q) * 0.35, eyes):      # com folga: ele para um pouco antes
+				return o
+	return _slot
+
+## Lugar escondido ao alcance do abatido, para quem socorre não ficar do lado do tiro; INF se já está bem ou não há.
+func _side_spot(d: Node3D, k: Dictionary) -> Vector2:
+	var eyes := aid_threats(d.p2(), k, 20.0).slice(0, 4)
+	if eyes.is_empty() or veiled(p2(), eyes):
+		return Vector2.INF
+	var best := INF
+	var o := Vector2.INF
+	for i in 8:
+		var p: Vector2 = d.p2() + Vector2.from_angle(i * TAU / 8) * 1.1
+		if p2().distance_to(p) < best and not nav.is_shut(p) and nav.clear(d.p2(), p) and tucked(p, eyes):
+			best = p2().distance_to(p)
+			o = p
+	return o
 
 ## De onde veio o disparo que derrubou o abatido: ele mesmo avisa. Vale por AID_WARY s, ou INF.
 func _shooter(k: Dictionary, wary := AID_WARY) -> Vector2:
@@ -777,51 +886,104 @@ func aid_cover(d: Node3D) -> int:
 	for u in squad.units:
 		if u != self and is_instance_valid(u) and u.alive and u.p2().distance_to(d.p2()) < 35.0:
 			if u is Bot and not u.puppet:
-				n += int(u.supp < 0.5 and u.rescue == null and u.sees_focus())
+				n += int(u.supp < 0.5 and u.rescue == null and u.sees_focus())      # atirar às cegas ajuda, mas não conta: não garante que ele esteja abaixado
 			elif squad.now() - game._heard.get(u, -99.0) < 3.0:      # uma pessoa atirando também cobre
 				n += 1
 	return n
 
-## Custo do socorro em m equivalentes; INF se não vale o risco. Conta o trecho à vista do adversário,
-## o lugar onde o abatido está e quem dá cobertura.
+## Custo do socorro em m equivalentes; INF se não vale o risco agora. Conta o trecho à vista do adversário no melhor
+## de três caminhos, o lugar onde o abatido estará, quem dá cobertura e quanto tempo ainda há: com folga, espera uma
+## chance melhor; perto do fim, aceita mais risco. Guarda o caminho em aid_plan.
 func aid_cost(d: Node3D) -> float:
 	var k: Dictionary = game.downed.get(d, {})
-	if k.is_empty() or tqs <= 0 or _aid_cd > 0.0 or supp > 0.45 or reload_t > 0.0 or seen and is_instance_valid(target) and p2().distance_to(target.p2()) < 45.0:
-		return INF
-	if eta(p2().distance_to(d.p2())) > k.left - 1.0:      # basta chegar: a contagem para durante a aplicação
-		return INF
-	var eyes := aid_threats(d.p2(), k)
-	var limit: float = [3.0, 9.0, 16.0][mini(aid_cover(d), 2)]
-	var open := 0.0                          # m à vista, contados uma vez por adversário que vê
-	var spot := aid_seen(d.global_position + Vector3.UP * 0.8, eyes)
-	if spot > 0:                             # à vista de quem o derrubou: puxar para um abrigo reduz, não elimina
+	if k.is_empty() or tqs <= 0:
+		return _wont(d, "sem torniquete")
+	if _aid_cd > 0.0:
+		return _wont(d, "desistiu há pouco")
+	if supp > 0.35:
+		return _wont(d, "sob fogo")
+	if reload_t > 0.0:
+		return _wont(d, "recarregando")
+	if seen and is_instance_valid(target) and p2().distance_to(target.p2()) < 45.0:
+		return _wont(d, "em combate")
+	var far := p2().distance_to(d.p2())
+	if eta(far) > k.left - 1.0:             # basta chegar: a contagem para durante a aplicação
+		return _wont(d, "não dá tempo")
+	var eyes := aid_threats(d.p2(), k).slice(0, 4)
+	var meet := aid_meet(d, far / 3.5)
+	var limit: float = [3.0, 8.0, 13.0][mini(aid_cover(d), 2)]
+	# escondido, ou a caminho de um abrigo, esperar melhora a chance; em campo aberto, só gasta o tempo dele
+	var waits: bool = d is Bot and d.den != Vector2.INF or tucked(d.p2(), eyes)
+	limit *= lerpf(1.0, 0.5 if waits else 0.8, clampf((k.left - eta(far) - 2.0) / 14.0, 0.0, 1.0))
+	var pals := squad.units.filter(func(u: Node3D) -> bool: return is_instance_valid(u) and u.alive and u.p2().distance_to(meet) < 35.0).size()
+	if eyes.size() > pals:               # em menor número, primeiro equilibra a luta
+		limit *= 0.5
+	var open := 0.0
+	var spot := aid_seen(_w3(meet, 0.8) if way_flat(d) else d.global_position + Vector3.UP * 0.8, eyes)
+	if spot > 0:                             # à vista: puxar para um abrigo reduz o risco, não elimina
 		open = spot * 5.0
 		if open <= limit and _shelter(d, Vector2(eyes[0].x, eyes[0].z)) == Vector2.INF:
 			open = spot * 14.0
 	if open > limit:
-		return INF
-	var way := nav.path(p2(), d.p2())
-	var len := 0.0
-	for i in range(1, way.size()):
-		len += way[i - 1].distance_to(way[i])
+		return _wont(d, "abatido à vista")
+	var way := nav.path(p2(), meet)
+	var len := way_len(way)
+	var run := open_len(way, eyes, 40.0)
+	var via := Vector2.INF
+	if run > 3.0 and far > 8.0:              # caminho exposto: tenta chegar por trás, pelos dois lados
+		var away := (meet - Vector2(eyes[0].x, eyes[0].z)).normalized()
+		for a: float in [-0.9, 0.9]:
+			var p := nav.free_near(meet + away.rotated(a) * minf(12.0, far * 0.6))
+			var w := nav.path(p2(), p)
+			w.append_array(nav.path(p, meet))
+			var l := way_len(w)
+			if l > len + 18.0 or eta(l) > k.left - 2.0:
+				continue
+			var r := open_len(w, eyes, run)
+			if r + l * 0.15 < run + len * 0.15 - 1.0:
+				run = r
+				len = l
+				via = p
 	if eta(len) > k.left - 1.0:
-		return INF
-	if not eyes.is_empty():
-		for i in range(1, way.size()):
-			var l := way[i - 1].distance_to(way[i])
-			var n := ceili(l / 3.0)
-			for j in n:
-				open += l / n * aid_seen(_w3(way[i - 1].lerp(way[i], (j + 0.5) / n), 1.1), eyes)
-				if open > limit:
-					return INF
+		return _wont(d, "não dá tempo")
+	open += run
+	if open > limit:
+		return _wont(d, "caminho à vista")
+	aid_plan = {"d": d, "via": via}
 	return len + open * 2.0
 
-## Perigo surgido depois da decisão: sob fogo, ou diante de um adversário que olha para cá.
-func _aid_danger(d: Node3D) -> bool:
-	if supp > 0.5:
+## Aceita o socorro que aid_cost avaliou.
+func go_aid(d: Node3D) -> void:
+	rescue = d
+	_haul_for = null
+	_haul = []
+	_aid_via = aid_plan.via if aid_plan.get("d") == d else Vector2.INF
+
+func _wont(d: Node3D, why: String) -> float:
+	aid_why[d] = why
+	return INF
+
+## Perigo surgido depois da decisão: sob fogo, ou diante de um adversário que olha para cá. Quem já está escondido com o
+## abatido, ou quase, e sem tiros passando perto, termina: recuar exporia mais. `there`: já ao alcance dele.
+func _aid_danger(d: Node3D, there: bool) -> bool:
+	var close := is_instance_valid(target) and seen and p2().distance_to(target.p2()) < 10.0
+	if close:
+		aid_fear = "adversário a menos de 10 m"
 		return true
-	if not seen or not is_instance_valid(target):
+	if supp <= 0.5 and not seen:
 		return false
+	if there and supp <= 0.5 and way_flat(d):
+		var eyes := aid_threats(d.p2(), game.downed[d]).slice(0, 4)
+		if veiled(d.p2(), eyes) and veiled(p2(), eyes):
+			return false
+	if there and supp <= 0.5 and not _haul.is_empty() and p2().distance_to(_haul[0]) < 1.5:      # puxando, quase na cobertura
+		return false
+	if supp > 0.5:
+		aid_fear = "sob fogo"
+		return true
+	if not is_instance_valid(target):
+		return false
+	aid_fear = "adversário encarando"
 	var me: Vector2 = p2() - target.p2()
 	var l := me.length()
 	return l < 18.0 or l < 50.0 and absf(angle_difference(target.yaw, atan2(-me.x, -me.y))) < 0.6 and aid_cover(d) == 0
@@ -1088,12 +1250,13 @@ func _guess(dt: float) -> void:
 	_guess_t = 0.8
 	if not task in ["suprimir", "segurar", "cobrir", "lance"] or speed > 1.0:
 		return
+	var aid := squad.aid_fire(self)          # cobre quem socorre: atira primeiro em quem derrubou o abatido
 	var cs := squad.recent(18.0).filter(func(c: Dictionary) -> bool: 
 		if c.err > 14.0 or p2().distance_to(c.pos) > 78.0:
 			return false
 		# quem vigia um lado só larga dele por um contato fresco
 		return task == "suprimir" or squad.now() - c.t < 4.0 or absf((face - p2()).angle_to(c.pos - p2())) < 1.0)
-	var rank := func(c: Dictionary) -> float: return squad.now() - c.t + c.err * 0.4 + p2().distance_to(c.pos) * 0.06 - (4.0 if c.pos.distance_to(cell.focus) < 15.0 else 0.0)
+	var rank := func(c: Dictionary) -> float: return squad.now() - c.t + c.err * 0.4 + p2().distance_to(c.pos) * 0.06 - (4.0 if c.pos.distance_to(cell.focus) < 15.0 else 0.0) - (9.0 if aid != Vector2.INF and c.pos.distance_to(aid) < 8.0 else 0.0)
 	cs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return rank.call(a) < rank.call(b))
 	var mates: Array = cell.bots.filter(func(u: Variant) -> bool: return is_instance_valid(u) and u != self and u.guess != Vector3.INF).map(func(u: Bot) -> Vector3: return u.guess)
 	var from := global_position + Vector3.UP * Bot.EYE["em pé"]
@@ -1145,7 +1308,7 @@ func _guess(dt: float) -> void:
 ## Atira sem ver? Só com contato recente, e guardando um carregador para quando vir alguém.
 func _blind_fire() -> bool:
 	var n: Array = BLIND[cls]
-	return _supp_ok and guess != Vector3.INF and not pist and (spare > 0 or ammo > gun.mag * 0.5) and squad.now() - _guess_c.t < (n[0] if task == "suprimir" else n[1])
+	return _supp_ok and guess != Vector3.INF and not pist and (spare > 0 or ammo > gun.mag * 0.5) and squad.now() - _guess_c.t < (n[0] if task == "suprimir" or squad.aid_fire(self) != Vector2.INF else n[1])
 
 ## 5x por segundo: a linha de tiro está livre de companheiros e chega perto do alvo?
 func _friend_line(t: Vector2) -> void:
@@ -1385,6 +1548,10 @@ func tucked(p: Vector2, eyes: Array) -> bool:
 				return false
 	return true
 
+## Escondido desses olhos por algo sólido ou pela fumaça.
+func veiled(p: Vector2, eyes: Array) -> bool:
+	return eyes.all(func(e: Vector3) -> bool: return game.veil(e, _w3(p, 0.8)) <= 0.5 or tucked(p, [e]))
+
 ## Caminho até o melhor lugar escondido a até 9 m do abatido `d`, onde também cabe, escondido, quem vem socorrer.
 ## Prefere o mais perto, a cobertura melhor (Nav.TIERS) e o lado dos companheiros. secs, pace: tempo e m/s que há para chegar;
 ## sem lugar que dê tempo, devolve o mais próximo: quem socorre encontra o abatido no meio do caminho.
@@ -1417,7 +1584,8 @@ func refuge(d: Node3D, eyes: Array, secs: float, pace: float) -> PackedVector2Ar
 		if not tucked(p, eyes):
 			continue
 		var back := (p - t).normalized()
-		if not [back, back.orthogonal(), -back.orthogonal()].any(func(v: Vector2) -> bool: return not nav.is_shut(p + v) and nav.clear(p, p + v) and tucked(p + v, eyes)):
+		var side := [back, back.orthogonal(), -back.orthogonal()].filter(func(v: Vector2) -> bool: return not nav.is_shut(p + v) and nav.clear(p, p + v) and tucked(p + v, eyes))
+		if side.is_empty():
 			continue
 		var way := nav.path(from, p)
 		var len := 0.0
@@ -1427,6 +1595,7 @@ func refuge(d: Node3D, eyes: Array, secs: float, pace: float) -> PackedVector2Ar
 		for i in range(1, way.size()):
 			len += way[i - 1].distance_to(way[i])
 		if len < pace * secs:
+			_slot = p + side[0]
 			return way
 		if near.is_empty() and len < 12.0:
 			near = way
