@@ -33,6 +33,11 @@ func _ready():
 			b.append(snappedf(bs, .01)); j.append(deg(js))
 		ok(b[0] > b[1] and b[1] > b[2] and b[2] > b[3] and b[3] > 0.0 and b[4] == 0.0, "%s, borrão a 0,4 0,65 0,9 1,2 1,7 m: %s" % [heavy, b])
 		ok(j[0] > j[1] and j[1] > j[2] and j[2] > j[3] and j[4] == 0.0, "%s, desvio da mira em graus: %s" % [heavy, j])
+	# um raspão da M249 suprime o dobro do da M4, com o mesmo tranco
+	var sg = {}
+	for c in ["assault", "support"]:
+		await calm(); pass_by(p, foe, 0.65, c); await w(24); sg[c] = p.supp; p.yaw = 0.0; p.pitch = 0.0
+	ok(absf(sg.support / sg.assault - 2.0) < 0.25 and Roster.flinch(1.0, "support") == Roster.flinch(1.0, "assault"), "raspão da M249: %.2f; da M4: %.2f" % [sg.support, sg.assault])
 	# lado
 	for s in [-1, 1]:
 		await calm(); p.yaw = 0.0; pass_by(p, foe, 0.5 * s); await w(20); ok(signf(p.yaw + p._jolt.y) == s, "passou à %s, a mira foge para o outro lado" % ("direita" if s > 0 else "esquerda"))

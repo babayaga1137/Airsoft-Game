@@ -269,18 +269,18 @@ func settled() -> bool:
 	return task != "lance" or _in_cover() or cov_k == null and p2().distance_to(post) < 2.0
 
 # ---------- sentidos ----------
-## k: força do raspão (0 a 1); `heavy`: tiro de Sniper ou DMR.
-func suppress(k: float, from: Node3D, _at := Vector3.ZERO, heavy := false) -> void:
+## k: força do raspão (0 a 1); w: arma de quem atirou.
+func suppress(k: float, from: Node3D, _at := Vector3.ZERO, w := "") -> void:
 	if not alive:
 		return
-	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
+	supp = minf(1.0, supp + Roster.supp_gain(k, w))
 	if is_instance_valid(from) and from.team != team:
 		squad.report(from, from.p2(), 5.0)
 	if puppet:
 		return
 	stam.scare()
 	# o susto também tira a mira do bot do lugar, na mesma medida que a do jogador
-	_err += Vector2(randfn(0, 1), randfn(0, 0.8)) * Roster.flinch(k, heavy) * 0.7
+	_err += Vector2(randfn(0, 1), randfn(0, 0.8)) * Roster.flinch(k, w) * 0.7
 	if target == null and is_instance_valid(from) and randf() < 0.3:
 		face = from.p2()
 	if cov_k != null and out and supp > (0.5 if seen else 0.3):

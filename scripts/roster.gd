@@ -60,12 +60,15 @@ static func draw_hard(skill: String, bots: int) -> int:
 	return 0 if skill != "Realista" or bots < 1 else (1 if bots < 4 else randi_range(1, 2))
 
 ## Supressão [arbitrado]. k: força do raspão, de BBManager.graze. Sniper e DMR assustam mais por tiro.
-static func supp_gain(k: float, heavy: bool) -> float:
-	return k * (0.60 if heavy else 0.30)
+## A M249 prende tanto quanto elas por raspão, mas o tranco na mira é o comum, porque são 15 por segundo.
+const HEAVY := ["sniper", "dmr"]
+
+static func supp_gain(k: float, w: String) -> float:
+	return k * (0.60 if w in HEAVY or w == "support" else 0.30)
 
 ## Tranco na mira por raspão, em rad: até 26 mrad (1,5 grau), ou 40 mrad com Sniper e DMR.
-static func flinch(k: float, heavy: bool) -> float:
-	return k * (0.040 if heavy else 0.026)
+static func flinch(k: float, w: String) -> float:
+	return k * (0.040 if w in HEAVY else 0.026)
 
 ## Tiro em movimento: desvio-padrão extra da direção, em mrad por m/s, em cada eixo [arbitrado]. "shake" da arma multiplica.
 const MOVE_SPREAD := 4.5

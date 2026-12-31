@@ -183,7 +183,7 @@ func _near_miss(s: Shot, p0: Vector3, p1: Vector3, stopped: bool) -> void:
 		if k <= 0.0:
 			continue
 		var from: Node3D = s.from if is_instance_valid(s.from) else null
-		u.suppress(k * (0.5 if stopped else 1.0), from, q[0], from != null and from.cls in ["sniper", "dmr"])
+		u.suppress(k * (0.5 if stopped else 1.0), from, q[0], from.cls if from else "")
 
 ## Força do raspão (0 a 1) pela distância da BB ao eixo do corpo: 1 colada no corpo, 0 a partir de GRAZE_R.
 static func graze(d: float) -> float:

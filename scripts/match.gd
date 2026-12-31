@@ -574,7 +574,7 @@ func _deny(who: Bot, by: Node3D, weapon: String) -> bool:
 	_tough[who] = h
 	if h.size() >= HARD_HITS:
 		return false
-	who.suppress(1.0, by if by != who else null, Vector3.ZERO, weapon in ["sniper", "dmr"])      # sentiu: assusta como um raspão colado no corpo
+	who.suppress(1.0, by if by != who else null, Vector3.ZERO, weapon)      # sentiu: assusta como um raspão colado no corpo
 	if clock - _deny_t.get(who, -99.0) >= DENY_GAP:
 		_deny_t[who] = clock
 		denied.emit(who, by)

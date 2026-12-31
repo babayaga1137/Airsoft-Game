@@ -321,22 +321,22 @@ func place(p: Vector2) -> void:
 	velocity = Vector3.ZERO
 
 ## Raspão: borra a visão e dá um tranco na mira, para longe do lado em que a BB passou.
-## k: 0 a 1, maior quanto mais perto; `heavy`: tiro de Sniper ou DMR.
+## k: 0 a 1, maior quanto mais perto; w: arma de quem atirou.
 const RECOIL_MAX := 0.035        ## rad: no automático a mira sobe até 2 graus e para [arbitrado]
 const JOLT_MAX := 0.070          ## rad: rajada não vira a mira sem limite
 const JOLT_KEEP := 0.3           ## parte do desvio que não volta sozinha
 
-func suppress(k: float, _from: Node3D, at := Vector3.ZERO, heavy := false) -> void:
+func suppress(k: float, _from: Node3D, at := Vector3.ZERO, w := "") -> void:
 	if not alive:
 		return
-	supp = minf(1.0, supp + Roster.supp_gain(k, heavy))
+	supp = minf(1.0, supp + Roster.supp_gain(k, w))
 	stam.scare()
-	shock = minf(1.0, shock + k * (1.0 if heavy else 0.7))
+	shock = minf(1.0, shock + k * (1.0 if w in Roster.HEAVY or w == "support" else 0.7))
 	_calm = 0.5
 	var away := signf(cam.to_local(at).x)      # +1: passou à direita, a mira vai para a esquerda
 	if away == 0.0:
 		away = 1.0
-	var d := Vector2(randf_range(-0.35, 0.75), away * randf_range(0.6, 1.0)).normalized() * Roster.flinch(k, heavy)
+	var d := Vector2(randf_range(-0.35, 0.75), away * randf_range(0.6, 1.0)).normalized() * Roster.flinch(k, w)
 	_jolt_to = (_jolt_to + d * (1.0 - JOLT_KEEP)).limit_length(JOLT_MAX)
 	pitch = clampf(pitch + d.x * JOLT_KEEP, -1.4, 1.4)
 	yaw += d.y * JOLT_KEEP
