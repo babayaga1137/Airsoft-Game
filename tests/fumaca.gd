@@ -79,6 +79,10 @@ func _ready():
 		await bots()
 		get_tree().quit()
 		return
+	if OS.get_environment("FUMACA_CORTINA") != "":
+		await screen()
+		get_tree().quit()
+		return
 	if OS.get_environment("FUMACA_SALA") == "":
 		await arms()
 		await sight()
@@ -199,12 +203,12 @@ func screen():
 	var s = g.squads[0].units.filter(func(u): return u is Bot and u.cls == "support")[0]
 	var d = g.squads[0].units.filter(func(u): return u is Bot and u != s)[0]
 	var f = g.squads[1].units[0]
-	# trecho limpo do mapa: o abatido à vista do adversário a 26 m, e o Support a 10 m do abatido
+	# trecho limpo do mapa: o abatido à vista do adversário a 22 m, e o Support ao lado
 	var at = Vector2.INF
 	for i in 4000:
 		var c = Vector2(randf_range(-40, 40), randf_range(-40, 40))
-		var o = c + Vector2(0, -26)
-		var h = c + Vector2(8, 6)
+		var o = c + Vector2(0, -22)
+		var h = c + Vector2(8, -4)
 		if [c, o, h].any(func(q): return g.nav.is_shut(q)):
 			continue
 		d.global_position = d._w3(c, 0.0)
@@ -212,18 +216,23 @@ func screen():
 		s.global_position = s._w3(h, 0.0)
 		if s.aid_seen(d.global_position + Vector3.UP * 0.8, [f._w3(o, 1.4)]) > 0:
 			var goal = s._screen(c, o)
+			if goal == Vector2.INF:
+				continue
 			var l = s.p2().distance_to(goal)
 			var e = Nade.landing(s.get_world_3d().direct_space_state, s.global_position + Vector3.UP * 1.75, s._lob((goal - s.p2()) / l, l))
 			if goal.distance_to(Vector2(e.x, e.z)) < 3.0:
 				at = c
 				break
 	ok(at != Vector2.INF, "achou um trecho limpo")
-	g.apply_hit(d, f, 26.0, 1.0, "assault")
+	g.apply_hit(d, f, 22.0, 1.0, "assault")
 	s.squad.report(f, f.p2(), 0.0)
 	s._nade_cd = 0.0
 	s._try_smoke(0.2, f.p2())
 	ok(g.nades.size() == 1 and s.nades == 1, "Support bot joga a fumaça para o abatido à vista do adversário")
 	await w(230)
+	var q = Vector2(g.smokes[0].from.x, g.smokes[0].from.z)
+	ok(q.distance_to(f.p2()) < q.distance_to(d.p2()) and [s, d].all(func(u): return u.p2().distance_to(q) > 7.9), "cai a %.0f m do inimigo, %.0f m do abatido e %.0f m de quem jogou" % [q.distance_to(f.p2()), q.distance_to(d.p2()), q.distance_to(s.p2())])
+	ok(s._screen(f.p2() + Vector2(0, 11), f.p2()) == Vector2.INF and s._smokes_us(d.p2() + Vector2(5, 0)), "com o inimigo a 11 m do companheiro, ou a 5 m dele, não joga")
 	var v = g.veil(f.global_position + Vector3.UP * 1.4, d.global_position + Vector3.UP * 0.8)
 	ok(g.smokes.size() == 1 and v < 0.5 and s.aid_seen(d.global_position + Vector3.UP * 0.8, [f.global_position + Vector3.UP * 1.4]) == 0, "a cortina esconde o abatido: vista %.2f" % v)
 
@@ -237,14 +246,23 @@ func bots():
 		var g = m.game
 		var n = [0, 0, 0]
 		g.hit_called.connect(func(_a, _b, _c, _d, _e): n[2] += 1)
-		g.nade_burst.connect(func(x, _p, _s): n[0 if x.smoke else 1] += 1)
+		var where = []
+		g.nade_burst.connect(func(x, q, _s):
+			n[0 if x.smoke else 1] += 1
+			if x.smoke:
+				var near = [99.0, 99.0]
+				for u in g.units:
+					if u.alive or u.down:
+						var k = 0 if u.team == x.from.team else 1
+						near[k] = minf(near[k], u.p2().distance_to(Vector2(q.x, q.z)))
+				where.append("%.0f m do time e %.0f m do inimigo" % near))
 		var pistols = {}
 		for i in 60 * 150:
 			await get_tree().physics_frame
 			for u in g.units:
 				if u is Bot and u.pist and u.cls == "assault":
 					pistols[u] = true
-		print("  %s, 150 s, 24 jogadores, %d hits: %d fumaças, %d granadas de BBs, %d Assaults sacaram a pistola" % [cc.place, n[2], n[0], n[1], pistols.size()])
+		print("  %s, 150 s, 24 jogadores, %d hits: %d fumaças, %d granadas de BBs, %d Assaults sacaram a pistola" % [cc.place, n[2], n[0], n[1], pistols.size()], "  ", where)
 
 func make():
 	var v = SubViewport.new()

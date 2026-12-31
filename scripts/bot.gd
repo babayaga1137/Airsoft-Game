@@ -597,7 +597,8 @@ func _quick_draw(t: Vector2) -> void:
 
 const DRAW_AT := 16.0           ## m
 
-## Fumaça do Support: entre o adversário e um abatido à vista dele, um companheiro que atravessa ou quem está sob fogo sem abrigo.
+## Fumaça do Support: cega o adversário que vê um abatido, um companheiro que atravessa ou quem está sob fogo sem abrigo.
+## Cai perto do adversário e nunca em cima do próprio time.
 func _try_smoke(dt: float, t: Vector2) -> void:
 	_nade_cd -= dt
 	if nades <= 0 or _nade_cd > 0.0 or reload_t > 0.0:
@@ -610,34 +611,78 @@ func _try_smoke(dt: float, t: Vector2) -> void:
 			if not eyes.is_empty() and aid_seen(u.global_position + Vector3.UP * 0.8, eyes) > 0:
 				at = _screen(u.p2(), Vector2(eyes[0].x, eyes[0].z))
 				break
-	if at == Vector2.INF and t != Vector2.INF:
-		for u in squad.units:
-			if not is_instance_valid(u) or not u.alive or p2().distance_to(u.p2()) > Nade.REACH + 4.0 or u.p2().distance_to(t) < 15.0 or u.p2().distance_to(t) > 60.0:
-				continue
-			var open: bool = u.supp > 0.45 and (not u is Bot or u.cov_k == null or not u._in_cover())
-			var crossing: bool = u != self and u is Bot and not u.puppet and u.speed > 1.5
-			# à vista agora ou, correndo, daqui a 1 ou 2 s: a fumaça leva tempo para abrir
-			var ways: Array = [0.0, 1.0, 2.0] if crossing else [0.0]
-			if (open or crossing) and ways.any(func(k: float) -> bool: return aid_seen(_w3(t, 1.4), [_w3(u.p2() + Vector2(u.velocity.x, u.velocity.z) * k, 1.2)]) > 0):
-				at = _screen(u.p2(), t)
+	if at == Vector2.INF:
+		# todo adversário visto ou ouvido há pouco, do mais próximo ao mais distante
+		var foes: Array = squad.recent(6.0).map(func(c: Dictionary) -> Vector2: return c.pos)
+		if t != Vector2.INF and not t in foes:
+			foes.append(t)
+		foes = foes.filter(func(q: Vector2) -> bool: return p2().distance_to(q) < 60.0)
+		foes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return p2().distance_squared_to(a) < p2().distance_squared_to(b))
+		for q: Vector2 in foes.slice(0, 4):
+			at = _blind(q)
+			if at != Vector2.INF:
 				break
 	if at == Vector2.INF:
 		return
 	var d := p2().distance_to(at)
-	if d < 5.0 or d > Nade.REACH:
-		return
 	var o := global_position + Vector3.UP * (eye + 0.15)
-	var vel := _lob((at - p2()) / d, d)
-	var e := Nade.landing(get_world_3d().direct_space_state, o, vel)
-	if at.distance_to(Vector2(e.x, e.z)) > 4.0 or game.smokes.any(func(c: Smoke) -> bool: return c.from.distance_to(e) < 6.0 and c.time < Smoke.LIFE - Smoke.FADE):
+	var vel := Vector3.ZERO
+	var e := Vector3.INF
+	for k: float in [1.0, 0.9, 1.12]:        # o quique varia com o chão: fica com a força que cai mais perto do ponto
+		var v := _lob((at - p2()) / d, d * k)
+		var q := Nade.landing(get_world_3d().direct_space_state, o, v)
+		if e == Vector3.INF or at.distance_to(Vector2(q.x, q.z)) < at.distance_to(Vector2(e.x, e.z)):
+			e = q
+			vel = v
+	if at.distance_to(Vector2(e.x, e.z)) > 3.0 or game.smokes.any(func(c: Smoke) -> bool: return c.from.distance_to(e) < 6.0 and c.time < Smoke.LIFE - Smoke.FADE) or _smokes_us(Vector2(e.x, e.z)):
 		return
 	game.throw_nade(self, o, vel)
 	_nade_cd = 6.0                       # dá tempo de a cortina abrir
 	_cool = maxf(_cool, 0.8)
 
-## Ponto da cortina que protege `p` de `t`: perto de quem se quer esconder.
+## Onde cegar o adversário em `t`, se ele vê alguém nosso exposto; INF se não é o caso.
+func _blind(t: Vector2) -> Vector2:
+	for u in squad.units:
+		if not is_instance_valid(u) or not u.alive or p2().distance_to(u.p2()) > Nade.REACH + 4.0 or u.p2().distance_to(t) < SMOKE_NEAR + SMOKE_OFF or u.p2().distance_to(t) > 60.0:
+			continue
+		var open: bool = u.supp > 0.3 and (not u is Bot or u.cov_k == null or not u._in_cover())
+		var crossing: bool = u != self and u is Bot and not u.puppet and u.speed > 1.5
+		if not open and not crossing:
+			continue
+		var at := _screen(u.p2(), t)
+		if at == Vector2.INF:
+			continue
+		# à vista agora ou, correndo, daqui a 1 ou 2 s: a fumaça leva tempo para abrir
+		var ways: Array = [0.0, 1.0, 2.0] if crossing else [0.0]
+		if ways.any(func(k: float) -> bool: return aid_seen(_w3(t, 1.4), [_w3(u.p2() + Vector2(u.velocity.x, u.velocity.z) * k, 1.2)]) > 0):
+			return at
+	return Vector2.INF
+
+const SMOKE_NEAR := 4.0         ## m à frente do adversário: a nuvem, de uns 4,5 m de raio, o deixa na beirada
+const SMOKE_FAR := 16.0         ## m: mais longe do adversário que isso, tapa pouco da vista dele e não vale a granada
+const SMOKE_THROW := 19.0       ## m
+const SMOKE_OFF := 8.0          ## m do centro da nuvem ao companheiro mais próximo
+
+## Onde a fumaça cega o adversário em `t` para quem está em `p`: na linha entre os dois, o mais perto dele que o arremesso alcança.
+## INF se não alcança, ou se só dá para jogar em cima do próprio time.
 func _screen(p: Vector2, t: Vector2) -> Vector2:
-	return p.move_toward(t, minf(6.0, p.distance_to(t) * 0.4))
+	var l := p.distance_to(t)
+	var k := SMOKE_NEAR
+	while k <= minf(l - SMOKE_OFF, SMOKE_FAR):
+		var c := t.move_toward(p, k)
+		if p2().distance_to(c) <= SMOKE_THROW:
+			return Vector2.INF if _smokes_us(c) else c
+		k += 1.0
+	return Vector2.INF
+
+## A nuvem em `c` pega alguém do time, abatido ou de pé, agora ou nos 2 s que leva para abrir?
+func _smokes_us(c: Vector2) -> bool:
+	for u in squad.units:
+		if is_instance_valid(u) and (u.alive or u.down):
+			var v := Vector2(u.velocity.x, u.velocity.z) * 2.0
+			if Geometry2D.get_closest_point_to_segment(c, u.p2(), u.p2() + v).distance_to(c) < SMOKE_OFF:
+				return true
+	return false
 
 ## Socorro: vai até o abatido, puxa para um abrigo próximo se ele está à vista do adversário e aplica o torniquete.
 func _help(t: Vector2) -> bool:
