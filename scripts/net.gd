@@ -10,7 +10,7 @@ signal finished                          ## partida acabou, de volta ao saguão
 signal class_denied                      ## outra pessoa pegou antes a classe escolhida para a volta
 signal closed(why: String)
 
-const VERSION := 35
+const VERSION := 36
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -600,8 +600,10 @@ func _snap(team: int) -> PackedByteArray:
 		b.put_u16(floori(game.points[t] * 10.0 + 1e-3))
 		b.put_u8(game.floors[t] / Match.STEP)
 	if game.hot:
-		b.put_16(roundi(game.hot.at[0].x * PX))
-		b.put_16(roundi(game.hot.at[0].y * PX))
+		for z in game.hot.at:
+			b.put_16(roundi(z.x * PX))
+			b.put_16(roundi(z.y * PX))
+		b.put_8(roundi(game.hot.press * 40.0))
 	b.put_u8(game.flags.size())
 	for f in game.flags:
 		b.put_8(f.owner)
@@ -649,7 +651,11 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	for i in 2:
 		pts.append(b.get_u16() / 10.0)
 		low.append(b.get_u8() * Match.STEP)
-	var hz := Vector2(b.get_16(), b.get_16()) / PX if game.hot else Vector2.ZERO
+	var hz := []
+	if game.hot:
+		for i in 2:
+			hz.append(Vector2(b.get_16(), b.get_16()) / PX)
+		hz.append(b.get_8() / 40.0)
 	var fl := []
 	for i in b.get_u8():
 		fl.append([b.get_8(), b.get_8() / 100.0])
@@ -658,7 +664,9 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		game.points = pts
 		game.floors = low
 		if game.hot:
-			game.hot.put(hz)
+			for i in 2:
+				game.hot.put(i, hz[i])
+			game.hot.press = hz[2]
 		for i in mini(fl.size(), game.flags.size()):
 			game.flags[i].prog = fl[i][1]
 			if fl[i][0] != game.flags[i].owner:

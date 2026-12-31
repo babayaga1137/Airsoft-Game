@@ -26,17 +26,37 @@ func places():
 			await begin(place, sd); var h = g.maleta.home; var far = []
 			for t in 2: var r = g.nav.path(g.base(t), Vector2(h.x, h.z)); far.append(r[-1].distance_to(Vector2(h.x, h.z)) if r.size() else INF)
 			ok(far.max() < 1.0 and Vector2(h.x, h.z).length() < 12.0 and absf(h.y - m.world.floor_y(Vector2(h.x, h.z), h.y)) < 0.05, "%s %d (%s): a maleta nasce a %.0f m do centro e os dois times chegam a ela" % [place, sd, m.world.flags[1].name, Vector2(h.x, h.z).length()])
-func zones():                              # as duas zonas ao longo de 5 min, só com as contas
+func zones():                              # as duas zonas e as camadas, só com as contas
 	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZJ_MAPA") == "" else [OS.get_environment("ZJ_MAPA")]):
-		for sd in [1, 2, 3]:
-			for size in ["pequeno", "medio"]:
-				await begin(place, sd, {"map": size}); var h = g.hot; var from = h.at[0]; var bad = 0; var shut = 0; var top = 0.0; var gone = 0.0; var still = 0; var n = 0
-				var even = absf(from.distance_to(g.base(0)) - from.distance_to(g.base(1)))
-				for i in 6000:
-					var a = h.at[0]; h.move(0.05); top = maxf(top, a.distance_to(h.at[0]) / 0.05); gone = maxf(gone, h.at[0].distance_to(from)); still += int(a == h.at[0]); n += 1
-					bad += int(not h.fits(h.at[0]) or not h.fits(h.at[1]))
-					if i % 20 == 0: for t in 2: shut += int(g.nav.free_near(h.at[t]).distance_to(h.at[t]) > 2.2)      # 2,12 m é a célula vizinha na diagonal, com o arredondamento
-				ok(h.radius == {"mata": 50.0, "cidade": 30.0, "fabrica": 40.0}[place] and bad == 0 and shut == 0 and top < 0.51 and gone > 15.0 and still < n * 0.02 and even < 12.0, "%s %d %s: raio %.0f m, anda até %.2f m/s, chegou a %.0f m de onde saiu, %d paradas, %d fora do lugar, %d em lugar fechado, diferença inicial %.0f m" % [place, sd, size, h.radius, top, gone, still, bad, shut, even])
+		for size in ["pequeno", "medio", "grande"]:
+			for sd in [1, 2, 3]:
+				await begin(place, sd, {"map": size}); var h = g.hot; var n = h.layers; var c = g.maleta; var T = HotZones.STEP_T; var tag = "%s %d %s" % [place, sd, size]
+				ok(h.radius == {"mata": 50.0, "cidade": 30.0, "fabrica": 40.0}[place] and n == (4 if g.base(0).length() > 100.0 else 3) and h.at[0].distance_to(-h.at[1]) < 1.0 and absf(h.at[0].distance_to(g.base(0)) - h.at[0].distance_to(g.base(1))) < 12.0, "%s: raio %.0f m, %d camadas, começam espelhadas" % [tag, h.radius, n])
+				var st = {"bad": 0, "shut": 0, "top": 0.0, "back": 0, "gone": 0.0, "still": 0, "over": 0, "n": 0, "late": 0.0}; var from = h.at.duplicate()
+				run(h, 100.0, st, from); ok(h.press == 0.0 and h.shut(0) == 0 and st.gone > 12.0 and st.top < 0.51, "%s, maleta no chão: nenhuma camada excluída; andam até %.2f m/s" % [tag, st.top])
+				c.holder = g.squads[0].units[0]; var steps = []
+				for i in n: run(h, T - 0.5, st, from); steps.append([h.shut(0), h.shut(1)]); run(h, 0.5, st, from)
+				var want = range(n).map(func(i): return [mini(i, n - 1), -mini(i, n - 1)])
+				ok(steps == want, "%s, com o Azul: exclui uma camada a cada 45 s, %s" % [tag, steps])
+				run(h, 150.0, st, from); var d = [h.at[0].distance_to(g.base(0)), h.at[1].distance_to(g.base(1))]
+				ok(d[0] > h.edge(n - 1) - 2.5 and d[1] < h.edge(1) + 2.5, "%s: a do Azul foi a %.0f m do spawn dele (além de %.0f), a do Amarelo a %.0f m do seu (aquém de %.0f)" % [tag, d[0], h.edge(n - 1), d[1], h.edge(1)])
+				c.holder = null; var e = h.press; run(h, 20.0, st, from); ok(h.press == e, "%s, no chão: a contagem para" % tag)
+				c.holder = g.squads[1].units[0]; steps = []
+				for i in n * 2 - 2: run(h, T, st, from); steps.append(h.shut(0))
+				ok(steps == range(n * 2 - 2).map(func(i): return n - 2 - i), "%s, o Amarelo toma: as do Azul voltam uma a uma e se invertem, %s" % [tag, steps])
+				run(h, 150.0, st, from); d = [h.at[0].distance_to(g.base(0)), h.at[1].distance_to(g.base(1))]; c.holder = null
+				ok(d[0] < h.edge(1) + 2.5 and d[1] > h.edge(n - 1) - 2.5, "%s: agora a do Azul está a %.0f m do spawn dele e a do Amarelo a %.0f m" % [tag, d[0], d[1]])
+				ok(st.bad == 0 and st.shut == 0 and st.back == 0 and st.top < HotZones.HURRY + 0.01 and st.still < st.n * 0.03, "%s: %d fora do lugar, %d em lugar fechado, %d de volta a uma camada excluída, até %.2f m/s, paradas %d de %d, sobrepostas %d%%, até %.0f s para sair de uma camada, conta mais longa %.1f ms" % [tag, st.bad, st.shut, st.back, st.top, st.still, st.n, 100 * st.over * 2 / st.n, st.late, st.ms])
+func run(h, t, st, from):
+	for i in roundi(t / 0.05):
+		var a = h.at.duplicate(); var x = [h.excess(0, a[0]), h.excess(1, a[1])]; var us = Time.get_ticks_usec(); h.move(0.05); st.ms = maxf(st.get("ms", 0.0), (Time.get_ticks_usec() - us) / 1000.0)
+		for k in 2:
+			st.top = maxf(st.top, a[k].distance_to(h.at[k]) / 0.05); st.gone = maxf(st.gone, h.at[k].distance_to(from[k])); st.still += int(a[k] == h.at[k]); st.n += 1; st.bad += int(not h.fits(h.at[k]))
+			if x[k] <= 0.0: st["t%d" % k] = 0.0
+			else: st["t%d" % k] = st.get("t%d" % k, 0.0) + 0.05; st.late = maxf(st.late, st["t%d" % k])
+			st.back += int(x[k] <= 2.5 and h.excess(k, h.at[k]) > 2.6 and h.shut(k) == st.get("s%d" % k, 99)); st["s%d" % k] = h.shut(k)
+			if i % 20 == 0: st.shut += int(g.nav.free_near(h.at[k]).distance_to(h.at[k]) > 2.2)      # 2,12 m é a célula vizinha na diagonal, com o arredondamento
+		st.over += int(h.at[0].distance_to(h.at[1]) < 2.0 * h.radius)
 func rules():
 	await begin("mata", 7); var c = g.maleta; var foe = g.squads[1].units[0]; var ally = g.squads[0].units.filter(func(u): return u != p)[0]
 	var open = g.nav.free_near(g.base(0) * 0.45); c.global_position = Vector3(open.x, m.world.height(open.x, open.y), open.y); c.home = c.global_position
@@ -82,7 +102,7 @@ func room():
 	f.place(gb.maleta.p2() + Vector2(6, 0)); await w(200); while fmod(ga.clock, 3.0) < 0.5 or fmod(ga.clock, 3.0) > 2.5: await w(1)
 	ok(ga.maleta.p2().distance_to(gb.maleta.p2()) < 0.2 and ga.bip_at.distance_to(gb.bip_at) < 0.3 and absf(ga.bip_t - gb.bip_t) < 0.1, "mesmo lugar e mesmo bip (%.2f s de diferença)" % absf(ga.bip_t - gb.bip_t))
 	ga.score(0, 12.0); ga.score(1, 25.0); await w(10); ok(gb.floors == ga.floors and ga.floors == [10, 20] and int(ga.points[0]) == int(gb.points[0]) and absf(ga.points[1] - gb.points[1]) < 0.2, "mesmo placar: %.1f a %.1f, pisos %s" % [gb.points[0], gb.points[1], gb.floors])
-	ok(ga.hot.at[0].distance_to(gb.hot.at[0]) < 0.1 and ga.hot.at[1].distance_to(gb.hot.at[1]) < 0.1 and gb.hot.heading.dot(ga.hot.heading) > 0.9, "as zonas no mesmo lugar e no mesmo rumo")
+	ok(ga.hot.at[0].distance_to(gb.hot.at[0]) < 0.1 and ga.hot.at[1].distance_to(gb.hot.at[1]) < 0.1 and gb.hot.heading[0].dot(ga.hot.heading[0]) > 0.9 and gb.hot.heading[1].dot(ga.hot.heading[1]) > 0.9 and absf(ga.hot.press) > 0.02 and absf(ga.hot.press - gb.hot.press) < 0.03, "as zonas no mesmo lugar, no mesmo rumo e com as mesmas camadas (%.2f e %.2f)" % [ga.hot.press, gb.hot.press])
 	f.active = true; key(b); await w(15); ok(ga.maleta.holder == null and gb.maleta.holder == null and ga.maleta.p2().distance_to(gb.maleta.p2()) < 0.05, "B do amigo solta nos dois lados")
 	f.active = false; f.place(f.p2() + Vector2(8, 0)); await w(15); a.player.active = false; a.player.place(ga.maleta.p2()); await w(10); ok(ga.holds(a.player) and gb.maleta.holder == gb.units[a.player.id], "quem hospeda pega; o amigo vê")
 	ga.body_hit(a.player, ga.squads[1 - a.player.team].units[0], 20.0, 1.0, 0.0, "assault"); await w(15); ok(gb.maleta.holder == null and ga.maleta.p2().distance_to(gb.maleta.p2()) < 0.05, "cai e larga, nos dois lados")
@@ -91,10 +111,11 @@ func shot(n):
 	RenderingServer.render_loop_enabled = true
 	for i in 4: await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("/tmp/zj_%s.png" % n); RenderingServer.render_loop_enabled = false
+func zone(q): g.hot.put(0, q); g.hot.put(1, -q); g.hot._way = [PackedVector2Array(), PackedVector2Array()] as Array[PackedVector2Array]
 func images():
 	get_window().size = Vector2i(1280, 720); RenderingServer.render_loop_enabled = false; m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
 	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("ZJ_MAPA") == "" else [OS.get_environment("ZJ_MAPA")]):
 		await begin(place, 7); m.hud._help_t = 0.01; var c = g.maleta; var o = g.nav.free_near(c.p2() + Vector2(4, 4)); at(p, o); var d = c.p2() - o; p.yaw = atan2(-d.x, -d.y); p.pitch = -0.2; await w(182); await shot(place + "_chao")
-		var ally = g.squads[0].units.filter(func(u): return u != p)[0]; var foe = g.squads[1].units[0]; g.score(0, 23.0); g.score(1, 14.0); at(foe, c.p2()); foe.yaw = p.yaw + 1.2; g.hot.put(g.nav.free_near(p.p2() - d.normalized() * 12.0)); g.hot._way.clear(); await w(178)
+		var ally = g.squads[0].units.filter(func(u): return u != p)[0]; var foe = g.squads[1].units[0]; g.score(0, 23.0); g.score(1, 14.0); at(foe, c.p2()); foe.yaw = p.yaw + 1.2; zone(g.nav.free_near(p.p2() - d.normalized() * 12.0)); await w(178)
 		for i in 5: foe._animate(0.1)
-		await shot(place + "_adversario"); g.move_case("pega", p, c.global_position); await w(60); m.hud.board.visible = place == "mata"; await shot(place + "_comigo"); m.hud.board.visible = false; g.hot.put(p.p2() + d.normalized() * 22.0); g.hot._way.clear(); await w(30); await shot(place + "_perto"); g.hot.put(p.p2()); g.hot._way.clear(); await w(30); await shot(place + "_dentro")
+		await shot(place + "_adversario"); g.move_case("pega", p, c.global_position); await w(60); m.hud.board.visible = place == "mata"; await shot(place + "_comigo"); m.hud.board.visible = false; zone(p.p2() + d.normalized() * 22.0); await w(30); await shot(place + "_perto"); g.hot.press = 1.5; zone(p.p2()); await w(30); await shot(place + "_dentro")

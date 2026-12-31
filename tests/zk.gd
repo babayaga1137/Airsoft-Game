@@ -60,7 +60,13 @@ func _ready():
 	while bs.is_empty() and g.clock < c0 + 4: await w(1)
 	var bb = m.bbs.shots.filter(func(s): return s.weapon == "granada"); var r0 = p.p2().distance_to(Vector2(bs[0][1].x, bs[0][1].z))
 	ok(bb.size() == 50 and absf(bs[0][3] - c0 - 2.5) < 0.05, "%d BBs aos %.2f s, a %.1f m de quem arremessou, %.2f m do chão" % [bb.size(), bs[0][3] - c0, r0, bs[0][1].y - m.world.height(bs[0][1].x, bs[0][1].z)])
-	var oct = {}; for s in bb: var v = s.bb.vel; oct[[v.x > 0, v.z > 0]] = oct.get([v.x > 0, v.z > 0], 0) + 1
+	var ends = []; var left = bb.duplicate(); var t1 = g.clock; var dirs = bb.map(func(s): return s.bb.vel)
+	while not left.is_empty() and g.clock < t1 + 13:
+		await w(1);
+		for s in left.duplicate():
+			if s not in m.bbs.shots: left.erase(s); var sp0 = get_viewport().world_3d.direct_space_state; var low = sp0.intersect_ray(PhysicsRayQueryParameters3D.create(s.bb.pos + Vector3.UP * 0.02, s.bb.pos + Vector3.DOWN * 0.15, 3)); ends.append([not low.is_empty(), s.bb.vel.length(), s.bounces, g.clock - t1, s.bb.pos])
+	ok(left.is_empty() and ends.size() == 50 and ends.all(func(x): return x[0] and x[1] < 1.0), "as 50 BBs só somem paradas numa superfície: última aos %.1f s, até %d quiques; fora da regra: %s" % [ends.map(func(x): return x[3]).max(), ends.map(func(x): return x[2]).max(), ends.filter(func(x): return not x[0] or x[1] >= 1.0)])
+	var oct = {}; for v in dirs: oct[[v.x > 0, v.z > 0]] = oct.get([v.x > 0, v.z > 0], 0) + 1
 	ok(oct.size() == 4 and oct.values().min() >= 4, "espalhadas pelos quatro lados: %s" % [oct.values()])
 	var sp1 = get_viewport().world_3d.direct_space_state; var d1 = Nade.rays(sp1, bs[0][1], 1); ok(d1 != Nade.rays(sp1, bs[0][1], 2) and d1 == Nade.rays(sp1, bs[0][1], 1), "sorteio muda a cada granada, e a mesma semente repete")
 	# alcance: todo ângulo, parado, correndo e do alto
@@ -121,8 +127,8 @@ func room():
 	var la = []; var lb = []; a.bbs.launched.connect(func(s, _o): if s.weapon == "granada": la.append([s.leaf_seed, s.bb.vel.normalized()])); b.bbs.launched.connect(func(s, _o): if s.weapon == "granada": lb.append([s.leaf_seed, s.bb.vel.normalized()]))
 	var pose = func(x): return la if x == a else lb
 	var same = func():
-		var A = {}; for s in pose.call(a): A[s[0]] = s[1]
-		var B = pose.call(b); var n = 0; for s in B: if A.has(s[0]) and rad_to_deg(A[s[0]].angle_to(s[1])) < 2.0: n += 1
+		var A = pose.call(a); var B = pose.call(b); var n = 0      # na mesma ordem: duas BBs podem ter o mesmo sorteio
+		for i in mini(A.size(), B.size()): if A[i][0] == B[i][0] and rad_to_deg(A[i][1].angle_to(B[i][1])) < 2.0: n += 1
 		return [A.size(), B.size(), n]
 	for who in ["amigo", "host"]:
 		var x = b if who == "amigo" else a; la.clear(); lb.clear(); x.player.throw_nade(); await w(4)
