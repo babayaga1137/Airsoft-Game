@@ -219,7 +219,7 @@ func screen():
 			if goal == Vector2.INF:
 				continue
 			var l = s.p2().distance_to(goal)
-			var e = Nade.landing(s.get_world_3d().direct_space_state, s.global_position + Vector3.UP * 1.75, s._lob((goal - s.p2()) / l, l))
+			var e = Nade.landing(s.get_world_3d().direct_space_state, s.global_position + Vector3.UP * 1.75, s._lob((goal - s.p2()) / l, l), true)
 			if goal.distance_to(Vector2(e.x, e.z)) < 3.0:
 				at = c
 				break

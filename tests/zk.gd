@@ -54,12 +54,15 @@ func _ready():
 	await w(60); ok(p.unrest == 0.0, "parado, a arma firma")
 	# 3. granada: 50 BBs, todas as direções
 	p.place(m.world.bases[0]); p.yaw = g.facing(0); p.pitch = 0.1; await w(20)
-	var bs = []; g.nade_burst.connect(func(n, q, s): bs.append([n, q, s, g.clock])); var c0 = g.clock; p.throw_nade(); await w(2)
+	var bs = []; g.nade_burst.connect(func(n, q, s): bs.append([n, q, s, g.clock, n.touch, n.time])); var c0 = g.clock; p.throw_nade(); await w(2)
 	ok(g.nades.size() == 1 and p.nades == 1, "arremesso gasta uma")
 	p.throw_nade(); ok(p.nades == 1, "não arremessa duas de uma vez")
-	while bs.is_empty() and g.clock < c0 + 4: await w(1)
+	var fell = -1.0                      # medido por fora: quando ela chega ao chão
+	while bs.is_empty() and g.clock < c0 + 9:
+		await w(1)
+		for n in g.nades.values(): if fell < 0.0 and n.at().y - m.world.height(n.at().x, n.at().z) < 0.07: fell = g.clock
 	var bb = m.bbs.shots.filter(func(s): return s.weapon == "granada"); var r0 = p.p2().distance_to(Vector2(bs[0][1].x, bs[0][1].z))
-	ok(bb.size() == 50 and absf(bs[0][3] - c0 - 2.5) < 0.05, "%d BBs aos %.2f s, a %.1f m de quem arremessou, %.2f m do chão" % [bb.size(), bs[0][3] - c0, r0, bs[0][1].y - m.world.height(bs[0][1].x, bs[0][1].z)])
+	ok(bb.size() == 50 and fell > c0 + 0.5 and absf(bs[0][3] - fell - 2.0) < 0.06, "%d BBs %.2f s depois de tocar o chão, a %.1f m de quem arremessou, %.2f m do chão" % [bb.size(), bs[0][3] - fell, r0, bs[0][1].y - m.world.height(bs[0][1].x, bs[0][1].z)])
 	var ends = []; var left = bb.duplicate(); var t1 = g.clock; var dirs = bb.map(func(s): return s.bb.vel)
 	while not left.is_empty() and g.clock < t1 + 13:
 		await w(1);
@@ -75,7 +78,7 @@ func _ready():
 		far[h] = 0.0
 		for a in range(-30, 81, 5): var e1 = Nade.landing(sp1, Vector3(0, 58.1 + h, 0), Vector3(0, sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * Nade.THROW); far[h] = maxf(far[h], Vector2(e1.x, e1.z).length())
 	b0.free(); ok(far[1.6] > 19.0 and far[1.6] <= Nade.REACH + 0.001 and far[8.0] <= Nade.REACH + 0.001 and Nade.REACH == 20.0, "alcance máximo: %.1f m do chão, %.1f m do alto de 8 m" % [far[1.6], far[8.0]])
-	p.nades = 1; p._throw_t = 0.0; p.velocity = Vector3(0, 0, -6.5); p.throw_nade(); ok(g.nades.values().all(func(n): return n.v0.length() <= Nade.THROW + 0.01), "correr não aumenta o arremesso"); await w(170)
+	p.nades = 1; p._throw_t = 0.0; p.velocity = Vector3(0, 0, -6.5); p.throw_nade(); ok(g.nades.values().all(func(n): return n.v0.length() <= Nade.THROW + 0.01), "correr não aumenta o arremesso"); await w(420)
 	# chance de hit por distância, com o motor real, alvo em pé
 	var f = g.squads[1].units[0]; var res = []; g.cfg.minutes = 999; var got = []; var outs = []; f.hard = false; g.hit_called.connect(func(x, _b, _d, _e, k): got.append([x, k])); g.out_called.connect(func(x): outs.append(x))
 	# cada explosão pega o alvo de pé e sem contagem aberta: a de uma queda anterior o eliminaria no meio do teste
@@ -98,6 +101,13 @@ func _ready():
 	var wl = m.world.box(Vector3(12, 8, 0.1), Vector3(0, 60, -5), Color.WHITE, "madeira"); var fl = m.world.box(Vector3(12, 0.1, 12), Vector3(0, 58, 0), Color.WHITE, "madeira"); await w(2)
 	var e = Nade.landing(sp1, Vector3(0, 59.5, 0), Vector3(0, 2, -15)); ok(e.z > -5.0 and absf(e.y - 58.05 - Nade.R) < 0.03, "para na laje e na parede, sem usar a altura do terreno: %s" % e)
 	var lid = m.world.box(Vector3(12, 0.05, 12), Vector3(0, 59, 0), Color.WHITE, "madeira"); await w(2); var up = Vector3(0, 58.94, 0); ok(Nade.burst_point(sp1, up).y < 58.975 and Nade.burst_point(sp1, Vector3(0, 58.1, 0)).y > 58.13, "colada no teto, não explode do outro lado"); lid.free(); wl.free(); fl.free()
+	# os 2 s contam do primeiro toque: parede, chão perto, e sem tocar em nada
+	p.active = false; p.place(q0 + Vector2(0, 40)); await w(5)
+	var w1 = m.world.box(Vector3(12, 12, 0.1), Vector3(0, 82, -5), Color.WHITE, "madeira"); await w(2)
+	for c in [["parede a 5 m", Vector3(0, 82, 0), Vector3(0, 2, -12), 0.41, Nade.DELAY], ["parede a 1 m", Vector3(0, 82, -4), Vector3(0, 0, -12), 0.08, Nade.DELAY], ["sem tocar em nada", Vector3(0, 900, 20), Vector3(0, 12, 0), 0.0, Nade.AIR_MAX]]:
+		bs.clear(); p.nades = 1; var a0 = g.clock; var nn = g.throw_nade(p, c[1], c[2]); await w(3); while bs.is_empty() and g.clock < a0 + 9: await w(1)
+		ok(not bs.is_empty() and absf(bs[0][3] - a0 - c[3] - c[4]) < 0.06, "%s: explode %.2f s depois do arremesso" % [c[0], bs[0][3] - a0])
+	w1.free(); m.bbs.shots.clear()
 	# própria granada
 	p.place(q0); await w(10); g.burst(-1, p, p.global_position + Vector3(0.4, 0.1, 0), 5); await w(10); g.apply_bleed(p); ok(not p.alive, "a própria granada elimina"); ok(m.hud.killcam.is_empty(), "sem killcam de si mesmo")
 	g.respawn[p] = 0.05; await w(10); ok(p.alive and p.nades == 2, "volta com duas")
@@ -134,13 +144,13 @@ func room():
 		var x = b if who == "amigo" else a; la.clear(); lb.clear(); x.player.throw_nade(); await w(4)
 		ok(ga.nades.size() == 1 and gb.nades.size() == 1 and ga.nades.keys() == gb.nades.keys(), "granada de %s no ar nos dois lados" % who)
 		var ta = {}; var tb = {}
-		for i in 110:
+		for i in 100:
 			for n in ga.nades.values(): ta[roundi(n.time * 60)] = n.at()
 			for n in gb.nades.values(): tb[roundi(n.time * 60)] = n.at()
 			await w(1)
 		var worst = 0.0; var both = 0; for t in ta: if tb.has(t): both += 1; worst = maxf(worst, ta[t].distance_to(tb[t]))
 		ok(both > 60 and worst < 0.02, "mesmo caminho nos dois lados: diferença máxima %.3f m em %d instantes" % [worst, both])
-		for i in 80:
+		for i in 400:
 			await w(1); if pose.call(b).size() > 0: break
 		var s = same.call(); ok(s[1] == 50 and s[2] == 50, "BBs iguais nos dois lados: %s" % [s]); await w(60)
 	ok(ga.peers.amigo.nades == 1 and gb.player.nades == 1, "mesma contagem de granadas")
@@ -156,6 +166,7 @@ func room():
 func images():
 	RenderingServer.render_loop_enabled = false; await begin("assault"); var p = m.player; var g = m.game; var q = g.world.flags[1].pos; var ax = g.world.axis
 	p.place(q + ax * 12); p.yaw = atan2(ax.x, ax.y); p.pitch = -0.05; p.active = true; await w(25); await shot("parado"); key(KEY_W, true); await w(20); p.active = true; await shot("andando"); key(KEY_W, false); await w(20)
-	p.throw_nade(); await w(20); await shot("arremesso"); p.place(q + ax * 5); await w(125); await shot("aviso"); await w(9); await shot("explode"); await w(60)
+	p.throw_nade(); await w(20); await shot("arremesso"); p.place(q + ax * 5); await w(60); await shot("aviso"); while not g.nades.is_empty(): await w(1)
+	await w(2); await shot("explode"); await w(60)
 	p.place(q + ax * 12); var f = g.squads[1].units[0]; var fp = q - ax * 9; f.global_position = Vector3(fp.x, g.world.height(fp.x, fp.y), fp.y); f.yaw = atan2(-ax.x, -ax.y); f._animate(0.1); await w(5); p.pitch = -0.3; p.yaw += 0.9
 	g.body_hit(p, f, 21.0, 1.0, 0.0, "assault"); g.apply_bleed(p); await w(55); await shot("killcam1"); await w(70); await shot("killcam2")
