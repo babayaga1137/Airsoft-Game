@@ -20,6 +20,8 @@ signal taken(who: Node3D, bot: Node3D, state: Dictionary)      ## Eliminação: 
 signal saved(who: Node3D, by: Node3D)   ## torniquete aplicado: volta a jogar onde está
 signal bled(who: Node3D)                ## ninguém socorreu a tempo
 signal player_out(by: Node3D, dist: float, weapon: String)
+signal crate_called(who: Node3D, p: Vector3, t0: float)      ## caixa de suprimentos a caminho
+signal restocked(who: Node3D)           ## encheu a munição na caixa
 signal case_moved(kind: String, who: Node3D, p: Vector3)      ## maleta: "pega", "solta", "cai" ou "volta"
 
 const COLORS: Array[Color] = [Color("2f8fe0"), Color("f0b323")]
@@ -61,6 +63,8 @@ var _quiet := 0.0                ## s desde o último tiro contra alguém ou hit
 var _warned := {}
 var nades := {}                  ## chave -> Nade no ar ou no chão
 var smokes: Array[Smoke] = []
+var crates: Array[Caixa] = []
+var called := [-1e9, -1e9]       ## relógio da última caixa de cada time
 var downed := {}                 ## abatido -> {left, prog, by, dist, weapon, trail, say}
 var _tough := {}                 ## highlander -> horas dos últimos hits que não acusou
 var _deny_t := {}                ## highlander -> quando gritou pela última vez
@@ -807,10 +811,104 @@ func _smokes(dt: float) -> void:
 			smokes[i].queue_free()
 			smokes.remove_at(i)
 
+## s até o time poder chamar outra caixa.
+func crate_wait(t: int) -> float:
+	return maxf(0.0, called[t] + Caixa.EVERY - clock)
+
+## Onde a caixa pousa para quem apontou p: {p} no chão, a céu aberto e com passagem em volta, a até 14 m; ou {why}.
+func crate_spot(t: int, p: Vector2) -> Dictionary:
+	if not p.is_finite() or maxf(absf(p.x), absf(p.y)) > world.half:
+		return {"why": "Fora do mapa."}
+	if p.distance_to(base(1 - t)) < World.ZONE_R:
+		return {"why": "Ela não cai no spawn adversário."}
+	var space := get_world_3d().direct_space_state
+	for r in 8:
+		for i in (1 if r == 0 else r * 6):
+			var q := (p + Vector2.from_angle(i * TAU / maxf(1.0, r * 6.0)) * r * 2.0).round()
+			if maxf(absf(q.x), absf(q.y)) > Nav.LIM - 4 or q.distance_to(base(1 - t)) < World.ZONE_R + 1.0:
+				continue
+			if range(9).any(func(n: int) -> bool: return nav.is_shut(q + Vector2(n % 3 - 1, n / 3 - 1))):
+				continue
+			if world.builds.any(func(b: Build) -> bool: return b.near(q) and b.depth(q) > 0.05):      # na trincheira ela taparia a passagem
+				continue
+			var y := world.floor_y(q, world.height(q.x, q.y))
+			var free := true
+			for d: Vector2 in [Vector2.ZERO, Vector2(0.6, 0), Vector2(-0.6, 0), Vector2(0, 0.6), Vector2(0, -0.6)]:
+				var o := Vector3(q.x + d.x, y + 0.6, q.y + d.y)
+				free = free and space.intersect_ray(PhysicsRayQueryParameters3D.create(o + Vector3.UP * Caixa.HIGH, o, 1)).is_empty()
+			if free:
+				return {"p": Vector3(q.x, y, q.y).snapped(Vector3.ONE * 0.001)}      # arredondado como vai pela rede
+	return {"why": "Sem céu aberto aqui perto. Escolha um lugar descoberto."}
+
+## Só quem hospeda. Devolve o motivo da recusa, ou "" se a caixa está a caminho.
+func call_crate(u: Node3D, p: Vector2) -> String:
+	if client or over or not u.alive:
+		return "Agora não dá para chamar."
+	if crate_wait(u.team) > 0.0:
+		return "Seu time já chamou uma. Espere %s." % MapPanel.clock_text(crate_wait(u.team))
+	var q := crate_spot(u.team, p)
+	if q.has("why"):
+		return q.why
+	var t := snappedf(clock, 0.001)
+	crate_called.emit(u, q.p, t)
+	apply_crate(u, q.p, t)
+	return ""
+
+## Roda igual em todas as máquinas. Só o próprio time é avisado; o adversário vê o paraquedas.
+func apply_crate(u: Node3D, p: Vector3, t: float) -> void:
+	called[u.team] = t
+	var c := Caixa.new()
+	c.setup(u.team, p, t)
+	add_child(c)
+	c.advance(clock)
+	crates.append(c)
+	if u.team == my_team():
+		feed.emit("%s chamou uma caixa de suprimentos" % u.nick, u.team)
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			sfx.play("radio", cam.global_position)
+
+## A munição é de cada máquina: a pessoa enche a sua; quem hospeda, a dos bots.
+func _crates(dt: float) -> void:
+	for i in range(crates.size() - 1, -1, -1):
+		var c := crates[i]
+		var was := c.landed
+		c.advance(clock)
+		if not c.landed:
+			continue
+		if not was:
+			sfx.play("baque", c.spot + Vector3.UP * 0.3)
+			var g := Vector2i(c.p2().round())      # os bots a contornam
+			if not nav.is_shut(g):
+				nav.grid.set_point_solid(g)
+				c.shut.append(g)
+		if c.left(clock) <= 0.0:
+			for g in c.shut:
+				nav.grid.set_point_solid(g, false)
+			crates.remove_at(i)
+			c.queue_free()
+			continue
+		if not c.solid and (player == null or player.p2().distance_to(c.p2()) > 1.1 or player.global_position.y > c.spot.y + Caixa.SIZE.y):
+			c.harden()
+		for u in units:
+			if u != player and not (u is Bot and not u.puppet):
+				continue
+			if over or u.team != c.team or not u.alive or u.reload_t > 0.0 or u.act != 0 or not u.short() or bbs.clock - u.shot_at < 0.6 \
+					or u.p2().distance_to(c.p2()) > Caixa.REACH or absf(u.global_position.y - c.spot.y) > 1.6:
+				c.prog.erase(u)
+				continue
+			c.prog[u] = c.prog.get(u, 0.0) + dt
+			if c.prog[u] >= Caixa.LOAD:
+				c.prog.erase(u)
+				u.restock()
+				sfx.reload(Recarga.SOUND[u.cls][-1][1], u.global_position + Vector3.UP * 1.2)
+				restocked.emit(u)
+
 func _physics_process(dt: float) -> void:
 	clock += dt
 	_nades(dt)
 	_smokes(dt)
+	_crates(dt)
 	if over:
 		return
 	left -= dt

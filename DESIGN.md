@@ -117,6 +117,11 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.
 - Informação: sem rastro, sem distâncias e sem contador de BBs. Carregador vazio tem som próprio; R recarrega.
 - UAV: depois de 20 s sem ninguém acertar nem atirar na direção de um adversário (até 85 m), o minimapa dos dois times pisca, se afasta e mostra todos por 1 s. Repete a cada 20 s enquanto ninguém se enfrentar. Os bots não usam essa informação.
+- **Mapa e caixa de suprimentos** (`mapa.gd`, `caixa.gd`): M abre o mapa inteiro, parado, com o próprio spawn embaixo (no toque, tocar no minimapa). Mostra o mesmo que o minimapa, sem revelar adversários a mais. A partida segue e a pessoa fica parada enquanto olha.
+  - Um clique marca o lugar e o botão chama a caixa, que cai de paraquedas em 10 s. Uma por time a cada 6 min, a primeira já no começo. Só pousa no chão, a céu aberto e fora do spawn adversário; se o ponto não serve, vai para o mais próximo, a até 14 m.
+  - A até 2,2 m dela, 3 s sem atirar nem recarregar enchem todas as BBs da principal e da pistola. Granadas, fumaças e torniquetes, não. Serve só ao time que chamou, quantas vezes quiser, por 2 min; depois some. No chão é sólida e segura BB.
+  - O adversário não é avisado, mas vê o paraquedas. Bots não chamam nem vão até ela; os do time que passam ali também se enchem.
+  - Na sala, quem hospeda decide e a posição sai do relógio da partida, igual para todos. Só os 6 min vieram do pedido; os outros valores são arbitrados. Teste: `tests/caixa.tscn`.
 - Fora do UAV, o minimapa só mostra adversário marcado (tag). F marca quem está na mira e à vista; aparece para o time todo por 5 s, acompanhando o movimento. Bots do time também marcam quem veem com clareza, no máximo uma vez a cada 12 s cada um.
 - Réplicas: M4, SR-25 e M249 soam como AEG (motor e estalo do pistão, mais grave quanto maior a caixa); o M24, como mola e pistão, sem motor, seguido do ferrolho. Gravações reais editadas, ver `CREDITOS.md`.
 - Som 3D (`sfx.gd`, `web/som.js`): a direção usa HRTF, então dá para separar frente, trás e altura com fones. O som direto perde 6 dB a cada dobro da distância, mais 0,05 dB/m de mata; o eco da mata perde só 2 dB a cada dobro, e por isso de longe se ouve mais eco que tiro. Os agudos somem com a distância. Barricada ou morro no caminho abafa (5 dB se dá para contornar por cima, 11 dB se não). O zunido sai do ponto em que a BB passou. A voz da sala usa a mesma direção, eco e corte de agudos, e some a 45 m.
@@ -241,6 +246,7 @@ DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo 
 - Quem cria a sala roda a partida inteira: bots, placar e a decisão de cada hit. Os outros controlam o próprio movimento e enviam pose (25/s) e tiros; recebem o estado 20 vezes por segundo.
 - A BB leva a hora do disparo. Quem hospeda a adianta para compensar o atraso, até 0,3 s.
 - Granada: vão o ponto e a velocidade do arremesso, e cada máquina refaz o mesmo caminho. Quem hospeda decide onde e quando ela explode e manda uma semente, da qual saem as mesmas 50 BBs em todas as máquinas.
+- Caixa de suprimentos: vão o lugar e a hora da chamada; cada máquina calcula a descida e enche a munição da própria pessoa.
 - Abatidos: cada máquina diz a quem está socorrendo ou puxando; quem hospeda decide a posição, a contagem e o desfecho, e manda a todos.
 - As poses dos outros são mostradas 0,1 s atrás, para o movimento ficar liso.
 - Conexão direta entre navegadores (WebRTC). Quem apresenta um ao outro é o servidor próprio (`servidor/`) ou, no arquivo avulso, o serviço público do PeerJS, que não tem garantia. Com o servidor próprio, se a conexão direta falha, os dados do jogo passam por ele.

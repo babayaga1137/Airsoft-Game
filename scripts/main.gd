@@ -21,6 +21,7 @@ var setup := SetupPanel.new()
 var net := Net.new()
 var room := RoomPanel.new()
 var hop := HopPanel.new()
+var mapa := MapPanel.new()       ## mapa inteiro (M), de onde se chama a caixa de suprimentos
 var armory := Armory.new()       ## peças de cada arma
 var _rack_rev := 0
 var _rack_back := "menu"        ## de onde a tela de peças foi aberta
@@ -81,6 +82,11 @@ func _ready() -> void:
 	panel.closed.connect(_toggle_panel)
 	ui.add_child(hop)
 	hop.closed.connect(_toggle_hop)
+	ui.add_child(mapa)
+	mapa.touch = pad != null
+	mapa.closed.connect(_toggle_map)
+	mapa.call_at.connect(_call_crate)
+	net.crate_denied.connect(mapa.say)
 	add_child(net)
 	setup.visible = false
 	ui.add_child(setup)
@@ -138,6 +144,7 @@ func _pad_act(id: String) -> void:
 		"tag": _tag()
 		"solta": _drop_case()
 		"hop": _toggle_hop()
+		"mapa": _toggle_map()
 		"placar": hud.board.visible = not hud.board.visible
 
 ## Em tela pequena a interface cresce; as telas cheias (configuração, laboratório) ficam no tamanho em que cabem.
@@ -268,6 +275,7 @@ func _build_menu() -> void:
 
 func _show_menu(on: bool) -> void:
 	menu.visible = on
+	mapa.visible = false
 	var v := menu.get_child(0)
 	for i in range(1, v.get_child_count()):
 		if not v.get_child(i) is Button:
@@ -361,6 +369,25 @@ func _toggle_hop() -> void:
 		hop.open(player)
 	_update_active()
 
+## M: mapa inteiro. Só de pé: abatido ou eliminado, ele fecha.
+func _toggle_map() -> void:
+	if mapa.visible:
+		mapa.visible = false
+	elif game and player.active and player.alive:
+		mapa.open(game, player)
+	_update_active()
+
+## Lugar escolhido no mapa. Na sala, quem hospeda confirma.
+func _call_crate(p: Vector2) -> void:
+	if game == null or not player.alive:
+		return
+	if net.role == "client":
+		net.call_crate(p)
+		return
+	var no := game.call_crate(player, p)
+	if no != "":
+		mapa.say(no)
+
 func _toggle_panel() -> void:
 	if game and not panel.visible:
 		hud.say("Na partida só o hop-up é ajustável: F3", 3)
@@ -375,14 +402,14 @@ func _toggle_panel() -> void:
 	_update_active()
 
 func _update_active() -> void:
-	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not armory.visible and not room.visible and not hop.visible
+	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not armory.visible and not room.visible and not hop.visible and not mapa.visible
 	player.active = free and not over and (player.alive or player.down)
-	hud.covered = hop.visible
+	hud.covered = hop.visible or mapa.visible
 	if pad == null:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if free else Input.MOUSE_MODE_VISIBLE
 	else:
 		_scale_ui()
-	get_tree().paused = not free and not hop.visible and mode == "mata" and not over and net.role == ""      # em rede o jogo não para
+	get_tree().paused = not free and not hop.visible and not mapa.visible and mode == "mata" and not over and net.role == ""      # em rede o jogo não para
 	for n: Node in [ui, self]:
 		n.process_mode = Node.PROCESS_MODE_ALWAYS
 	for n: Node in [bbs, world, player]:
@@ -397,6 +424,7 @@ func start(m: String, cfg := {}) -> void:
 		_air_keep = null
 		air.refresh()
 	hop.visible = false
+	mapa.visible = false
 	armory.visible = false
 	mode = m
 	over = false
@@ -480,6 +508,9 @@ func start(m: String, cfg := {}) -> void:
 		game.player_down.connect(_player_down)
 		game.ended.connect(_end)
 		game.uav_called.connect(func() -> void: sfx.play("uav", get_viewport().get_camera_3d().global_position))
+		game.restocked.connect(func(u: Node3D) -> void:
+			if u == player:
+				hud.say("Munição completa", 2.0))
 		game.wind_changed.connect(func() -> void: hud.say("O vento está mudando", 4))
 		game.too_close.connect(func(by: Node3D, _med: float) -> void:
 			if by == player:
@@ -696,6 +727,7 @@ func _drop_case() -> void:
 ## Abatido: continua vendo pelos próprios olhos até ser socorrido ou eliminado.
 func _player_down(_by: Node3D, _dist: float, _weapon: String) -> void:
 	hop.visible = false
+	mapa.visible = false
 	hud.killcam = {}
 	_update_active()
 
@@ -704,6 +736,7 @@ func _player_out(by: Node3D, dist: float, weapon: String) -> void:
 	_out_t = 0.0
 	_look = false
 	hop.visible = false
+	mapa.visible = false
 	_spect = player.cam.global_position
 	_aim_at = _spect - player.cam.global_basis.z * 10.0
 	chase.fov = player.cam.fov
@@ -717,6 +750,7 @@ func _player_out(by: Node3D, dist: float, weapon: String) -> void:
 
 func _end(w: int, why: String) -> void:
 	over = true
+	mapa.visible = false
 	var t := "Empate" if w < 0 else ("Vitória" if w == game.my_team() else "Derrota")
 	menu_title.text = t
 	hud.say("%s: %s" % [t, why], 10)
@@ -801,7 +835,13 @@ func _input(ev: InputEvent) -> void:
 		return
 	if (lab and lab.visible) or setup.visible or armory.visible or room.visible or not (ev is InputEventKey and ev.pressed and not ev.echo):
 		return
+	if mapa.visible:
+		if ev.physical_keycode in [KEY_M, KEY_ESCAPE]:
+			_toggle_map()
+			get_viewport().set_input_as_handled()
+		return
 	match ev.physical_keycode:
+		KEY_M: _toggle_map()
 		KEY_TAB:
 			if not menu.visible and not over:
 				if game:
@@ -920,7 +960,7 @@ func _process(_dt: float) -> void:
 	troca.player = player
 	troca.visible = game != null and hud.visible and not menu.visible and game.can_pick(player)
 	_pick_bot()
-	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not armory.visible and not room.visible and not (lab and lab.visible):
+	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not armory.visible and not room.visible and not mapa.visible and not (lab and lab.visible):
 		_update_active()
 	if OS.has_feature("web") and pad == null:
 		_web_mouse(_dt)

@@ -8,9 +8,10 @@ signal lobby_changed
 signal starting(info: Dictionary)
 signal finished                          ## partida acabou, de volta ao saguão
 signal class_denied                      ## outra pessoa pegou antes a classe escolhida para a volta
+signal crate_denied(why: String)          ## quem hospeda recusou a caixa de suprimentos
 signal closed(why: String)
 
-const VERSION := 45
+const VERSION := 46
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -224,6 +225,11 @@ func _from_client(peer: String, d: Dictionary) -> void:
 		"solta":
 			if game and game.peers.has(peer):
 				game.drop_case(game.peers[peer])
+		"chama":
+			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
+				var no := game.call_crate(game.peers[peer], Vector2(d.x, d.y))
+				if no != "":
+					_json(peer, {"t": "nchama", "why": no})
 		"cls":
 			if game and game.peers.has(peer):
 				var u: Node3D = game.peers[peer]
@@ -308,6 +314,10 @@ func _from_host(d: Dictionary) -> void:
 		"take":
 			if game:
 				game.apply_take(game.units[int(d.a)], game.units[int(d.b)], d.s)
+		"caixa":
+			if game:
+				game.apply_crate(game.units[int(d.a)], _v3(d.p), float(d.c))
+		"nchama": crate_denied.emit(str(d.why))
 		"uav":
 			if game:
 				game.uav()
@@ -362,6 +372,10 @@ func tag(u: Node3D) -> void:
 func drop_case() -> void:
 	_json("host", {"t": "solta"})
 
+## Pede a caixa de suprimentos; quem hospeda decide e avisa a sala.
+func call_crate(p: Vector2) -> void:
+	_json("host", {"t": "chama", "x": p.x, "y": p.y})
+
 ## Eliminado escolhe a classe da volta: já aparece aqui; quem hospeda confirma ou desfaz.
 func pick_class(c: String, fit: String) -> void:
 	game.picks[game.player] = {"cls": c, "fit": fit}
@@ -413,6 +427,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 		g.class_picked.connect(func(u: Node3D, c: String) -> void: _all({"t": "cls", "a": u.id, "c": c}))
 		g.taken.connect(func(u: Node3D, b: Node3D, s: Dictionary) -> void: _all({"t": "take", "a": u.id, "b": b.id, "s": s}))
 		g.case_moved.connect(func(k: String, u: Node3D, p: Vector3) -> void: _all({"t": "mala", "k": k, "a": u.id if u else -1, "p": _a3(p)}))
+		g.crate_called.connect(func(u: Node3D, p: Vector3, t: float) -> void: _all({"t": "caixa", "a": u.id, "p": _a3(p), "c": t}))
 		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
 		g.too_close.connect(func(by: Node3D, m: float) -> void:

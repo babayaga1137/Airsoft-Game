@@ -1873,6 +1873,15 @@ func revive(p: Vector2) -> void:
 	visible = true
 	global_position = _w3(p, 0.0)
 
+func short() -> bool:
+	return spare < Roster.CLASSES[cls].spare or (_ammo2 if pist else ammo) < guns[cls].mag or Roster.has_pistol(cls) and (ammo if pist else _ammo2) < guns.pistol.mag
+
+## Caixa de suprimentos (Match._crates).
+func restock() -> void:
+	spare = Roster.CLASSES[cls].spare
+	ammo = gun.mag
+	_ammo2 = guns[cls].mag if pist else guns.pistol.mag
+
 ## O que passa para quem assume este bot. `pist`: qual das duas armas está na mão.
 func state() -> Dictionary:
 	return {"cls": cls, "fit": Wear.valid(cls, fit), "p": Net._a3(global_position), "yaw": snappedf(wrapf(yaw, -PI, PI), 0.001), "pitch": snappedf(pitch, 0.001), "st": stance, "pist": pist,
