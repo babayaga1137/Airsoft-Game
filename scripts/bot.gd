@@ -883,6 +883,14 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 	var list := []
 	var rg: Array = Roster.CLASSES[cls].range
 	var tk := 0.5 if urgent else 1.0
+	# com o esquadrão segurando, ninguém pega abrigo à frente dos outros nem longe deles
+	var hold := not urgent and cell.mood == "segurar" and cell.stand != Vector2.INF and cell.focus != Vector2.INF
+	var fwd := (cell.focus - cell.stand).normalized() if hold else Vector2.ZERO
+	var pals: Array = []
+	if not urgent:
+		for u: Variant in cell.men:
+			if is_instance_valid(u) and u != self and u.alive and u.p2().distance_to(p2()) < Squad.LOST:
+				pals.append(u.cov.hide if u is Bot and u.cov_k != null else u.p2())
 	for k in nav.near(around, radius + (3.0 if urgent else minf(6.0, radius * 0.6))):
 		if k.tier > 1 and k.c.distance_to(around) > radius:      # por uma construção, anda-se um pouco mais
 			continue
@@ -895,6 +903,8 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 		if h.distance_to(game.base(1 - team)) < World.ZONE_R + 4.1:      # o mesmo limite de Squad.legal
 			continue
 		if keep != Vector2.INF and h.distance_to(keep) > Match.FLAG_R - 0.7:
+			continue
+		if hold and ((h - cell.stand).length() > 13.0 or (h - cell.stand).dot(fwd) > 6.0):
 			continue
 		var d := h.distance_to(t)
 		var c: float = p2().distance_to(h) * (1.4 if urgent else 0.6) + around.distance_to(h) * 0.5 + Nav.TIERS[k.tier] * tk
@@ -913,6 +923,8 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 				c += 6.0
 		if is_instance_valid(cell.lead):      # abrigo longe do esquadrão vale menos
 			c += maxf(0.0, h.distance_to(cell.anchor) - 12.0) * 1.2
+		if not pals.is_empty() and pals.all(func(p: Vector2) -> bool: return p.distance_to(h) > 12.0):
+			c += 12.0
 		list.append([c, k, s])
 	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var eyes := squad.eyes(around, t)

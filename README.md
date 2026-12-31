@@ -99,6 +99,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Posse da maleta: `maleta.gd`, `hot.gd` (as Hot Zones, que andam pelo mapa) e `match.gd` (`_possess`). Teste: `godot --headless --path . --fixed-fps 60 tests/zj.tscn`; a parte da sala, com `ZJ_PARTE=3` e sem `--fixed-fps`
 - Esquadrões: `squad.gd` (divisão, ordens) e `bot.gd` (formação). Teste: `godot --headless --path . --fixed-fps 60 tests/ze.tscn`
 - Abrigos e avanço por lances: `nav.gd` (`TIERS`, quinas), `bot.gd` (`_seek`, `bound`), `squad.gd` (`_hop`, `_study`). Teste: `godot --headless --path . --fixed-fps 60 tests/zi.tscn`
+- Avançar, segurar ou recuar em esquadrão: `squad.gd` (`_judge`, `_odds`, `_hold`, `_fallback`). Teste: `godot --headless --path . --fixed-fps 60 tests/julga.tscn`
 - Fogo de supressão dos bots: `bot.gd` (`_guess`, `BLIND`). Teste: `godot --headless --path . --fixed-fps 60 tests/za.tscn`
 - Rota alternativa depois de muitas baixas: `squad.gd` (`lost`, `killzone`, `_detour`). Teste: `godot --headless --path . --fixed-fps 60 tests/zo.tscn`
 - Abatido, torniquete e puxar: `match.gd` (`_care`), `player.gd`, `bot.gd` (`_help`), `squad.gd` (`_medics`). Gritos de socorro: `tools/socorro.py`. Teste local, com bots e em sala: `godot --headless --path . --fixed-fps 60 tests/zq.tscn`
