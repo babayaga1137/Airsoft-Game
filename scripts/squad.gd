@@ -28,6 +28,8 @@ const GRIEF := 90.0              ## s que o time lembra de uma queda
 const KILLZONE := 13.0           ## m: quedas a até essa distância umas das outras são do mesmo trajeto
 const PUSH := 1.2                ## força relativa para avançar; abaixo de GIVE, recua; no meio, segura
 const GIVE := 0.6
+const STRONG := 1.5              ## com esta força, avança por lances até PRESS m do adversário, em vez de lutar de longe
+const PRESS := 20.0
 const REGROUP := 25.0            ## s que um esquadrão desfalcado espera pelos seus depois de um contato ruim
 const PATIENCE := 9.0            ## s esperando uma chance melhor de correr
 const LOST := 30.0               ## m: além disso está separado (voltou do spawn, por exemplo) e corre para se juntar
@@ -1091,7 +1093,7 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 		var to := Vector2.INF
 		if flag != Vector2.INF and _owner(q) != id and c.distance_to(flag) > 15.0:
 			to = flag
-		elif c.distance_to(focus) > 36.0 and (flag == Vector2.INF or c.distance_to(flag) > 20.0):
+		elif c.distance_to(focus) > (PRESS if q.mood == "avançar" and q.odds > STRONG else 36.0) and (flag == Vector2.INF or c.distance_to(flag) > 20.0):
 			to = flag if flag != Vector2.INF else focus
 		elif now() - q.sight_t > 6.0 and c.distance_to(focus) > 18.0 and (flag == Vector2.INF or _owner(q) != id):      # daqui ninguém o vê: chega mais perto, junto
 			to = focus

@@ -57,6 +57,8 @@ func _ready():
 				res[k][first] = res[k].get(first, 0) + 1
 				var d = range(4).map(func(i): return q.men[i].p2().distance_to(foe) - a0[i].distance_to(foe))
 				runs += 1; whole += int(gap < 15.0)
+				if gap >= 15.0 and OS.get_environment("Z_V") != "":
+					print(k, " ", sd, " gap %.0f " % gap, q.mood, q.men.map(func(u): return [u.p2().round(), u.task, u.post.round(), u.dest.round(), snappedf(u.supp, 0.1), u.rescue != null]), " stand ", q.stand.round(), " foco ", foe.round(), " casa ", home.round())
 				if k == "inferior" and first == "recuar":
 					tot += 1; away += int(d.filter(func(x): return x > 3.0).size() >= 3); none += int(d.min() > -4.0)
 				if k == "igual" and first == "segurar": near += 1; still += int(d.min() > -9.0)
