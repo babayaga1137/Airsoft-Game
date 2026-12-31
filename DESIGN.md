@@ -73,7 +73,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 - BBs e pessoas colidem com paredes, lajes, telhados e parapeitos; passam por portas e janelas. O cano não atravessa parede fina.
 - Passos soam conforme o piso em que se está (assoalho, concreto, estrado). Parede, laje e telhado abafam; pela janela o som passa livre.
-- Bots usam janelas, parapeitos e trincheiras como abrigo; Sniper, DMR e, menos, Support preferem os andares altos. Para sair, descem pela escada. Granada de bot só sai se cair no mesmo nível do alvo.
+- Bots usam janelas, parapeitos e trincheiras como abrigo; Sniper, DMR e, menos, Support preferem os andares altos. Quem começou a subir termina a subida (`Bot.climbing`), mesmo com ordem nova ou o esquadrão se afastando (até 45 m); larga se vê adversário, se leva tiros perto, se o esquadrão recua ou depois de 20 s. Para sair, descem pela escada. Granada de bot só sai se cair no mesmo nível do alvo.
 - Conferência em 32 partidas simuladas de 8 x 8: Azul 15, Amarelo 17; nenhum bot preso; 7% do tempo em janela, parapeito ou trincheira.
 - Peso: cerca de 2% mais triângulos que o mapa anterior, com o mesmo número de desenhos.
 

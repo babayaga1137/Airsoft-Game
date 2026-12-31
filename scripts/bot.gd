@@ -1,5 +1,6 @@
 class_name Bot
 extends CharacterBody3D
+var _climb_t := -99.0
 ## Jogador controlado pela IA. Recebe um papel do Squad e resolve sozinho o resto:
 ## perceber, achar abrigo, espiar, atirar, recarregar, reagir à supressão.
 
@@ -233,7 +234,10 @@ func order(kind: String, pos: Vector2, look: Vector2) -> void:
 		if kind == "segurar":
 			squad.stats.angulos += 1
 		if kind == "avançar":
-			_leave_cover()
+			if climbing():
+				_hop = randf_range(1.2, 3.6)      # chega à janela e olha um pouco antes de seguir
+			else:
+				_leave_cover()
 		_arrived = false
 	elif post.distance_to(pos) < 9.0 and kind != "cobrir":
 		face = look
@@ -248,6 +252,13 @@ func order(kind: String, pos: Vector2, look: Vector2) -> void:
 ## Lance: corre até um abrigo já escolhido (Squad._cover). Sem abrigo por perto, até o ponto p, e se agacha.
 func bound(k: Variant, c: Dictionary, p: Vector2, look: Vector2) -> void:
 	if not alive:
+		return
+	if climbing():                       # fica fora deste lance; o esquadrão não espera por ele
+		task = "segurar"
+		post = squad.legal(cov.hide)
+		face = look
+		_leap = false
+		_arrived = true
 		return
 	_leave_cover()
 	task = "lance"
@@ -415,6 +426,8 @@ func _decide(dt: float) -> void:
 		_try_smoke(dt, t)
 	else:
 		_try_nade(dt, t)
+	if climbing() and (t == Vector2.INF or t.distance_to(cov_k.c) > 8.0):
+		return
 	if cov_k != null:
 		var ref := t if t != Vector2.INF else face
 		var s := Nav.spot(cov_k, ref)
@@ -517,6 +530,8 @@ func _rejoin(t: Vector2) -> bool:
 	if not is_instance_valid(cell.lead) or cell.lead == self or squad._pals_due(cell, self):
 		return false
 	var far := p2().distance_to(cell.lead.p2())
+	if climbing() and far < 45.0:
+		return false
 	if far < (28.0 if task == "lance" or cell.hopping else (22.0 if cov_k != null or task != "seguir" else 9.0)) or supp > 0.6 or seen and (far < 22.0 or p2().distance_to(t) < 30.0):
 		return false
 	_leave_cover()
@@ -1209,6 +1224,7 @@ func _take(k: Dictionary, s: Dictionary) -> void:
 	cov_k = k
 	cov = s
 	nav.claims[k.id] = self
+	_climb_t = squad.now()
 	dest = Vector2.INF
 	_go(cov.hide, true)
 	out = false
@@ -1221,6 +1237,11 @@ func _leave_cover() -> void:
 	cov_k = null
 	cov = {}
 	out = false
+
+## A caminho de um posto no andar de cima, sem perigo imediato: termina a subida antes de mudar de ideia.
+func climbing() -> bool:
+	return cov_k != null and cov.has("post") and not cov.way.is_empty() and cov.y > world.height(cov.hide.x, cov.hide.y) + 1.0 \
+			and dest != Vector2.INF and supp <= 0.55 and not seen and cell.mood != "recuar" and squad.now() - _climb_t < 20.0 and not _in_cover()
 
 func _in_cover() -> bool:
 	if cov_k == null:
