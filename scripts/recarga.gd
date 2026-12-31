@@ -56,6 +56,15 @@ const SPEC := {
 		"pose": [[0.0, Vector3.ZERO, Vector3.ZERO], [0.08, Vector3(-0.07, 0.09, 0.0), Vector3(0.22, 0.16, -0.34)], [0.14, Vector3(-0.07, 0.11, 0.0), Vector3(0.32, 0.18, -0.42)], [0.47, Vector3(-0.07, 0.10, 0.0), Vector3(0.28, 0.16, -0.40)], [0.56, Vector3(-0.07, 0.125, 0.0), Vector3(0.32, 0.16, -0.38)],
 			[0.62, Vector3(-0.07, 0.10, 0.0), Vector3(0.24, 0.10, -0.26)], [0.74, Vector3(-0.07, 0.055, 0.0), Vector3(0.12, 0.22, 0.10)], [0.84, Vector3(-0.07, 0.05, 0.015), Vector3(0.15, 0.24, 0.12)], [0.88, Vector3(-0.07, 0.055, 0.0), Vector3(0.10, 0.20, 0.08)], [1.0, Vector3.ZERO, Vector3.ZERO]]},
 }
+## Sons, [fração, arquivo]: cada um começa quando o movimento chega ali. Nos de encaixe, o atrito vem antes da trava,
+## por isso começam 0,06 a 0,07 s antes de o carregador entrar. Montados por tools/recarga.py.
+const SOUND := {
+	"assault": [[0.165, "m4_tira"], [0.34, "bolso"], [0.611, "m4_poe"], [0.745, "m4_tapa"], [0.865, "m4_trava"]],
+	"dmr": [[0.155, "sr_tira"], [0.31, "bolso"], [0.535, "sr_poe"], [0.74, "sr_puxa"], [0.835, "sr_solta"]],
+	"support": [[0.08, "saw_abre"], [0.21, "saw_tira"], [0.355, "bolso"], [0.519, "saw_poe"], [0.60, "saw_fita"], [0.795, "saw_fecha"], [0.87, "saw_puxa"], [0.92, "saw_solta"]],
+	"sniper": [[0.07, "m24_abre"], [0.29, "m24_tira"], [0.43, "bolso"], [0.641, "m24_poe"], [0.735, "m24_fecha"]],
+	"pistol": [[0.075, "gbb_tira"], [0.20, "bolso"], [0.37, "gbb_chao"], [0.527, "gbb_poe"], [0.77, "gbb_puxa"], [0.858, "gbb_solta"]],
+}
 const TRAVEL := {"dmr": 0.075, "support": 0.09, "sniper": 0.075, "pistol": 0.034}      ## curso da peça "slide", m
 const LIFT := 0.9                ## giro da alavanca do M24, rad
 const LID := 1.25                ## abertura da tampa da M249, rad
@@ -64,6 +73,7 @@ const FALL := 9.0                ## m/s²: queda do carregador da pistola
 var f := 0.0                     ## fração da recarga, 0 a 1
 var w := 0.0                     ## peso: volta a zero em 0,15 s se a recarga é interrompida
 var gun := ""
+var _heard := -1.0               ## fração até onde os sons já saíram; -1: ainda não começou
 # resultado de solve(), no espaço em que a arma foi dada
 var left := Vector3.ZERO
 var right := Vector3.ZERO
@@ -77,6 +87,19 @@ func tick(dt: float, on: bool, cls: String, at: float) -> void:
 		w = 1.0
 	else:
 		w = 0.0 if f >= 1.0 else maxf(0.0, w - dt / 0.15)
+
+## Sons que o movimento alcançou desde a última chamada. Interrompida, a recarga se cala.
+func sounds(on: bool) -> Array:
+	if not on or f < _heard:         # parou, ou começou outra
+		_heard = -1.0
+	if not on:
+		return []
+	var out := []
+	for q: Array in SOUND[gun]:
+		if q[0] > _heard and q[0] <= f:
+			out.append(q[1])
+	_heard = f
+	return out
 
 func active() -> bool:
 	return w > 0.0

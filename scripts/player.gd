@@ -833,6 +833,8 @@ func aim_pos() -> Vector3:
 func _gun_pose(dt: float) -> void:
 	gun.visible = true
 	_re.tick(dt, reload_t > 0.0, wep, 1.0 - reload_t / Roster.info(wep).reload)
+	for k: String in _re.sounds(reload_t > 0.0):
+		sfx.reload(k, cam.global_position)
 	var aiming := scoped and reload_t <= 0.0
 	var to := HIP
 	if aiming:

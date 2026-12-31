@@ -1561,7 +1561,10 @@ func _reload_pose(dt: float, up: float) -> void:
 		_re_t = _re_t + dt if reloading else 0.0
 		on = reloading
 		at = _re_t / Roster.info(c).reload
-	_re.tick(dt, on and alive and act == 0, c, at)
+	on = on and alive and act == 0
+	_re.tick(dt, on, c, at)
+	for k: String in _re.sounds(on):
+		sfx.reload(k, ((_body.pistol if pist else _body.gun) as Node3D).global_position)
 	if not _re.active():
 		_unbend()
 		return

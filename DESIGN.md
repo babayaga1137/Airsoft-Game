@@ -193,6 +193,7 @@ Cada arma recarrega segundo a mecânica dela, na primeira pessoa e no boneco, na
 - **M24** (3,2 s): a direita abre o ferrolho e o segura atrás, a esquerda troca o carregador, a direita fecha.
 - **Pistola** (1,8 s): o carregador vazio cai sozinho, a esquerda traz o novo e puxa o ferrolho.
 - Quem recarrega mirando sai da mira e volta a ela no fim. Perto da parede, recarrega com a arma erguida. Agachado ou deitado, o cano do boneco não sobe. Interrompida (troca de arma, torniquete, hit), as mãos voltam em 0,15 s.
+- Som: um por gesto (`Recarga.SOUND`), disparado quando o movimento chega nele; montados por `tools/recarga.py`. Os outros ouvem em 3D, cada vez menos com a distância e com paredes no caminho. Interrompida, a recarga se cala. Os bots não reagem a esse som.
 - Na sala vai só um bit, "está recarregando"; cada máquina faz o movimento.
 - Teste: `tests/zd.tscn` (`ZD_SALA=1`, sem `--fixed-fps`, para a sala; `ZD_IMG=1` para imagens).
 
