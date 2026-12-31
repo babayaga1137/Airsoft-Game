@@ -10,8 +10,8 @@ const ODDS := {"sol": 35, "nublado": 25, "chuva": 15, "neve": 10, "neblina": 15}
 const LOOK := {
 	"sol": {"top": Color(0.20, 0.42, 0.74), "hor": Color(0.68, 0.79, 0.88), "sun": 1.25, "amb": 0.58, "tint": Color(0.66, 0.75, 0.88), "cover": 0.42,
 		"cloud": Color(1.0, 0.99, 0.97), "shade": Color(0.68, 0.74, 0.82), "fog": 0.0060},
-	"nublado": {"top": Color(0.52, 0.58, 0.64), "hor": Color(0.68, 0.74, 0.77), "sun": 0.55, "amb": 0.72, "tint": Color(0.72, 0.77, 0.80), "cover": 0.95,
-		"cloud": Color(0.80, 0.84, 0.87), "shade": Color(0.50, 0.55, 0.60), "fog": 0.0085},
+	"nublado": {"top": Color(0.36, 0.54, 0.76), "hor": Color(0.68, 0.74, 0.77), "sun": 0.55, "amb": 0.72, "tint": Color(0.72, 0.77, 0.80), "cover": 0.95,
+		"cloud": Color(0.87, 0.89, 0.91), "shade": Color(0.58, 0.63, 0.69), "fog": 0.0085},
 	"chuva": {"top": Color(0.33, 0.37, 0.41), "hor": Color(0.50, 0.55, 0.58), "sun": 0.22, "amb": 0.82, "tint": Color(0.66, 0.73, 0.80), "cover": 1.0,
 		"cloud": Color(0.52, 0.56, 0.60), "shade": Color(0.27, 0.31, 0.35), "fog": 0.0140},
 	"neve": {"top": Color(0.64, 0.68, 0.73), "hor": Color(0.78, 0.81, 0.84), "sun": 0.25, "amb": 0.66, "tint": Color(0.82, 0.84, 0.87), "cover": 1.0,
@@ -33,7 +33,10 @@ uniform vec4 hor : source_color;
 uniform vec4 cloud : source_color;
 uniform vec4 shade : source_color;
 uniform vec3 sun;
+uniform sampler2D puffs : repeat_enable, filter_linear_mipmap;
 uniform float cover = 0.4;
+uniform float deck = 0.0;        // 1: camada fechada de nuvens, em vez de nuvens soltas
+uniform float gaps = 0.0;        // aberturas por onde se vê o azul
 uniform float bright = 1.0;      // 1: disco à vista; 0: escondido
 uniform float veil = 0.0;        // claridade do sol atrás das nuvens
 uniform vec2 drift;
@@ -55,7 +58,21 @@ void fragment() {
 	float den = smoothstep(0.86 - k * 0.72, 1.10 - k * 0.62, a) * smoothstep(0.0, 0.16, up);
 	float lit = clamp(0.55 + (a - b) * 3.5 - (a - 0.5) * 0.9, 0.0, 1.0);
 	o += bright * vec3(1.0, 0.93, 0.80) * (pow(c, 6.0) * 0.10 + pow(c, 90.0) * 0.35);
-	o = mix(o, mix(shade.rgb, cloud.rgb, lit), den);
+	if (deck > 0.0) {
+		// camada baixa: massas largas e arredondadas, base escura e bordas claras, que se perdem na bruma do horizonte
+		vec2 q = d.xz / (up + 0.24) * 0.13 + drift;
+		vec2 warp = vec2(texture(noise, q * 0.55).r, texture(noise, q * 0.55 + 0.37).r) - 0.5;
+		q += warp * 0.16;
+		float big = texture(noise, q * 0.42 + 0.71).r;
+		float p = texture(puffs, q).r * 0.72 + texture(puffs, q * 2.3 + 0.19).r * 0.28;
+		float thick = clamp(big * 0.75 + p * 0.55 - 0.15, 0.0, 1.0);
+		vec3 c2 = mix(cloud.rgb, shade.rgb, smoothstep(0.32, 0.86, thick));
+		float hole = gaps * smoothstep(0.47, 0.33, thick);
+		c2 = mix(c2, vec3(1.0), 0.15 * gaps * smoothstep(0.58, 0.42, thick));      // borda fina, acesa pelo sol
+		o = mix(mix(c2, o, hole), hor.rgb, exp(-up * 7.0));
+	} else {
+		o = mix(o, mix(shade.rgb, cloud.rgb, lit), den);
+	}
 	o += veil * vec3(1.0, 0.97, 0.92) * (pow(c, 10.0) * 0.12 + pow(c, 150.0) * 0.22);
 	o += bright * vec3(1.0, 0.97, 0.88) * (pow(c, 1500.0) * 0.8 + smoothstep(0.99983, 0.99990, c) * 2.0);
 	ALBEDO = min(o, vec3(1.0));
@@ -162,6 +179,7 @@ const SNOW := """float s = smoothstep(0.50, 0.80, n.y + (g - 0.5) * 0.45 + (f - 
 	ROUGHNESS = mix(ROUGHNESS, 0.85, s);"""
 
 static var _noise: ImageTexture
+static var _puffs: ImageTexture
 
 var kind := "nublado"
 var world: World
@@ -216,6 +234,26 @@ static func noise() -> ImageTexture:
 		i.generate_mipmaps()
 		_noise = ImageTexture.create_from_image(i)
 	return _noise
+
+## Massas arredondadas de nuvem: células de tamanhos variados, com o contorno torcido.
+static func puffs() -> ImageTexture:
+	if _puffs == null:
+		var n := FastNoiseLite.new()
+		n.seed = 5
+		n.noise_type = FastNoiseLite.TYPE_CELLULAR
+		n.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN_SQUARED
+		n.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
+		n.cellular_jitter = 1.0
+		n.frequency = 0.020
+		n.fractal_octaves = 3
+		n.fractal_gain = 0.42
+		n.domain_warp_enabled = true
+		n.domain_warp_amplitude = 26.0
+		n.domain_warp_frequency = 0.018
+		var i := n.get_seamless_image(256, 256, true)      # invertido: claro no meio de cada massa
+		i.generate_mipmaps()
+		_puffs = ImageTexture.create_from_image(i)
+	return _puffs
 
 ## Monta luz, neblina e céu. Vem antes do terreno, porque o sol depende só do mapa sorteado.
 func light(w: World, k: String) -> void:
@@ -272,8 +310,8 @@ func _dome(l: Dictionary, top: Color, hor: Color) -> void:
 	_sky.shader = Shader.new()
 	_sky.shader.code = SKY
 	_sky.render_priority = 100           # por último entre os opacos: só pinta o que sobrou
-	for q: Array in [["top", top], ["hor", hor], ["cloud", l.cloud], ["shade", l.shade], ["cover", l.cover], ["sun", sun_dir], ["noise", noise()],
-			["bright", 1.0 if kind == "sol" else 0.0], ["veil", {"nublado": 1.0, "neblina": 0.7, "neve": 0.5}.get(kind, 0.0)]]:
+	for q: Array in [["top", top], ["hor", hor], ["cloud", l.cloud], ["shade", l.shade], ["cover", l.cover], ["sun", sun_dir], ["noise", noise()], ["puffs", puffs()], ["deck", 1.0 if kind in ["nublado", "chuva", "neve"] else 0.0], ["gaps", 0.6 if kind == "nublado" else 0.0],
+			["bright", 1.0 if kind == "sol" else 0.0], ["veil", {"nublado": 0.65, "neblina": 0.7, "neve": 0.5}.get(kind, 0.0)]]:
 		_sky.set_shader_parameter(q[0], q[1])
 	var s := SphereMesh.new()
 	s.radius = 1.0

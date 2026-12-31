@@ -52,7 +52,8 @@ func shot(n):
 func images(place):
 	RenderingServer.render_loop_enabled = false      # só desenha o que vai ser salvo; depende de --fixed-fps
 	m._update_active()
-	for k in Clima.KINDS:
+	var only = OS.get_environment("CLIMA_SO")          # ex.: CLIMA_SO=nublado,chuva
+	for k in Clima.KINDS if only == "" else Array(only.split(",")):
 		await begin(place, k)
 		m._show_menu(false)
 		m.hud.help.visible = false
@@ -60,6 +61,10 @@ func images(place):
 		look(atan2(-s.x, -s.z) + 0.75, 0.10)
 		await w(70)
 		await shot("%s_%s" % [place, k])
+		if only != "":                    # só o céu
+			m.player.pitch = 0.65
+			await w(20)
+			await shot("%s_%s_ceu" % [place, k])
 		if k in ["chuva", "neve"]:        # de dentro de uma construção
 			var b = m.world.builds.filter(func(q): return q.kind in ["casa", "cabana", "galpao", "casebre"] and (not q is Casa or q.open() and q.type != "patio"))[0]
 			m.player.global_position = Vector3(b.c.x + 1.0, m.world.floor_y(b.c, 0.5) + 0.1, b.c.y + 0.5)

@@ -105,7 +105,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Dificuldade Realista e highlanders: `roster.gd` (`draw_level`, `draw_hard`), `bot.gd` (`trait_of`), `match.gd` (`_deny`). Gritos: `tools/negou.py`. Teste: `godot --headless --path . --fixed-fps 60 tests/zl.tscn`
 - Construções: `build.gd` (casas, torres, trincheiras; pisos em vários níveis e postos dos bots). Teste: `godot --headless --path . --fixed-fps 60 tests/zc.tscn`
 - Fábrica abandonada: `factory.gd` (lotes, objetos, mata), `galpao.gd` (o galpão) e `predio.gd`. Teste: `godot --headless --path . --fixed-fps 60 tests/zfa.tscn`
-- Clima: `clima.gd` (luz, céu, neblina, chuva, neve, sorteio) e `glare.gd` (brilho do sol e ofuscamento). Teste: `godot --headless --path . --fixed-fps 60 tests/clima.tscn`; imagens com `CLIMA_IMG=mata`
+- Clima: `clima.gd` (luz, céu, neblina, chuva, neve, sorteio) e `glare.gd` (brilho do sol e ofuscamento). Teste: `godot --headless --path . --fixed-fps 60 tests/clima.tscn`; imagens com `CLIMA_IMG=mata` (só alguns climas e o céu: `CLIMA_SO=nublado,chuva`)
 - Repetir a partida: `main.gd` (`last`, `_repeat`) e `setup.gd` (`restore`). Teste, sozinho e em sala: `godot --headless --path . --fixed-fps 60 tests/repetir.tscn`
 - Toque: `touch.gd`
 - Voz e sala: `net.gd` e `web/net.js`; servidor: `servidor/server.js`

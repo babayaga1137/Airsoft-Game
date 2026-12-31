@@ -87,7 +87,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 ## Clima (`clima.gd`, `glare.gd`)
 - Opção Clima em Partida e na sala: Sol, Nublado, Chuva, Neve, Neblina ou Sorteado (35, 25, 15, 10 e 15%). O sorteio sai da semente e é igual em toda a sala. O clima é o mesmo do começo ao fim e não muda o mapa nem a balística da BB.
-- Céu: nuvens que andam com o vento da partida; sol a 30 a 42 graus, de lado para a linha entre os spawns, para nenhum time jogar contra ele.
+- Céu: nuvens que andam com o vento da partida (soltas no sol; no nublado, camada larga e macia com poucas aberturas de azul; fechada na chuva e na neve); sol a 30 a 42 graus, de lado para a linha entre os spawns, para nenhum time jogar contra ele.
 - Sol: halo, raios e reflexos de lente. Olhar para ele (até 22 graus do centro da visão, máximo a 5) clareia a imagem até 62%, 85% pela luneta; some em 1 a 3 s e deixa uma mancha por até 2,6 s. Parede, tronco, copa, folhas e pessoas tapam. O HUD não é afetado e os bots não se ofuscam.
 - Neblina: extinção de 0,045/m. Pelo critério da OMM (contraste de 5%), o alcance visual é de 67 m; chuva, 214 m; neve, 176 m. Os bots seguem a mesma conta: além do alcance não veem, e antes dele demoram mais para perceber.
 - Chuva e neve não caem sob telhado; o chão a céu aberto fica molhado, com poças, ou nevado. A chuva tem som, abafado em lugar coberto. Passos não mudam de som na neve.
