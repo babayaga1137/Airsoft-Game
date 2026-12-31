@@ -2,7 +2,7 @@ extends SceneTree
 ## Mede o agrupamento de cada classe (mediana da dispersão extrema em séries de 10 tiros,
 ## sem vento) e o fator que leva ao alvo de projeto.
 ## Rodar: godot --headless --path . -s tools/calibrate.gd
-const GOAL := {"assault": [30.0, 0.40], "dmr": [60.0, 0.45], "support": [30.0, 0.60], "sniper": [60.0, 0.27], "pistol": [20.0, 0.50]}
+const GOAL := {"assault": [30.0, 0.40], "dmr": [60.0, 0.45], "support": [30.0, 1.20], "sniper": [60.0, 0.27], "pistol": [20.0, 0.50]}
 func es(cls: String, dist: float, k: float) -> float:
 	var s := Scenario.new()
 	s.air.wind_speed = 0.0; s.air.gust = 0.0; s.air.refresh()

@@ -303,6 +303,7 @@ func place(p: Vector2) -> void:
 
 ## Raspão: borra a visão e dá um tranco na mira, para longe do lado em que a BB passou.
 ## k: 0 a 1, maior quanto mais perto; `heavy`: tiro de Sniper ou DMR.
+const RECOIL_MAX := 0.035        ## rad: no automático a mira sobe até 2 graus e para [arbitrado]
 const JOLT_MAX := 0.070          ## rad: rajada não vira a mira sem limite
 const JOLT_KEEP := 0.3           ## parte do desvio que não volta sozinha
 
@@ -945,6 +946,6 @@ func shoot() -> void:
 	var from := muzzle()
 	var s := bbs.fire(load_, from, barrel(), self, true, global_position.y)
 	gun.position.z += 0.012 if load_.fire_mode in ["auto", "burst"] else (0.012 if scoped else 0.03)
-	_recoil += 0.0016 if wep == "support" and stance == "em pé" else 0.0006
+	_recoil = minf(_recoil + (0.0016 if wep == "support" and stance == "em pé" else 0.0006), RECOIL_MAX)
 	sfx.shot(wep, from)
 	fired.emit(s)

@@ -1218,7 +1218,7 @@ func _aim(dt: float) -> void:
 		elif cls == "dmr":
 			s *= 0.75
 		elif cls == "support":
-			s *= 1.9 if stance == "em pé" else 1.5      # arma pesada: prende mais do que acerta
+			s *= 2.6 if stance == "em pé" else 2.1      # varre em volta do alvo: prende mais do que acerta
 		_err_to = Vector2(randfn(0, 1), randfn(0, 0.8)) * s * 1e-3
 	_err = _err.lerp(_err_to, minf(1.0, dt * 6.0))
 	var v := pt - mz
@@ -1270,10 +1270,10 @@ func _aim(dt: float) -> void:
 				_cool = randf_range(0.3, 0.8) * (1.5 if supf else 1.0)
 		"support":
 			if _burst <= 0:
-				_burst = gun.burst
+				_burst = randi_range(16, 34) if supf else randi_range(10, 24)      # rajadas longas, de 0,6 a 1,9 s [arbitrado]
 			_burst -= 1
 			if _burst <= 0:
-				_cool = gun.burst_gap + randf_range(0.05, 0.6)
+				_cool = randf_range(0.35, 0.9)
 		"dmr": _cool = gun.cycle + randf_range(0.0, 0.45)
 		"sniper":
 			_cool = gun.cycle + randf_range(0.0, 1.0)
