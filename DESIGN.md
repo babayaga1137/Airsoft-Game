@@ -70,7 +70,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Ruas nos dois sentidos formam quadras de 20 a 26 m de frente, com cruzamentos livres de objetos; num mapa médio são 10 ruas num sentido e 6 no outro. Ruas de 4 m, com vielas de 3 m (cerca de uma em quatro), e becos de 3 a 4 m. Nas ruas estacionam carros; nas vielas, só banca, caixotes, tambores e meio muro. Sobra sempre passagem de pelo menos 1,3 m, e a boca dos becos fica livre. Muros atravessados, vans e caminhões, em lados alternados, cortam a rua: num mapa médio medido, a linha de visão ao longo dela tem mediana de 9 a 11 m, 90% até 21 m e máximo de 34 m.
 - Casas de um ou dois andares, nunca mais. Casa térrea e loja têm terraço com escada; sobrado tem janelas nos dois andares; pátio murado; prédio em ruína. Têm porta na frente e nos fundos. Cerca de 1 em 5 é trancada.
 - Abrigos: sedãs, picapes, carros queimados, vans, caminhões, barreiras de concreto, sacos de areia, tambores, caixotes, pneus, entulho e bancas. Passa BB por baixo dos carros.
-- Pontos: Mercado, Praça e Oficina, sorteados. Área do spawn de 26 m, com a linha pintada no chão.
+- Pontos: Mercado, Praça e Oficina, sorteados (lugares: ver Domínio). Área do spawn de 26 m, com a linha pintada no chão.
 - Tamanhos (meia largura): pequeno cerca de 80 m, médio 95, grande 110, enorme 125.
 - Peso: até cerca de 370 mil triângulos por vista, contra 440 a 780 mil na mata.
 - Conferência em 24 partidas simuladas de 8 x 8, já com esquadrões: Azul 14, Amarelo 10. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 21% dos do vencedor; na mata, 66% em 8 partidas).
@@ -78,7 +78,7 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 ## Cenário "Fábrica abandonada" (`factory.gd`, `galpao.gd`, `predio.gd`)
 - Cada partida sorteia uma fábrica nova, igual a si mesma girada 180 graus. Nunca faltam: um grande galpão, lotes de mata, construções e lotes de entulho (`Factory.NEED`). O resto dos lotes é sorteado (`MORE`).
-- Galpão no centro (ponto B): de 36 x 22 m no mapa pequeno a 52 x 28 m no médio, 60 x 32 no grande e 68 x 36 no enorme, atravessado ou apontado para os spawns. Seis portões, portas, janelas, pilares que servem de abrigo, telhado em dentes de serra com telhas faltando e, em dois cantos opostos, uma sala com mezanino e escada. Por dentro, um de três temas: produção, depósito ou desmonte.
+- Galpão no centro (sempre o ponto B): de 36 x 22 m no mapa pequeno a 52 x 28 m no médio, 60 x 32 no grande e 68 x 36 no enorme, atravessado ou apontado para os spawns. Seis portões, portas, janelas, pilares que servem de abrigo, telhado em dentes de serra com telhas faltando e, em dois cantos opostos, uma sala com mezanino e escada. Por dentro, um de três temas: produção, depósito ou desmonte.
 - Em volta, ruas de 4 m nos dois sentidos separam os lotes: mata, prédios (almoxarifado, escritório, subestação, ruína, telheiro, casebre, torre), entulho, pátio de carga e tanques. Muros quebrados e caminhões cortam as ruas: num mapa médio medido, a vista ao longo delas tem mediana de 9 a 10 m, 90% até 20 m e máximo de 27 m.
 - Pontos A e C: Silos, Pátio de Carga, Ferro-velho ou Caldeiras, sorteado e igual dos dois lados.
 - Todo cover baixo tem de 1,10 a 1,42 m. As faces dos objetos encostam na malha dos caminhos (`Factory._settle`), senão os bots atravessariam as quinas.
@@ -94,7 +94,12 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - Chances, cores e tempos são arbitrados.
 
 ## Modos
-- **Domínio**: três pontos, A, B (centro) e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300. Partidas simuladas de 8 x 8 duraram de 5 a 9 min.
+- **Domínio**: três pontos, A, B e C. Cada ponto dominado rende 0,5 por segundo; vence quem fizer 300.
+  - Lugares sorteados em triângulo, nunca em linha: A do lado do Azul, C no reflexo dele do lado do Amarelo e B no meio, à mesma distância das duas bases. Em linha reta, as distâncias dos dois times são iguais (até 1,2 m de arredondamento na mata). A é sempre mais perto da base do Azul que B.
+  - O terreno segue igual a si mesmo girado 180 graus: cada ponto fora do centro tem do outro lado uma cópia da construção, sem bandeira (`World.set_flags`, `sites`). Como o reflexo não é o giro, o caminho a pé difere um pouco entre os times: em 96 mapas, mediana de 2% na mata, 5% na cidade e 3% na fábrica, máximo de 16%.
+  - Mata: qualquer lugar, com B a até 24% da meia largura do centro (`World._triangle`). Cidade: quadras (`City._triangle`). Fábrica: lotes, com B sempre no galpão. Na cidade e na fábrica, no Domínio, a base fica no meio da borda; os outros modos têm os mapas de antes.
+  - 45 partidas simuladas de 8 x 8 (15 por cenário, três tamanhos), medidas sobre a revisão 48: Azul 25, Amarelo 20 (compatível com acaso), de 4 a 8 min, nenhum bot preso. Pontos do perdedor em relação aos do vencedor, mediana: mata 53%, cidade 52%, fábrica 55%.
+  - Teste: `tests/pontos.tscn`.
 - Volta: 5 s depois da eliminação por falta de socorro (o tempo no chão já foi a espera). Para quem é eliminado por ficar no spawn adversário, de 10 a 25 s, proporcional à distância da própria base.
 - Spawn adversário: a menos de 30 m dele (fita vermelha e branca), 3 s para sair ou está eliminado.
 - Vento: direção e força sorteadas, mudam durante a partida, iguais para todos na sala. Indicador no canto superior esquerdo.

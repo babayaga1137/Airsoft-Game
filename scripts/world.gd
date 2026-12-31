@@ -14,6 +14,7 @@ const BASE_IN := 24.0           ## do spawn até o limite do mapa, m
 const BASE_TURN := 0.45         ## quanto a linha entre os spawns pode girar, rad
 const SITE_SIDE := [0.54, 0.70] ## afastamento lateral de A e C, fração da meia largura
 const SITE_SHIFT := 26.0        ## A e C podem ficar até isto mais perto de um dos times, m
+const SITE_GAP := 48.0          ## distância mínima entre dois lugares montados, m
 const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Casarão", "serraria": "Serraria", "clareira": "Torres", "trincheira": "Trincheira", "ruina": "Ruína"}
 const COVER := 1.10              ## altura mínima de um cover, m: quem se agacha atrás (Player.LOW) some
@@ -36,6 +37,7 @@ var half := 85.0
 var map_seed := 0
 var bases: Array = [Vector2(0, 70), Vector2(0, -70)]
 var flags: Array = []           ## [{id, name, pos}]
+var sites: Array = []           ## lugares montados: os dos pontos e as cópias sem bandeira, que mantêm o terreno espelhado
 var axis := Vector2(0, 1)       ## do centro para o spawn azul
 var relief := 6.5
 var wood := 1.0
@@ -67,7 +69,7 @@ func land(x: float, z: float) -> float:
 	# plano junto aos pontos e aos spawns
 	var k := 1.0
 	var p := Vector2(x, z)
-	for f in flags:
+	for f in sites:
 		var d: float = p.distance_squared_to(f.pos)
 		if d < 900.0:
 			k *= smoothstep(14.0, 30.0, sqrt(d))
@@ -125,7 +127,7 @@ func ground_kind(p: Vector2) -> String:
 		return "grama"
 	if city:
 		return city.kind_at(p)
-	for f in flags:
+	for f in sites:
 		if p.distance_squared_to(f.pos) < 144.0:
 			return SITE_GROUND[f.kind]
 	var n := _cover.get_noise_2d(p.x, p.y) + _cover.get_noise_2d(-p.x, -p.y)
@@ -227,16 +229,20 @@ func _plan(opt: Dictionary) -> void:
 	a = a.round()                    # as construções pousam na malha de 1 m dos caminhos
 	var kinds := SITES.keys()
 	kinds.shuffle()
-	flags = [{"id": "A", "name": SITES[kinds[0]], "kind": kinds[0], "pos": a}, {"id": "B", "name": SITES[kinds[1]], "kind": kinds[1], "pos": Vector2.ZERO},
-		{"id": "C", "name": SITES[kinds[0]], "kind": kinds[0], "pos": -a}]
-	for f in flags:
-		f.turn = 0.0
-		f.pole = f.pos
+	var at := [a, Vector2.ZERO, -a]
+	if opt.get("mode", "") == "dominio":
+		at = _triangle(at)
+	set_flags(at, [SITES[kinds[0]], SITES[kinds[1]]], kinds)
 	var turn := randi() % 4
-	_raise(flags[1].kind, Vector2.ZERO, turn, flags[1])
+	_raise(flags[1].kind, flags[1].pos, turn, flags[1])
+	if flags[1].pos != Vector2.ZERO:
+		_raise(flags[1].kind, -flags[1].pos, turn + 2, twin(flags[1]))
 	turn = randi() % 4
-	_raise(flags[0].kind, a, turn, flags[0])
-	_raise(flags[0].kind, -a, turn + 2, flags[2])
+	_raise(flags[0].kind, flags[0].pos, turn, flags[0])
+	_raise(flags[0].kind, flags[2].pos, turn + 2, flags[2])      # cada time vê o seu ponto do mesmo jeito
+	if flags[2].pos != -flags[0].pos:
+		_raise(flags[0].kind, -flags[0].pos, turn + 2, twin(flags[0]))
+		_raise(flags[0].kind, -flags[2].pos, turn, twin(flags[2]))
 	# pares fora dos pontos
 	var list := []
 	for k: String in EXTRAS:
@@ -249,8 +255,8 @@ func _plan(opt: Dictionary) -> void:
 			var ok := p.length() > 24.0
 			for q: Vector2 in bases:
 				ok = ok and p.distance_to(q) > ZONE_R + 14.0
-			for f in flags:
-				ok = ok and p.distance_to(f.pos) > 44.0
+			for f in sites:
+				ok = ok and p.distance_to(f.pos) > (44.0 if f.has("id") else 36.0)
 			for q: Build in builds:
 				ok = ok and p.distance_to(q.c) > 34.0
 			if ok:
@@ -258,6 +264,54 @@ func _plan(opt: Dictionary) -> void:
 				_raise(k, p, turn, {})
 				_raise(k, -p, turn + 2, {})
 				break
+
+## Bandeiras A, B e C nos lugares dados. O terreno é igual a si mesmo girado 180 graus, então o que não cai sobre
+## outra bandeira ganha uma cópia sem bandeira do outro lado.
+func set_flags(at: Array, names: Array, kinds: Array) -> void:
+	flags = []
+	for i in 3:
+		flags.append({"id": "ABC"[i], "name": names[i % 2], "kind": kinds[i % 2], "pos": at[i], "turn": 0.0, "pole": at[i]})
+	sites = flags.duplicate()
+	for f in flags:
+		if not flags.any(func(q: Dictionary) -> bool: return q.pos == -f.pos):
+			sites.append({"name": f.name, "kind": f.kind, "pos": -f.pos, "turn": 0.0, "pole": -f.pos})
+
+func twin(f: Dictionary) -> Dictionary:
+	return sites.filter(func(q: Dictionary) -> bool: return q.pos == -f.pos)[0]
+
+## O que precisa ser montado uma vez só: a cópia girada sai sozinha.
+func prime() -> Array:
+	var o := [flags[1], flags[0]]
+	if flags[2].pos != -flags[0].pos:
+		o.append(flags[2])
+	return o
+
+## Domínio: pontos sorteados em triângulo. A fica do lado do Azul e C é o reflexo dele do lado do Amarelo; B, o do meio,
+## fica à mesma distância das duas bases. Assim, em linha reta, cada time tem as mesmas três distâncias.
+func _triangle(old: Array) -> Array:
+	var side := axis.orthogonal()
+	var deep: float = bases[0].length()
+	for i in 400:
+		var t := randf_range(-0.24, 0.24) * half
+		var u := randf_range(-0.65, 0.65) * half
+		var v := randf_range(0.28, 0.6) * deep
+		t = 0.0 if absf(t) < SITE_GAP * 0.5 else t
+		u = 0.0 if absf(u) < SITE_GAP * 0.5 else u
+		var a := (side * u + axis * v).round()
+		var b := (side * t).round()
+		var c := -a if u == 0.0 else (side * u - axis * v).round()
+		var own := a.distance_to(bases[0])
+		if absf(u - t) < half * 0.15 or maxf(absf(a.x), absf(a.y)) > half - 28.0 or maxf(absf(c.x), absf(c.y)) > half - 28.0 \
+				or own < ZONE_R + 22.0 or own > a.distance_to(bases[1]) * 0.75 or own > b.distance_to(bases[0]) - 6.0:
+			continue
+		var all := [a, -a, b, -b, c, -c]
+		var ok := true
+		for j in 6:
+			for k in j:
+				ok = ok and (all[j] == all[k] or all[j].distance_to(all[k]) >= SITE_GAP)
+		if ok:
+			return [a, b, c]
+	return old
 
 ## Reserva o lugar de uma construção. Tem de vir antes do relevo: o terreno em volta fica plano.
 func _raise(kind: String, at: Vector2, turn: int, f: Dictionary) -> void:
@@ -656,7 +710,7 @@ func _reserved(x: float, z: float, m: float) -> bool:
 	for b: Vector2 in bases:
 		if p.distance_to(b) < 17.0:
 			return true
-	for f in flags:
+	for f in sites:
 		if p.distance_to(f.pos) < 7.0 + m:
 			return true
 	for b: Build in builds:
@@ -784,8 +838,8 @@ func _fort() -> void:
 		b.raise()
 		if b.kind == "casebre":
 			_floors.append({"c": b.c, "half": Vector2(2.9, 2.9), "yaw": b.yaw, "kind": "madeira"})
-	_site(flags[1])
-	_site(flags[0])
+	for f in prime():
+		_site(f)
 	# proteção na saída do spawn
 	var side := axis.orthogonal()
 	var face := atan2(axis.x, axis.y)
@@ -802,7 +856,7 @@ func _fort() -> void:
 		for j in m + 1:
 			var p := side * (i * 15.5 + randf_range(-5, 5)) + axis * (8.0 + j * 14.5 + randf_range(-4, 4))
 			var free := randf() < 0.75 and maxf(absf(p.x), absf(p.y)) < half - 7.0 and p.distance_to(bases[0]) > 25.0
-			for q in flags:
+			for q in sites:
 				if p.distance_to(q.pos) < 15.0:
 					free = false
 			for b: Build in builds:
