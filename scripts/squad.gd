@@ -528,7 +528,7 @@ func _split(live: Array) -> void:
 					taken[i] = 1
 			continue
 		for i in game.flags.size():
-			pairs.append([worth[i] - q.anchor.distance_to(game.flags[i].pos) / (game.world.half * 2.0) + (0.35 if q.flag == i else 0.0) + (0.45 if _pinned(live, q, game.flags[i].pos) else 0.0), q, i])
+			pairs.append([worth[i] - q.anchor.distance_to(game.flags[i].pos) / (game.world.half * 2.0) + (0.35 if q.flag == i else 0.0), q, i])
 	for q: Cell in live:
 		if q.flag >= 0:
 			q.spot = game.flags[q.flag].pos
@@ -683,9 +683,6 @@ func _advance(q: Cell, bots: Array) -> void:
 func _needs_help(o: Cell) -> bool:
 	return o.mood in ["segurar", "recuar"] and o.focus != Vector2.INF and not o.standing().is_empty()
 
-func _pinned(live: Array, q: Cell, at: Vector2) -> bool:
-	return live.any(func(o: Cell) -> bool: return o != q and _needs_help(o) and o.spot.distance_to(at) < 5.0)
-
 ## Força nossa dividida pela do adversário em volta do foco, só com o que o time viu ou ouviu. Conta gente, e quanto vale a
 ## posição de cada um: abrigado, em lugar mais alto, sob supressão, atacado por dois lados.
 func _odds(q: Cell, focus: Vector2, cs: Array) -> float:
@@ -834,7 +831,7 @@ func _hold(q: Cell, bots: Array, focus: Vector2) -> void:
 
 ## Depois de um contato ruim, com o esquadrão desfalcado, espera pelos seus em vez de voltar sozinho para cima do adversário.
 func _regroup(q: Cell) -> bool:
-	if game.holds(q.lead):
+	if game.holds(q.lead) or game.mode == "dominio":      # no Domínio, esperar custava bandeiras (medido)
 		return false
 	if not game.comes_back():            # na Eliminação ninguém volta: em minoria, deixa o adversário vir
 		return alive().size() * 4 < foe_up() * 3 and now() - q.shy_t < 60.0
