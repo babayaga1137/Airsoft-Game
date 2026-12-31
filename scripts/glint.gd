@@ -18,7 +18,7 @@ void vertex() {
 	vec3 to = normalize((INV_VIEW_MATRIX * vec4(-c, 0.0)).xyz);
 	g = k * smoothstep(near, far, d) * smoothstep(none, full, dot(to, fwd));
 	// por uma lente de aumento cresce menos do que o resto, para não tapar o alvo
-	float s = 0.055 * pow(1.0 / (abs(PROJECTION_MATRIX[1][1]) * 0.7), 0.55) * (0.6 + 0.4 * g);
+	float s = 0.043 * pow(1.0 / (abs(PROJECTION_MATRIX[1][1]) * 0.7), 0.55) * (0.6 + 0.4 * g);
 	// desenhado a 1,5 m de quem olha, na mesma direção: a arma na mão tapa, o cenário em volta da lente não corta
 	VERTEX = c / d * 1.5 + vec3(VERTEX.xy * 2.0, 0.0) * s * 1.5;
 }
@@ -26,7 +26,7 @@ void fragment() {
 	vec2 p = (UV - 0.5) * 2.0;
 	float r = length(p);
 	float beam = exp(-abs(p.y) * 38.0) * exp(-abs(p.x) * 3.2) + 0.6 * exp(-abs(p.x) * 38.0) * exp(-abs(p.y) * 5.0);
-	float o = 2.0 * exp(-r * r * 110.0) + 0.32 * exp(-r * 6.5) + 0.6 * beam;
+	float o = 1.4 * exp(-r * r * 110.0) + 0.22 * exp(-r * 6.5) + 0.42 * beam;
 	o *= smoothstep(1.0, 0.6, r) * (0.88 + 0.12 * sin(TIME * 9.0));
 	ALBEDO = vec3(1.0, 0.97, 0.88) * o * g;
 }"""
