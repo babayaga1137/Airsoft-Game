@@ -14,7 +14,7 @@ func ray(a, b): return get_viewport().get_world_3d().direct_space_state.intersec
 ## mapa com os tipos pedidos nos pontos: procura uma semente
 func open(kinds: Array, size := "medio", bots := [2, 3]):
 	for s in range(1, 400):
-		seed(s); var t = World.new(); t.mode = "mata"; t.map_seed = s; t._hills.seed = s; t._hills.frequency = 0.012; t._plan({"map": size})
+		seed(s); var t = World.new(); t.mode = "mata"; t.map_seed = s; t._hills.seed = s; t._hills.frequency = 0.012; t._plan({"map": size, "mode": m.setup.cfg.mode})
 		var hit = t.flags[1].kind == kinds[0] and (kinds.size() < 2 or t.flags[0].kind == kinds[1]); t.free()
 		if hit:
 			var cc = m.setup.cfg.duplicate(); cc.skill = "Veterano"; cc.merge({"allies": bots[0], "foes": bots[1], "cls": "assault", "map": size, "seed": s}, true); m.start("mata", cc); await w(6); return s

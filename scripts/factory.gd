@@ -71,6 +71,9 @@ func plan(opt: Dictionary) -> void:
 	_split()
 	var side := hall.rect()
 	var bx := roundi(randf_range(-0.4, 0.4) * lim)
+	var three: bool = opt.get("mode", "") == "dominio"
+	if three:                        # base no meio da borda, como na cidade
+		bx = 0
 	var base := Vector2(bx, lim - 8)
 	world.bases = [base, -base]
 	for s: float in [1.0, -1.0]:
@@ -82,13 +85,25 @@ func plan(opt: Dictionary) -> void:
 	if near.is_empty():
 		near = lots.filter(func(q: Array) -> bool: return q[1] == "" and absf(q[0].get_center().x) > lim * 0.35 and q[0].get_center().y < lim * 0.5)
 	var site: Array = near.pick_random()
-	site[1] = "ponto"
 	var at: Vector2 = site[0].get_center().round()
+	var c := -at
+	if three:
+		var free := lots.filter(func(q: Array) -> bool:
+			var m: Vector2 = q[0].get_center()
+			return q[1] == "" and m.y > 1.0 and absf(m.x) > lim * 0.2 and minf(q[0].size.x, q[0].size.y) > 12.0 \
+				and m.distance_to(base) >= ZONE + Match.FLAG_R + 3.0 and m.length() >= 32.0 and m.distance_to(base) < m.distance_to(-base) * 0.8 and m.distance_to(base) < base.length() - 1.0)
+		if not free.is_empty():
+			site = free.pick_random()
+			at = site[0].get_center().round()
+			c = Vector2(at.x, -at.y)
+			for q in lots:               # a cópia de C, do lado do Azul, ocupa o lote refletido
+				if q[0].has_point(-c):
+					q[1] = "ponto"
+	site[1] = "ponto"
 	var kind: String = YARDS.keys().pick_random()
-	world.flags = [{"id": "A", "name": YARDS[kind], "kind": kind, "pos": at}, {"id": "B", "name": "Galpão", "kind": "galpao", "pos": Vector2.ZERO}, {"id": "C", "name": YARDS[kind], "kind": kind, "pos": -at}]
-	for f in world.flags:
-		f.turn = 0.0
-		f.pole = f.pos + Vector2(0, -1.3) * (-1.0 if f.id == "C" else 1.0)
+	world.set_flags([at, Vector2.ZERO, c], [YARDS[kind], "Galpão"], [kind, "galpao"])
+	for f in world.sites:
+		f.pole = f.pos + Vector2(0, -1.3) * (-1.0 if f.get("id", "") == "C" else 1.0)
 	_kinds()
 	_doors.append_array(hall.doors())
 	_inside()
@@ -96,7 +111,10 @@ func plan(opt: Dictionary) -> void:
 	for q in lots:
 		if q[1] == "predio":
 			_raise_in(q[0])
-	_yard(kind, at)
+	var turn := randi() % 4
+	_yard(kind, at, turn)
+	if c != -at:
+		_yard(kind, -c, turn)
 	_spawn(base)
 	_streets()
 	for q in lots:
@@ -277,12 +295,11 @@ func _inside() -> void:
 	_drop(INSIDE[theme], r, roundi(r.get_area() / 24.0), keep)
 
 ## Objetos fixos de cada ponto lateral, girados por sorteio.
-func _yard(kind: String, at: Vector2) -> void:
+func _yard(kind: String, at: Vector2, turn: int) -> void:
 	var h: Array = {"silos": [["tambores", 0, 0, 0], ["silo", -5, -3, 0], ["silo", 5, 3, 0], ["tanque", 4, -4.4, 0], ["sacos", -4.6, 3.4, 0], ["jersey", 0, 5.4, 0]],
 		"carga": [["caixotes", 0, 0, 0], ["conteiner", -5, -3.6, 0], ["conteiner", 5, 3.6, 0], ["jersey", 4, -3, 1], ["paletes", -4.2, 2.8, 0], ["bobina", 0.6, 5.2, 0]],
 		"sucata": [["monte", 0, 0, 0], ["queimado", -4.6, -3.4, 0], ["queimado", 4.6, 3.6, 0], ["cacamba", 4.4, -3.4, 0], ["escombro", -4.8, 3.2, 1], ["pneus", 0.4, 5.2, 0]],
 		"caldeira": [["tambores", 0, 0, 0], ["chamine", -5, -3.6, 0], ["tanque", 4.4, 4, 0], ["maquina", 4.6, -3.2, 1], ["maquina", -4.8, 3, 0], ["monte", 0.2, 5.4, 0]]}[kind]
-	var turn := randi() % 4
 	for q in h:
 		_put(q[0], at + Vector2(q[1], q[2]).rotated(-turn * PI * 0.5), (q[3] + turn) * PI * 0.5)
 

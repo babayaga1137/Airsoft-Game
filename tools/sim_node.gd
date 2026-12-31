@@ -51,7 +51,7 @@ func _ready() -> void:
 	var air := Air.new(); air.shelter = 0.35; air.refresh()
 	var bbs := BBManager.new(); bbs.air = air; add_child(bbs)
 	var sfx := Sfx.new(); add_child(sfx)
-	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]), {"map": a[5] if a.size() > 5 else "", "wood": a[6] if a.size() > 6 else "", "place": a[7] if a.size() > 7 else "", "weather": a[8] if a.size() > 8 else "nublado"})
+	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]), {"map": a[5] if a.size() > 5 else "", "wood": a[6] if a.size() > 6 else "", "place": a[7] if a.size() > 7 else "", "weather": a[8] if a.size() > 8 else "nublado", "mode": a[0]})
 	g = Match.new(); add_child(g)
 	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": float(a[3]) / 60.0 if a[0] == "posse" else 30.0})
 	if g.mode == "dominio": w.add_flags()

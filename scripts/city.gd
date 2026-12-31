@@ -2,7 +2,7 @@ class_name City
 extends RefCounted
 ## Cenário "cidade": bairro do Oriente Médio, plano, de ruas estreitas e casas de até dois andares.
 ## Ruas nos dois sentidos formam quadras; a metade z < 0 é a outra girada 180 graus.
-## Um cenário novo segue o mesmo contrato: plan() preenche half, bases, flags e builds do World; raise() desenha o resto.
+## Um cenário novo segue o mesmo contrato: plan() preenche half, bases, flags (World.set_flags) e builds do World; raise() desenha o resto.
 
 const BLOCKS := {"pequeno": 3, "medio": 4, "grande": 5, "enorme": 6}      ## faixas de casas entre o centro e o spawn
 const WIDTHS := [4, 4, 4, 3]         ## larguras de rua, m: na de 4 estaciona um carro; a de 3 é viela, só com objetos pequenos
@@ -115,6 +115,9 @@ func plan(opt: Dictionary) -> void:
 			break
 	var mids: Array = cols.slice(0, -1).map(func(q: Array) -> int: return q[0] + q[1] / 2)
 	var bx: int = ([0] + mids.filter(func(q: int) -> bool: return q < lim * 0.5)).pick_random() * (1 if randf() < 0.5 else -1)
+	var three: bool = opt.get("mode", "") == "dominio"
+	if three:                        # base no meio da borda: o reflexo de cada ponto fica à mesma distância da outra base
+		bx = 0
 	var b := Vector2(bx, rows[n] + 6)
 	world.bases = [b, -b]
 	# pontos: um no centro e um para cada lado, na faixa do meio ou na primeira quadra
@@ -124,17 +127,26 @@ func plan(opt: Dictionary) -> void:
 	var a := Vector2(ax, 0 if mid else rows[0] + ROW / 2)
 	var kinds := SITES.keys()
 	kinds.shuffle()
-	world.flags = [{"id": "A", "name": SITES[kinds[0]], "kind": kinds[0], "pos": a}, {"id": "B", "name": SITES[kinds[1]], "kind": kinds[1], "pos": Vector2.ZERO},
-		{"id": "C", "name": SITES[kinds[0]], "kind": kinds[0], "pos": -a}]
-	for f in world.flags:
-		f.turn = 0.0
-		f.pole = f.pos + Vector2(0, -2.4 if f.kind == "praca" else -1.3) * (-1.0 if f.id == "C" else 1.0)
+	var spots := [a, Vector2.ZERO, -a]
+	if three:
+		var xs := [0]
+		for q: int in mids:
+			xs.append_array([q, -q])
+		var zs := []
+		for i in n:
+			zs.append(rows[i] + ROW / 2)
+		spots = _triangle(xs, zs, b, spots)
+	world.set_flags(spots, [SITES[kinds[0]], SITES[kinds[1]]], kinds)
+	for f in world.sites:
+		f.pole = f.pos + Vector2(0, -2.4 if f.kind == "praca" else -1.3) * (-1.0 if f.get("id", "") == "C" else 1.0)
 		var deep := MID if f.pos.y == 0.0 else ROW / 2
 		plazas.append([Rect2(f.pos - Vector2(10, deep), Vector2(20, deep * 2)), f.kind])
 	# quadras
-	_row(1, MID - 1, [[-10, 10], [ax - 10, ax + 10], [-ax - 10, -ax + 10]] if mid else [[-10, 10]])
+	var holes := func(z0: int) -> Array:           # trechos abertos da faixa cujo meio é z0
+		return world.sites.filter(func(f: Dictionary) -> bool: return int(f.pos.y) == z0).map(func(f: Dictionary) -> Array: return [int(f.pos.x) - 10, int(f.pos.x) + 10])
+	_row(1, MID - 1, holes.call(0))
 	for i in n:
-		_row(rows[i], ROW, [[ax - 10, ax + 10]] if i == 0 and not mid else [])
+		_row(rows[i], ROW, holes.call(rows[i] + ROW / 2))
 	_row(rows[n], ROW, [[bx - 13, bx + 13]])
 	plazas.append([Rect2(bx - 13, rows[n], 26, YARD), "spawn"])
 	plazas.append([Rect2(-bx - 13, -rows[n] - YARD, 26, YARD), "spawn"])
@@ -151,6 +163,24 @@ func plan(opt: Dictionary) -> void:
 	_sites()
 	_spawn(b)
 	_streets()
+
+## Domínio: A numa quadra do lado do Azul, C no reflexo dela e B na faixa do meio, nunca os três em linha.
+func _triangle(xs: Array, zs: Array, base: Vector2, old: Array) -> Array:
+	var by := {}                     # lugar de B -> opções para A
+	for t: int in xs:
+		if absf(t) > lim * 0.4:
+			continue
+		var m := Vector2(t, 0)
+		for x: int in xs:
+			for z: int in zs:
+				var p := Vector2(x, z)
+				if x != t and p.distance_to(base) >= ZONE + Match.FLAG_R + 3.0 and p.distance_to(m) >= 32.0 and p.distance_to(base) < p.distance_to(-base) * 0.8 and p.distance_to(base) < m.distance_to(base) - 3.0:
+					by[m] = by.get(m, []) + [p]
+	if by.is_empty():
+		return old
+	var b: Vector2 = by.keys().pick_random()
+	var a: Vector2 = by[b].pick_random()
+	return [a, b, Vector2(a.x, -a.y)]
 
 ## Preenche uma faixa de casas, menos os trechos abertos.
 func _row(z0: int, deep: int, holes: Array) -> void:
@@ -257,7 +287,7 @@ func _wedge(x: int, w: int, z0: int, deep: int, last: Array) -> void:
 
 # ---------- objetos ----------
 func _sites() -> void:
-	for f in world.flags.slice(0, 2):
+	for f in world.prime():
 		var deep: bool = f.pos.y == 0.0
 		var h := []
 		match f.kind:
