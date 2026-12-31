@@ -755,6 +755,13 @@ func _judge(q: Cell, focus: Vector2, cs: Array) -> void:
 		if game.maleta:
 			push -= 0.3      # ponto se faz com a maleta: ceder terreno custa mais
 			give *= 0.75
+	if game.mode == "dominio" and not mine:      # quem está atrás nas bandeiras precisa arriscar mais
+		var lead := 0
+		for f: Dictionary in game.flags:
+			lead += 1 if f.owner == id else (-1 if f.owner >= 0 else 0)
+		if lead < 0:
+			push -= 0.3
+			give *= 0.8
 	var was := q.mood
 	match q.mood:
 		"avançar":

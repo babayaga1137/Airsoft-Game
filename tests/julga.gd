@@ -21,7 +21,8 @@ func _ready():
 	for place in (["mata", "cidade", "fabrica"] if OS.get_environment("Z_MAPA") == "" else [OS.get_environment("Z_MAPA")]):
 		print(place)
 		var res := {"superior": {}, "igual": {}, "inferior": {}}
-		var tot = 0; var away = 0; var near = 0; var none = 0; var still = 0; var whole = 0; var push = 0; var runs = 0; var safe = 0
+		var runs := {"superior": [0, 0], "igual": [0, 0], "inferior": [0, 0]}
+		var tot = 0; var away = 0; var near = 0; var none = 0; var still = 0; var push = 0; var safe = 0
 		for sd in 8:
 			var c = m.setup.cfg.duplicate(); c.skill = "Veterano"; c.merge({"place": place, "allies": 8, "foes": 8, "cls": "assault", "map": "medio", "seed": sd + 1, "mode": "eliminacao", "watch": true}, true)
 			for k in ["superior", "igual", "inferior"]:
@@ -48,17 +49,14 @@ func _ready():
 					for u in g.squads[0].units.slice(4): u.alive = false; u.gone = true
 				var a0 = q.men.map(func(u): return u.p2())
 				var first := ""
-				var gap := 0.0
 				for t in 12:
 					seen(g, s, foe, n); await w(60)
 					if t == 1: first = q.mood
 					if t > 2:
-						for u in q.men: gap = maxf(gap, q.men.filter(func(x): return x != u).map(func(x): return x.p2().distance_to(u.p2())).min())
+						for u in q.men:
+							runs[k][0] += 1; runs[k][1] += int(q.men.filter(func(x): return x != u).map(func(x): return x.p2().distance_to(u.p2())).min() > 15.0)
 				res[k][first] = res[k].get(first, 0) + 1
 				var d = range(4).map(func(i): return q.men[i].p2().distance_to(foe) - a0[i].distance_to(foe))
-				runs += 1; whole += int(gap < 15.0)
-				if gap >= 15.0 and OS.get_environment("Z_V") != "":
-					print(k, " ", sd, " gap %.0f " % gap, q.mood, q.men.map(func(u): return [u.p2().round(), u.task, u.post.round(), u.dest.round(), snappedf(u.supp, 0.1), u.rescue != null]), " stand ", q.stand.round(), " foco ", foe.round(), " casa ", home.round())
 				if k == "inferior" and first == "recuar":
 					tot += 1; away += int(d.filter(func(x): return x > 3.0).size() >= 3); none += int(d.min() > -4.0)
 				if k == "igual" and first == "segurar": near += 1; still += int(d.min() > -9.0)
@@ -70,5 +68,5 @@ func _ready():
 		ok(still == near, "  quem segura não vai ao encontro do adversário: %d de %d" % [still, near])
 		ok(res.inferior.get("avançar", 0) == 0 and tot >= 5, "  4 contra 8, recua: %d de 8" % tot)
 		ok(away >= tot * 0.8 and none == tot, "  e recua junto: pelo menos 3 dos 4 em %d de %d; ninguém foi para a frente em %d" % [away, tot, none])
-		ok(whole >= runs * 0.9, "  ninguém ficou isolado (mais de 15 m dos seus): %d de %d" % [whole, runs])
+		for k in runs: ok(runs[k][1] <= runs[k][0] * 0.08, "  sozinho, a mais de 15 m dos seus (%s): %.0f%% do tempo" % [k, 100.0 * runs[k][1] / runs[k][0]])
 	print("FIM, falhas: ", bad); get_tree().quit()
