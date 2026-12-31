@@ -195,13 +195,7 @@ func _draw() -> void:
 		# retículo colimado: fica no eixo da mira. Anel de 65 MOA e ponto central, em tamanho real
 		if player.reload_t <= 0.0 and player.gun.position.distance_to(player.aim_pos()) < 0.012:
 			var m := size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5) * 1e-3
-			var q := 9.45 * m
-			var red := Color(1.0, 0.16, 0.10, 0.95)
-			draw_arc(c, q, 0, TAU, 40, Color(1.0, 0.16, 0.10, 0.25), 4.0, true)
-			draw_arc(c, q, 0, TAU, 40, red, 1.6, true)
-			for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-				draw_line(c + d * q, c + d * q * 1.35, red, 1.6)
-			draw_circle(c, 1.7, red)
+			Reticle.holo(self, c, m, player.parts)
 		return
 	if not player.scope_on() or player.reload_t > 0.0 or player.cam.is_position_behind(player.lens.global_position):
 		return                       # mira de ferro: quem manda é a arma na tela
@@ -210,26 +204,9 @@ func _draw() -> void:
 	if c.distance_to(size * 0.5) > size.y * 0.1:
 		return
 	var away := -player.cam.to_local(player.lens.global_position).z
-	var r: float = size.y * 0.5 * Kit.LENS[player.wep] / away / tan(deg_to_rad(player.cam.fov) * 0.5) * 0.97
+	var r: float = size.y * 0.5 * player.lens_r / away / tan(deg_to_rad(player.cam.fov) * 0.5) * 0.97
 	var px := r / 0.97 / tan(deg_to_rad(player.lens_cam.fov) * 0.5) * 1e-3
-	var k := Color(0, 0, 0, 0.9)
-	draw_line(c + Vector2(-r, 0), c + Vector2(-0.3 * px, 0), k, 1.2)
-	draw_line(c + Vector2(r, 0), c + Vector2(0.3 * px, 0), k, 1.2)
-	draw_line(c + Vector2(0, -r), c + Vector2(0, -0.3 * px), k, 1.2)
-	draw_line(c + Vector2(0, r), c + Vector2(0, 0.3 * px), k, 1.2)
-	draw_circle(c, maxf(1.4, 0.05 * px), Color(0.9, 0.1, 0.05))
-	var every := 1 if px > 9 else (5 if px > 2.4 else 10)
-	var n := int(r / px)
-	var font := get_theme_default_font()
-	for i in range(every, n, every):
-		var big := i % (5 * every) == 0
-		var t := 9.0 if big else 5.0
-		for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
-			var p := c + d * i * px
-			var o := Vector2(d.y, d.x) * t
-			draw_line(p - o, p + o, k, 1.2)
-			if big and d.y >= 0:
-				draw_string(font, p + (Vector2(12, 5) if d.y > 0 else Vector2(-5, 24)), str(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, k)
+	Reticle.scope(self, c, r, px, player.parts, get_theme_default_font())
 
 ## Fôlego para correr: cinza enquanto espera para voltar, vermelho quando acabou, apagado quando está cheio.
 func _stamina() -> void:

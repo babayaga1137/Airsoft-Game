@@ -21,6 +21,9 @@ var setup := SetupPanel.new()
 var net := Net.new()
 var room := RoomPanel.new()
 var hop := HopPanel.new()
+var armory := Armory.new()       ## peças de cada arma
+var _rack_rev := 0
+var _rack_back := "menu"        ## de onde a tela de peças foi aberta
 var troca := ClassPick.new()     ## eliminado escolhe a classe da volta
 var assumir := TakeBot.new()    ## Eliminação: eliminado assume um bot do time
 var _look := false               ## a câmera já deixou quem o eliminou e mostra o bot
@@ -70,6 +73,7 @@ func _ready() -> void:
 	net.class_denied.connect(func() -> void: hud.say(CLASS_TAKEN, 2.5))
 	if not _load():
 		Roster.apply(gun, "sniper")
+		Parts.apply(gun, "sniper", Parts.chosen("sniper"))
 		gun.set_hop(Solver.auto_hop(gun, air.calm()))
 	panel.sync()
 	panel.refresh()
@@ -80,6 +84,11 @@ func _ready() -> void:
 	add_child(net)
 	setup.visible = false
 	ui.add_child(setup)
+	armory.visible = false
+	ui.add_child(armory)
+	armory.changed.connect(_refit)
+	armory.closed.connect(_close_armory)
+	setup.customize.connect(func(c: String) -> void: _open_armory(c, "setup"))
 	if pad:
 		ui.add_child(pad)
 		ui.move_child(pad, hud.get_index() + 1)
@@ -137,7 +146,7 @@ func _scale_ui() -> void:
 		return
 	var w: Variant = JavaScriptBridge.get_interface("window")
 	var k := float(w.innerHeight) / 810.0
-	var full := setup.visible or panel.visible or lab and lab.visible
+	var full := setup.visible or armory.visible or panel.visible or lab and lab.visible
 	get_window().content_scale_factor = 1.0 if full else clampf(0.64 / maxf(k, 0.1), 1.0, 1.36)
 
 func _build_menu() -> void:
@@ -162,6 +171,7 @@ func _build_menu() -> void:
 			["Partida", _open_setup],
 			["Jogar com amigos (sala com código)", _open_room],
 			["Laboratório de balística", _open_lab],
+			[CUSTOM, func() -> void: _open_armory(player.cls if game else player.wep, "menu")],
 			["Escolher arma, hop e ar do estande", func() -> void: _show_menu(false); _toggle_panel()],
 			["Sair da sala", func() -> void: net.leave(); setup.set_room(false); start("estande"); _show_menu(true)],
 			["Sair", func() -> void: _save(); get_tree().quit()]]:
@@ -266,11 +276,50 @@ func _show_menu(on: bool) -> void:
 		if b is CheckButton:
 			continue
 		var leave := b.text == "Sair da sala"
-		b.visible = (leave or b.text == "Continuar") if net.role != "" else not leave
+		b.visible = (leave or b.text in ["Continuar", CUSTOM]) if net.role != "" else not leave
 		if b.text == "Continuar":
 			b.visible = not over
 	again.visible = over and game != null and net.role == ""
 	_update_active()
+
+const CUSTOM := "Customizar armas"
+
+func _open_armory(w: String, from: String) -> void:
+	_rack_back = from
+	_rack_rev = Parts.rev
+	menu.visible = false
+	setup.visible = false
+	hud.visible = false
+	armory.open(w)
+	_update_active()
+
+func _close_armory() -> void:
+	armory.visible = false
+	if _rack_back == "setup" and game == null:
+		setup.visible = true
+		if setup.room:                   # os outros da sala veem as peças
+			setup.pick_changed.emit(setup.cfg.cls, setup.team)
+		setup.pick(setup.cfg.cls)
+		_update_active()
+		return
+	if mode == "estande" and armory.wep != player.wep:      # sai com a arma mexida na mão, pronta para testar
+		panel.apply_preset(Roster.info(armory.wep).preset)
+		player.refit()
+	hud.visible = true
+	_show_menu(not over or net.role == "")
+	if game and not over and Parts.rev != _rack_rev:
+		hud.say("As peças novas valem na sua próxima vida ou partida", 4)
+
+## Peça trocada: no estande vale na hora.
+func _refit(w: String) -> void:
+	if Roster.of(gun.name) != w:
+		return
+	Parts.apply(gun, w, Parts.chosen(w))
+	gun.zero_elev = Solver.elevation_for(gun, air.calm(), gun.zero_dist)
+	panel.sync()
+	panel.refresh()
+	if game == null:
+		player.refit()
 
 func _open_lab() -> void:
 	if lab == null:
@@ -326,7 +375,7 @@ func _toggle_panel() -> void:
 	_update_active()
 
 func _update_active() -> void:
-	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not room.visible and not hop.visible
+	var free := not menu.visible and not panel.visible and not (lab and lab.visible) and not setup.visible and not armory.visible and not room.visible and not hop.visible
 	player.active = free and not over and (player.alive or player.down)
 	hud.covered = hop.visible
 	if pad == null:
@@ -348,6 +397,7 @@ func start(m: String, cfg := {}) -> void:
 		_air_keep = null
 		air.refresh()
 	hop.visible = false
+	armory.visible = false
 	mode = m
 	over = false
 	if m == "mata":
@@ -476,6 +526,7 @@ func _wire_room() -> void:
 		setup.set_room(false)
 		setup.visible = false
 		menu.visible = false
+		armory.visible = false
 		hud.visible = false
 		room.visible = true
 		room.busy("")
@@ -744,7 +795,11 @@ func _input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_MIDDLE and game and player.active:
 		_ping()
 		return
-	if (lab and lab.visible) or setup.visible or room.visible or not (ev is InputEventKey and ev.pressed and not ev.echo):
+	if armory.visible and ev is InputEventKey and ev.pressed and ev.physical_keycode == KEY_ESCAPE:
+		_close_armory()
+		get_viewport().set_input_as_handled()
+		return
+	if (lab and lab.visible) or setup.visible or armory.visible or room.visible or not (ev is InputEventKey and ev.pressed and not ev.echo):
 		return
 	match ev.physical_keycode:
 		KEY_TAB:
@@ -865,7 +920,7 @@ func _process(_dt: float) -> void:
 	troca.player = player
 	troca.visible = game != null and hud.visible and not menu.visible and game.can_pick(player)
 	_pick_bot()
-	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not room.visible and not (lab and lab.visible):
+	if game and (player.alive or player.down) and not player.active and not over and not menu.visible and not setup.visible and not armory.visible and not room.visible and not (lab and lab.visible):
 		_update_active()
 	if OS.has_feature("web") and pad == null:
 		_web_mouse(_dt)
@@ -913,7 +968,9 @@ func _load() -> bool:
 	var c := ConfigFile.new()
 	if c.load("user://ajustes.cfg") != OK:
 		return false
-	Roster.apply(gun, Roster.of(str(c.get_value("replica", "name", ""))))
+	var w := Roster.of(str(c.get_value("replica", "name", "")))
+	Roster.apply(gun, w)
+	Parts.apply(gun, w, Parts.chosen(w))
 	gun.set_hop(clampf(float(c.get_value("replica", "hop", 0.5)), 0.0, 1.0))
 	gun.zero_elev = Solver.elevation_for(gun, air.calm(), gun.zero_dist)
 	for k in Air.KEYS:

@@ -141,6 +141,7 @@ func apply_preset(n: String) -> void:
 	for k in PRESETS[n]:
 		l.set(k, PRESETS[n][k])
 	l.axis_tilt = 0.0
+	Parts.apply(l, Roster.of(n), Parts.chosen(Roster.of(n)))
 	l.set_hop(Solver.auto_hop(l, air.calm()))
 	sync()
 	refresh()

@@ -114,7 +114,7 @@ static func make_plan(cfg: Dictionary, humans: Array) -> Array:
 		for h in humans:
 			if int(h.team) == t:
 				taken.append(h.cls)
-				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer, "fit": h.get("fit", "")})
+				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer, "fit": h.get("fit", ""), "pecas": h.get("pecas", {})})
 		var bots := mini(int(cfg.allies if t == 0 else cfg.foes), 12 - taken.size())
 		var skill := str(cfg.get("skill", ""))
 		var hard := range(bots)
@@ -211,6 +211,8 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 			k.hard = d.get("hard", false) == true
 			k.nick = d.nick
 			k.fit = str(d.get("fit", ""))
+			if d.has("pecas"):
+				k.looks = Parts.clean_looks(d.pecas)
 			k.puppet = client or d.peer != ""
 			k.process_mode = Node.PROCESS_MODE_PAUSABLE
 			add_child(k)

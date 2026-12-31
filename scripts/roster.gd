@@ -7,16 +7,16 @@ extends RefCounted
 const ORDER := ["assault", "dmr", "support", "sniper"]
 ## spare: carregadores extras; last: BBs do último deles, quando o total não dá carregadores cheios.
 const CLASSES := {
-	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "holo", "zoom": [1.25, 1.25],
+	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A",
 		"reload": 2.4, "spare": 16, "last": 40, "speed": 1.20, "shake": 1.0, "range": [12.0, 40.0], "limit": 99,
 		"group": "40 cm a 30 m", "text": "A classe mais rápida e a única com granadas de BBs, duas por vida. Forte até uns 40 m. Avança e flanqueia."},
-	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 4.0],
+	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D",
 		"reload": 2.8, "spare": 17, "last": 5, "speed": 1.0, "shake": 1.3, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
-	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S", "optic": "none", "zoom": [1.2, 1.2],
+	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S",
 		"reload": 6.5, "spare": 2, "speed": 0.70, "shake": 1.3, "range": [15.0, 45.0], "limit": 1,
 		"group": "150 cm a 30 m", "text": "Automática: segura o gatilho e prende o adversário no abrigo. Espalha mais do que acerta e não tem mira: aponta com o corpo. Duas granadas de fumaça por vida, para esconder o time. Sem pistola. A classe mais lenta. Um por equipe."},
-	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N", "optic": "scope", "zoom": [6.0, 10.0],
+	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N",
 		"reload": 3.2, "spare": 9, "last": 16, "speed": 0.85, "shake": 1.8, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
 }
@@ -34,7 +34,7 @@ const PRESETS := {
 }
 ## Composição automática dos bots, em ordem de entrada.
 ## Secundária de todas as classes, menos o Support. Energia típica de GBB (limite comum: 1,1 J).
-const PISTOL := {"title": "Pistola", "gun": "GBB", "preset": "Pistola (GBB)", "letter": "P", "optic": "iron", "zoom": [1.15, 1.15],
+const PISTOL := {"title": "Pistola", "gun": "GBB", "preset": "Pistola (GBB)", "letter": "P",
 	"reload": 1.8, "spare": 3, "speed": 1.0, "shake": 1.0, "range": [0.0, 24.0], "limit": 99, "group": "50 cm a 20 m", "text": "Secundária para perto."}
 const WEAPONS := ["assault", "dmr", "support", "sniper", "pistol"]
 const FILL := ["assault", "support", "dmr", "assault", "sniper", "assault", "dmr", "assault", "assault", "sniper", "assault", "dmr"]

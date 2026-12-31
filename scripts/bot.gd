@@ -26,6 +26,7 @@ var nick := ""
 var level := 0.0                ## habilidade: -1 Recruta, 0 Veterano, 1 Elite; na Realista, cada um tem a sua
 var hard := false               ## highlander: não acusa o hit (Match.body_hit)
 var fit := ""                   ## roupa
+var looks := {}                 ## peças das armas de quem joga de outra máquina (Parts); bots usam as de fábrica
 
 # estado comum a Player e Bot
 var alive := true
@@ -165,7 +166,7 @@ func _ready() -> void:
 	_col.shape = _cap
 	_col.position.y = 0.88
 	add_child(_col)
-	_body = Kit.soldier(self, cls, Match.COLORS[team], Wear.valid(cls, fit))
+	_body = Kit.soldier(self, cls, Match.COLORS[team], Wear.valid(cls, fit), looks)
 	_think = randf() * 0.2
 	ammo = gun.mag
 	nades = Nade.count(cls)
@@ -1782,7 +1783,7 @@ func become(c: String, f: String) -> void:
 	gun = guns[c]
 	table = tables[c]
 	(_body.body as Node3D).queue_free()
-	_body = Kit.soldier(self, cls, Match.COLORS[team], fit)
+	_body = Kit.soldier(self, cls, Match.COLORS[team], fit, looks)
 
 func revive(p: Vector2) -> void:
 	if Match.FALLS_RESET:

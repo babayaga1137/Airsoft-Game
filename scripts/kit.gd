@@ -13,8 +13,11 @@ const TIP := Color("ff6a13")          ## ponta laranja, exigida em réplicas no 
 static var _mat: StandardMaterial3D
 
 var st := SurfaceTool.new()
+static var _paint := {}               ## cor de fábrica -> pintura, enquanto uma arma é montada
+var paint := {}
 
 func _init() -> void:
+	paint = _paint
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 static func mat() -> StandardMaterial3D:
@@ -26,6 +29,8 @@ static func mat() -> StandardMaterial3D:
 
 func tri(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
 	var n := (c - a).cross(b - a).normalized()
+	if not paint.is_empty():
+		col = paint.get(col, col)
 	st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a))
 	for v in [a, b, c]:
 		st.set_normal(n)
@@ -105,15 +110,91 @@ func node(parent: Node3D = null, nm := "", shadow := true) -> MeshInstance3D:
 
 # ---------- armas ----------
 ## Nó com a arma; filhos "mag", "bolt", "slide" e "lid" são móveis (Recarga). Origem no gatilho.
-static func gun(cls: String, shadow := true) -> Node3D:
+## look: peças escolhidas (Parts); vazio é a de fábrica.
+static func gun(cls: String, shadow := true, look := {}) -> Node3D:
 	var n := Node3D.new()
+	look = Parts.stock(cls) if look.is_empty() else look
+	_paint = _colors(look.tinta)
 	match cls:
-		"assault": _m4(n, shadow)
-		"dmr": _sr25(n, shadow)
+		"assault": _m4(n, shadow, look)
+		"dmr": _sr25(n, shadow, look)
 		"support": _m249(n, shadow)
-		"pistol": _pistol(n, shadow)
-		_: _m24(n, shadow)
+		"pistol": _pistol(n, shadow, look)
+		_: _m24(n, shadow, look)
+	_paint = {}
 	return n
+
+## Pintura: cada peça de plástico ou alumínio recebe a cor, mais clara ou mais escura como era. Aço, ponta laranja e miras ficam.
+static func _colors(id: String) -> Dictionary:
+	var to: Color = {"preto": Color("34373a"), "tan": TAN, "verde": Color("5a5f40"), "cinza": Color("767c80")}.get(id, Color.BLACK)
+	var o := {}
+	if id == "fabrica":
+		return o
+	for c: Color in [BLACK, Color("2d3033"), Color("303336"), Color("2f3234"), Color("3b3f42"), Color("4a4d50")]:
+		o[c] = to * (1.0 + (c.v - BLACK.v) * 1.5)
+		o[c].a = 1.0
+	o[OLIVE] = to
+	o[Color("454830")] = to.darkened(0.15)
+	return o
+
+## Miras, sem a pintura da arma. `add` é o que passa do lugar de fábrica em altura.
+static func _optic(k: Kit, w: String, look: Dictionary) -> void:
+	var keep := k.paint
+	k.paint = {}
+	var s := Parts.sight(w, look)
+	var up := Parts.rise(w, look)
+	var top: float = Parts.GUNS[w].get("rail", 0.0)
+	match look.mira:
+		"holo": _holo(k, s[1] - 0.024, up, top)
+		"dot": _dot(k, s[0], s[1], top)
+		"ferro": _irons(k, w, s)
+		"lpvo", "luneta4", "luneta9", "luneta10":
+			var q: Dictionary = Parts.SIGHTS[look.mira]
+			_scope(k, s[0], s[1] - 0.08 - q.len, s[1] - 0.08, q.r, look.mira == "lpvo")
+	k.paint = keep
+
+## Holográfica: janela retangular com capa e corpo da bateria.
+static func _holo(k: Kit, z: float, up: float, top: float) -> void:
+	k.box(Vector3(0.034, 0.016, 0.092), Vector3(0, 0.056 + up, z - 0.005), BLACK)
+	if up > 0.0:
+		k.box(Vector3(0.026, up + 0.004, 0.07), Vector3(0, top + up * 0.5, z - 0.005), Color("3f4346"))
+	k.prof([[z - 0.055, 0.064 + up], [z - 0.055, 0.078 + up], [z - 0.03, 0.078 + up], [z - 0.022, 0.064 + up]], 0.030, Color("3f4346"))
+	for x in [-0.0215, 0.0215]:
+		k.prof([[z - 0.018, 0.05 + up], [z - 0.018, 0.098 + up], [z + 0.022, 0.108 + up], [z + 0.026, 0.108 + up], [z + 0.026, 0.05 + up]], 0.003, BLACK, x)
+	k.box(Vector3(0.046, 0.003, 0.012), Vector3(0, 0.107 + up, z + 0.021), BLACK)
+	k.box(Vector3(0.046, 0.003, 0.034), Vector3(0, 0.1025 + up, z), BLACK, Basis(Vector3.RIGHT, -0.25))
+	for x in [-0.010, 0.010]:
+		k.box(Vector3(0.010, 0.005, 0.002), Vector3(x, 0.0565 + up, z + 0.0415), STEEL)
+
+## Red dot de tubo curto; z é a borda de trás.
+static func _dot(k: Kit, y: float, z: float, top: float) -> void:
+	k.ring(0.0125, 0.0155, 0.044, Vector3(0, y, z - 0.022), BLACK, 28)
+	k.ring(0.0125, 0.0168, 0.006, Vector3(0, y, z - 0.003), Color("3f4346"), 28)
+	k.ring(0.0125, 0.0168, 0.006, Vector3(0, y, z - 0.041), Color("3f4346"), 28)
+	k.cyl(0.008, 0.008, Vector3(0.013, y, z - 0.022), Vector3(0.024, y, z - 0.022), BLACK, 12)
+	k.box(Vector3(0.018, y - 0.0145 - top, 0.034), Vector3(0, (y - 0.0145 + top) * 0.5, z - 0.022), BLACK)
+	k.box(Vector3(0.026, 0.008, 0.038), Vector3(0, top + 0.003, z - 0.022), Color("3f4346"))
+	k.box(Vector3(0.008, 0.006, 0.012), Vector3(0.016, top + 0.003, z - 0.022), STEEL)
+
+## Alça com furo e massa com abas, sobre o trilho.
+static func _irons(k: Kit, w: String, s: Array) -> void:
+	var top: float = Parts.GUNS[w].rail
+	var front := -0.31 if w == "assault" else -0.405
+	k.box(Vector3(0.026, 0.010, 0.022), Vector3(0, top + 0.004, s[1]), BLACK)
+	k.box(Vector3(0.012, s[0] - 0.008 - top, 0.006), Vector3(0, (s[0] - 0.008 + top) * 0.5, s[1]), BLACK)
+	k.ring(0.0052, 0.0092, 0.005, Vector3(0, s[0], s[1]), BLACK, 24)
+	k.box(Vector3(0.022, 0.012, 0.022), Vector3(0, top + 0.004, front), BLACK)
+	_front(k, top + 0.010, s[0], front, 0.012)
+
+## Janela pequena no ferrolho da pistola.
+static func _mini(k: Kit, y: float, z: float) -> void:
+	var keep := k.paint
+	k.paint = {}
+	k.box(Vector3(0.024, 0.009, 0.040), Vector3(0, 0.0265, z - 0.012), BLACK)
+	for x in [-0.0135, 0.0135]:
+		k.box(Vector3(0.0022, 0.022, 0.008), Vector3(x, y - 0.001, z), BLACK)
+	k.box(Vector3(0.0292, 0.0022, 0.008), Vector3(0, y + 0.0105, z), BLACK)
+	k.paint = keep
 
 static func muzzle_z(cls: String) -> float:
 	return {"assault": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80, "pistol": -0.17}[cls]
@@ -128,23 +209,20 @@ static func _front(k: Kit, y0: float, y1: float, z: float, wing: float) -> void:
 	for x in [-wing, wing]:
 		k.box(Vector3(0.003, y1 - y0 + 0.007, 0.012), Vector3(x, (y0 + y1) * 0.5 + 0.0035, z), BLACK)
 
-## Onde fica a linha de mira: altura, z da peça de trás e distância dela até o olho.
-const SIGHT := {"assault": [0.084, 0.024, 0.15], "support": [0.112, 0.05, 0.17], "pistol": [0.031, 0.036, 0.42],
-	"dmr": [0.092, 0.14, 0.06], "sniper": [0.088, 0.15, 0.06]}
-const LENS := {"dmr": 0.0241, "sniper": 0.0227}      ## raio da lente ocular, m
 
 static func _grip(k: Kit, col: Color) -> void:
 	k.prof([[0.015, -0.03], [0.05, -0.03], [0.085, -0.125], [0.045, -0.13], [0.01, -0.05]], 0.026, col)
 	k.prof([[0.015, -0.032], [-0.055, -0.032], [-0.05, -0.062], [0.012, -0.064], [0.012, -0.057], [-0.044, -0.056], [-0.047, -0.038], [0.015, -0.038]], 0.01, col)
 	k.box(Vector3(0.006, 0.02, 0.006), Vector3(0, -0.043, -0.012), STEEL)
 
-static func _scope(k: Kit, y: float, z0: float, z1: float, r := 0.017) -> void:
+static func _scope(k: Kit, y: float, z0: float, z1: float, r := 0.017, straight := false) -> void:
 	k.cyl(r, r, Vector3(0, y, z0), Vector3(0, y, z1), BLACK, 28)
-	k.cyl(r, r * 1.6, Vector3(0, y, z0 + 0.0), Vector3(0, y, z0 - 0.05), BLACK, 28)
-	k.cyl(r * 1.6, r * 1.6, Vector3(0, y, z0 - 0.05), Vector3(0, y, z0 - 0.10), BLACK, 28)
+	var o := 1.0 if straight else 1.6      # LPVO: tubo reto, sem a campânula da frente
+	k.cyl(r, r * o, Vector3(0, y, z0 + 0.0), Vector3(0, y, z0 - 0.05), BLACK, 28)
+	k.cyl(r * o, r * o, Vector3(0, y, z0 - 0.05), Vector3(0, y, z0 - 0.10), BLACK, 28)
 	k.cyl(r, r * 1.55, Vector3(0, y, z1), Vector3(0, y, z1 + 0.04), BLACK, 28)
 	k.cyl(r * 1.55, r * 1.55, Vector3(0, y, z1 + 0.04), Vector3(0, y, z1 + 0.08), BLACK, 28)
-	k.cyl(r * 1.45, r * 1.45, Vector3(0, y, z0 - 0.1005), Vector3(0, y, z0 - 0.101), Color("2d5a7a"), 28)
+	k.cyl(r * (o - 0.15), r * (o - 0.15), Vector3(0, y, z0 - 0.1005), Vector3(0, y, z0 - 0.101), Color("2d5a7a"), 28)
 	var m := (z0 + z1) * 0.5
 	k.cyl(0.011, 0.011, Vector3(0, y, m), Vector3(0, y + r + 0.016, m), BLACK, 8)
 	k.cyl(0.011, 0.011, Vector3(0, y, m), Vector3(r + 0.016, y, m), BLACK, 8)
@@ -172,7 +250,7 @@ static func _ar(k: Kit, long: bool) -> void:
 static func _handle(k: Kit) -> void:
 	k.box(Vector3(0.045, 0.006, 0.016), Vector3(0, 0.039, 0.10), STEEL)
 
-static func _m4(n: Node3D, sh: bool) -> void:
+static func _m4(n: Node3D, sh: bool, look: Dictionary) -> void:
 	var k := Kit.new()
 	_ar(k, false)
 	_rail(k, -0.12, 0.09, 0.044)
@@ -181,7 +259,9 @@ static func _m4(n: Node3D, sh: bool) -> void:
 	_rail(k, -0.29, -0.12, 0.044)
 	for x in [-0.025, 0.025]:
 		k.box(Vector3(0.006, 0.018, 0.165), Vector3(x, 0.018, -0.205), BLACK)
-	k.prof([[-0.16, -0.006], [-0.185, -0.006], [-0.195, -0.085], [-0.168, -0.085]], 0.024, BLACK)  # punho frontal
+	match look.punho:                                                                     # punho frontal
+		"vertical": k.prof([[-0.16, -0.006], [-0.185, -0.006], [-0.195, -0.085], [-0.168, -0.085]], 0.024, BLACK)
+		"angular": k.prof([[-0.135, -0.004], [-0.262, -0.004], [-0.255, -0.016], [-0.205, -0.030], [-0.172, -0.048], [-0.158, -0.046]], 0.024, BLACK)
 	k.prof([[-0.295, 0.052], [-0.325, 0.052], [-0.33, 0.02], [-0.295, 0.0]], 0.016, BLACK)  # base da massa
 	k.cyl(0.009, 0.0085, Vector3(0, 0.018, -0.28), Vector3(0, 0.018, -0.47), STEEL)
 	k.cyl(0.0115, 0.0115, Vector3(0, 0.018, -0.465), Vector3(0, 0.018, -0.50), BLACK)
@@ -189,22 +269,15 @@ static func _m4(n: Node3D, sh: bool) -> void:
 	# tubo e coronha retrátil
 	k.cyl(0.015, 0.015, Vector3(0, 0.018, 0.10), Vector3(0, 0.018, 0.24), BLACK)
 	k.prof([[0.16, 0.038], [0.30, 0.04], [0.30, -0.10], [0.28, -0.10], [0.245, -0.012], [0.16, -0.008]], 0.034, BLACK)
-	# mira holográfica: janela retangular com capa e corpo da bateria
-	k.box(Vector3(0.034, 0.016, 0.092), Vector3(0, 0.056, -0.005), BLACK)
-	k.prof([[-0.055, 0.064], [-0.055, 0.078], [-0.03, 0.078], [-0.022, 0.064]], 0.030, Color("3f4346"))
-	for x in [-0.0215, 0.0215]:
-		k.prof([[-0.018, 0.05], [-0.018, 0.098], [0.022, 0.108], [0.026, 0.108], [0.026, 0.05]], 0.003, BLACK, x)
-	k.box(Vector3(0.046, 0.003, 0.012), Vector3(0, 0.107, 0.021), BLACK)
-	k.box(Vector3(0.046, 0.003, 0.034), Vector3(0, 0.1025, 0.0), BLACK, Basis(Vector3.RIGHT, -0.25))
-	for x in [-0.010, 0.010]:
-		k.box(Vector3(0.010, 0.005, 0.002), Vector3(x, 0.0565, 0.0415), STEEL)
-	k.box(Vector3(0.02, 0.008, 0.03), Vector3(0, 0.05, -0.31), BLACK)      # massa rebatida
+	_optic(k, "assault", look)
+	if look.mira != "ferro":
+		k.box(Vector3(0.02, 0.008, 0.03), Vector3(0, 0.05, -0.31), BLACK)      # massa rebatida
 	k.node(n, "", sh)
 	var m := Kit.new()
 	m.prof([[-0.055, -0.005], [-0.11, -0.005], [-0.118, -0.12], [-0.135, -0.195], [-0.083, -0.21], [-0.062, -0.12]], 0.022, Color("4a4d50"))
 	m.node(n, "mag", sh)
 
-static func _sr25(n: Node3D, sh: bool) -> void:
+static func _sr25(n: Node3D, sh: bool, look: Dictionary) -> void:
 	var k := Kit.new()
 	_ar(k, true)
 	_rail(k, -0.42, 0.09, 0.044)
@@ -221,7 +294,7 @@ static func _sr25(n: Node3D, sh: bool) -> void:
 	# bipé dobrado
 	for x in [-0.018, 0.018]:
 		k.cyl(0.005, 0.005, Vector3(x, -0.016, -0.40), Vector3(x, -0.022, -0.20), STEEL, 6)
-	_scope(k, 0.092, -0.10, 0.06)
+	_optic(k, "dmr", look)
 	k.node(n, "", sh)
 	var m := Kit.new()
 	m.prof([[-0.055, -0.005], [-0.145, -0.005], [-0.15, -0.165], [-0.062, -0.17]], 0.026, Color("4a4d50"))
@@ -271,7 +344,7 @@ static func _m249(n: Node3D, sh: bool) -> void:
 		m.cyl(0.006, 0.006, Vector3(-0.045 - 0.004 * i, -0.03 + i * 0.013, -0.15), Vector3(-0.045 - 0.004 * i, -0.03 + i * 0.013, -0.10), Color("b9924a"), 6)
 	m.node(n, "mag", sh)
 
-static func _m24(n: Node3D, sh: bool) -> void:
+static func _m24(n: Node3D, sh: bool, look: Dictionary) -> void:
 	var k := Kit.new()
 	# coronha inteiriça
 	k.prof([[-0.40, 0.012], [-0.41, -0.012], [-0.38, -0.028], [-0.12, -0.034], [-0.05, -0.036], [0.02, -0.034], [0.05, -0.05], [0.075, -0.115],
@@ -285,7 +358,9 @@ static func _m24(n: Node3D, sh: bool) -> void:
 	k.box(Vector3(0.028, 0.012, 0.09), Vector3(0, -0.04, -0.10), BLACK)
 	for x in [-0.02, 0.02]:
 		k.cyl(0.005, 0.005, Vector3(x, -0.034, -0.37), Vector3(x, -0.045, -0.17), STEEL, 6)
-	_scope(k, 0.088, -0.10, 0.07, 0.016)
+	if Parts.kind(look) != "scope":
+		_rail(k, -0.155, 0.085, 0.045)
+	_optic(k, "sniper", look)
 	k.node(n, "", sh)
 	var b := Kit.new()
 	b.cyl(0.009, 0.009, Vector3(0, 0.025, 0.05), Vector3(0, 0.025, 0.125), Color("8d9296"), 10)
@@ -296,7 +371,7 @@ static func _m24(n: Node3D, sh: bool) -> void:
 	m.box(Vector3(0.024, 0.05, 0.06), Vector3(0, -0.055, -0.10), BLACK)
 	m.node(n, "mag", sh)
 
-static func _pistol(n: Node3D, sh: bool) -> void:
+static func _pistol(n: Node3D, sh: bool, look: Dictionary) -> void:
 	var k := Kit.new()
 	var c := Kit.new()                                                             # ferrolho, com as miras
 	c.prof([[0.045, 0.022], [0.045, -0.002], [-0.135, -0.002], [-0.135, 0.022]], 0.024, Color("3b3f42"))
@@ -304,6 +379,9 @@ static func _pistol(n: Node3D, sh: bool) -> void:
 	k.prof([[0.012, -0.03], [-0.035, -0.024], [-0.04, -0.045], [0.005, -0.05], [0.005, -0.044], [-0.032, -0.040], [-0.03, -0.03], [0.012, -0.034]], 0.009, BLACK)
 	for i in 5:
 		c.box(Vector3(0.026, 0.016, 0.003), Vector3(0, 0.011, 0.012 + i * 0.006), BLACK)
+	if look.mira == "mini":
+		var s := Parts.sight("pistol", look)
+		_mini(c, s[0], s[1])
 	c.box(Vector3(0.0034, 0.009, 0.006), Vector3(0, 0.0265, -0.125), BLACK)       # massa
 	c.box(Vector3(0.0022, 0.0022, 0.001), Vector3(0, 0.0285, -0.1215), Color("ffd9a0"))
 	for x in [-0.0064, 0.0064]:                                                   # entalhe com pontos
@@ -412,7 +490,7 @@ static func bend_arm(arm: Node3D, side: int, h: Vector3) -> void:
 	(arm.get_child(0) as Node3D).transform = Transform3D(b0, s - b0 * s)
 	(arm.get_child(1) as Node3D).transform = Transform3D(b1, e - b1 * e0)
 
-static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Dictionary:
+static func soldier(n: Node3D, cls: String, team: Color, fit: String, looks := {}) -> Dictionary:
 	var gear := Wear.gear(fit)
 	var dark := gear.darkened(0.35)
 	var hard := Color("26282a")
@@ -492,12 +570,12 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String) -> Diction
 			parts[i].node(j).material_override = Wear.mat(fit)
 		bent.append(j)
 	var arm_l: Node3D = whole[1]
-	var w := gun(cls)
+	var w := gun(cls, true, looks.get(cls, {}))
 	w.position = Vector3(0.10, 0.49, -0.24)
 	hold.add_child(w)
 	var pst: Node3D = null
 	if Roster.has_pistol(cls):
-		pst = gun("pistol")
+		pst = gun("pistol", true, looks.get("pistol", {}))
 		pst.position = Vector3(0.04, 0.47, -0.46)
 		pst.visible = false
 		hold.add_child(pst)

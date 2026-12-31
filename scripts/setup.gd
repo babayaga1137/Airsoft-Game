@@ -7,6 +7,7 @@ signal back
 signal repeat                    ## a mesma partida de novo
 signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
+signal customize(cls: String)     ## abre a tela de peças (Armory)
 
 var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Realista", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": "", "weather": ""}
 var _cards := {}
@@ -98,7 +99,15 @@ func _ready() -> void:
 		if room:
 			pick_changed.emit(cfg.cls, team))
 	man.add_child(_fit)
-	_view(views, _vp, Vector3(0, 0.0, 2.05), 24.0)
+	var rack := VBoxContainer.new()
+	rack.size_flags_horizontal = SIZE_EXPAND_FILL
+	views.add_child(rack)
+	_view(rack, _vp, Vector3(0, 0.0, 2.05), 24.0)
+	var cz := Button.new()
+	cz.text = "Customizar arma"
+	cz.focus_mode = FOCUS_NONE
+	cz.pressed.connect(func() -> void: customize.emit(cfg.cls))
+	rack.add_child(cz)
 	_vp.add_child(_pivot)
 	_name.add_theme_font_size_override("font_size", 22)
 	_name.add_theme_color_override("font_color", Color("22c3e6"))
@@ -207,7 +216,7 @@ func _dress() -> void:
 		n.queue_free()
 	var n := Node3D.new()
 	_man.add_child(n)
-	var q := Kit.soldier(n, cfg.cls, Match.COLORS[team], Wear.chosen(cfg.cls))
+	var q := Kit.soldier(n, cfg.cls, Match.COLORS[team], Wear.chosen(cfg.cls), Parts.looks())
 	(q.body as Node3D).position.y = 0.84
 
 func _head(p: Node, t: String, fs: int) -> void:
@@ -288,7 +297,7 @@ func pick(c: String) -> void:
 		if q == on:
 			_fit.select(_fit.item_count - 1)
 	_dress()
-	var g := Kit.gun(c, false)
+	var g := Kit.gun(c, false, Parts.chosen(c))
 	var mid: float = (Kit.muzzle_z(c) + 0.36) * 0.5
 	g.position = Vector3(0, 0.03, -mid)
 	_pivot.add_child(g)

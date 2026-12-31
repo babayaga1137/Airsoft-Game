@@ -57,7 +57,7 @@ func create(n: String, c: Dictionary) -> void:
 	code = ""
 	for i in 5:
 		code += LETTERS[randi() % LETTERS.length()]
-	people = {me: {"nick": nick, "cls": c.cls, "team": 0, "fit": Wear.chosen(c.cls)}}
+	people = {me: {"nick": nick, "cls": c.cls, "team": 0, "fit": Wear.chosen(c.cls), "pecas": Parts.looks()}}
 	_js.host(code)
 
 func enter(c: String, n: String) -> void:
@@ -106,7 +106,7 @@ func _event(a: Array) -> void:
 		"open":
 			if role == "client":
 				me = ""
-				_json("host", {"t": "hello", "v": VERSION, "nick": nick, "cls": cfg.get("cls", "assault"), "fit": Wear.chosen(cfg.get("cls", "assault"))})
+				_json("host", {"t": "hello", "v": VERSION, "nick": nick, "cls": cfg.get("cls", "assault"), "fit": Wear.chosen(cfg.get("cls", "assault")), "pecas": Parts.looks()})
 		"close":
 			if role == "client":
 				_fail("A sala foi fechada ou a conexão caiu.")
@@ -165,13 +165,14 @@ func _allowed(id: String, cls: String, team: int) -> bool:
 func choose(cls: String, team: int) -> bool:
 	var fit := Wear.chosen(cls)
 	if role == "client":
-		_json("host", {"t": "pick", "cls": cls, "team": team, "fit": fit})
+		_json("host", {"t": "pick", "cls": cls, "team": team, "fit": fit, "pecas": Parts.looks()})
 		return true
 	if not _allowed(me, cls, team):
 		return false
 	people[me].cls = cls
 	people[me].team = team
 	people[me].fit = fit
+	people[me].pecas = Parts.looks()
 	_lobby()
 	return true
 
@@ -191,7 +192,7 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				return
 			var team := 0 if _count(0) <= _count(1) else 1
 			var cls := str(d.get("cls", "assault"))
-			people[peer] = {"nick": clean(str(d.get("nick", ""))), "cls": cls if _allowed(peer, cls, team) else "assault", "team": team, "fit": str(d.get("fit", "")).left(24)}
+			people[peer] = {"nick": clean(str(d.get("nick", ""))), "cls": cls if _allowed(peer, cls, team) else "assault", "team": team, "fit": str(d.get("fit", "")).left(24), "pecas": Parts.clean_looks(d.get("pecas"))}
 			_json(peer, {"t": "you", "id": peer})
 			_lobby()
 		"pick":
@@ -203,6 +204,7 @@ func _from_client(peer: String, d: Dictionary) -> void:
 					people[peer].cls = c
 					people[peer].team = t
 					people[peer].fit = str(d.get("fit", "")).left(24)
+					people[peer].pecas = Parts.clean_looks(d.get("pecas"))
 				_lobby()
 				if not ok:
 					_json(peer, {"t": "say", "m": "Já há um Support nesse time."})

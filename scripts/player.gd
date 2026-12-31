@@ -45,6 +45,11 @@ var thrown := 0
 var _throw_t := 0.0         ## s até a mão voltar à arma depois do arremesso
 var spare := -1             ## carregadores extras; -1 = sem limite (estande)
 var optic := "scope"
+var parts := {}             ## peças da arma na mão (Parts)
+var sight := [0.088, 0.15, 0.06]        ## linha de mira: altura, z da peça de trás e distância dela ao olho, m
+var lens_r := 0.0           ## raio da lente ocular, m; 0 = sem luneta
+var zooms := [1.0, 1.0]     ## aumento mínimo e máximo
+var _parts_rev := 0
 var wep := "sniper"         ## arma na mão: a classe ou "pistol"
 var slots: Array = []       ## [{l, ammo, spare}] primária e secundária
 var slot := 0
@@ -144,19 +149,24 @@ func _build_gun() -> void:
 	wep = Roster.of(load_.name)
 	if wep != "pistol" and squad == null:
 		cls = wep
-	model = Kit.gun(wep, false)
+	parts = Parts.chosen(wep)
+	sight = Parts.sight(wep, parts)
+	model = Kit.gun(wep, false, parts)
 	gun.add_child(model)
 	arms = Kit.arms(model, wep, fit)
 	_re = Recarga.new()
-	var inf := Roster.info(wep)
 	lens = null
 	_burst = 0
-	if Kit.LENS.has(wep):
-		_build_lens()
-	for q in model.find_children("*", "MeshInstance3D", true, false):
-		q.layers = 2
-	optic = inf.optic
-	zoom = inf.zoom[1] if optic != "scope" else lerpf(inf.zoom[0], inf.zoom[1], 0.35)
+	optic = Parts.kind(parts)
+	var q: Dictionary = Parts.SIGHTS.get(parts.mira, {})
+	lens_r = q.get("lens", 0.0)
+	zooms = q.get("zoom", [1.0, 1.0])
+	if lens_r > 0.0:
+		lens = lens_node(lens_vp, sight, lens_r)
+		model.add_child(lens)
+	for c in model.find_children("*", "MeshInstance3D", true, false):
+		c.layers = 2
+	zoom = zooms[0] if parts.mira == "lpvo" else lerpf(zooms[0], zooms[1], 0.35)
 	scoped = false
 	raised = false
 	_raise = 0.0
@@ -173,20 +183,21 @@ void fragment() {
 	if (d > 1.0) { discard; }
 }"""
 
-func _build_lens() -> void:
-	lens = MeshInstance3D.new()
+## Lente ocular, com a imagem de `vp`. Também na prévia da tela de peças.
+static func lens_node(vp: SubViewport, at: Array, r: float) -> MeshInstance3D:
+	var o := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2.ONE * Kit.LENS[wep] * 2.0
-	lens.mesh = q
+	q.size = Vector2.ONE * r * 2.0
+	o.mesh = q
 	var m := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = LENS_SHADER
 	m.shader = sh
-	m.set_shader_parameter("img", lens_vp.get_texture())
-	lens.material_override = m
-	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	lens.position = Vector3(0, Kit.SIGHT[wep][0], Kit.SIGHT[wep][1] + 0.0008)
-	model.add_child(lens)
+	m.set_shader_parameter("img", vp.get_texture())
+	o.material_override = m
+	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	o.position = Vector3(0, at[0], at[1] + 0.0008)
+	return o
 
 ## Lente ativa: imagem no aumento escolhido. O aumento é real: a mesma lente mostra
 ## 1/zoom do campo que mostraria sem luneta.
@@ -201,7 +212,7 @@ func _scope_view() -> void:
 
 ## Tangente do meio-ângulo que a lente ocupa na visão.
 func lens_tan() -> float:
-	return Kit.LENS[wep] / Kit.SIGHT[wep][2]
+	return lens_r / sight[2]
 
 func scope_on() -> bool:
 	return scoped and optic == "scope" and lens != null
@@ -214,8 +225,11 @@ func tuned(w: String, base: Loadout) -> Loadout:
 	var c := ConfigFile.new()
 	c.load(HOP_CFG)
 	var h: Variant = c.get_value("hop", w, -1.0)
-	if h is float and h >= 0.0:
+	var own: bool = h is float and h >= 0.0
+	if own:
 		l.set_hop(clampf(h, 0.0, 1.0))
+	Parts.apply(l, w, Parts.chosen(w))
+	if own or l.zero_dist != base.zero_dist or l.sight_height != base.sight_height:
 		zero(l)
 	return l
 
@@ -231,6 +245,7 @@ func zero(l: Loadout) -> void:
 ## Arma da partida: primária da classe e, se houver distância mínima, pistola.
 func equip(c: String, guns: Dictionary) -> void:
 	cls = c
+	_parts_rev = Parts.rev
 	nades = Nade.count(c)
 	tqs = Match.TQ
 	slots = [{"l": tuned(c, guns[c]), "ammo": guns[c].mag, "spare": Roster.CLASSES[c].spare}]
@@ -524,6 +539,11 @@ func revive(p: Vector2) -> void:
 	place(p)
 	yaw = atan2(p.x, p.y)
 	pitch = 0.0
+	if _parts_rev != Parts.rev and squad:      # mexeu nas peças durante a partida: valem a partir desta vida
+		_parts_rev = Parts.rev
+		for q in slots:
+			var w := Roster.of(q.l.name)
+			q.l = tuned(w, squad.game.guns[w])
 	for q in slots:
 		q.ammo = q.l.mag
 		q.spare = Roster.info(Roster.of(q.l.name)).spare
@@ -633,8 +653,7 @@ func _aim_btn() -> MouseButton:
 
 func _zoom(k: float) -> void:
 	if optic == "scope":
-		var z: Array = Roster.info(wep).zoom
-		zoom = clampf(zoom * k, z[0], z[1])
+		zoom = clampf(zoom * k, zooms[0], zooms[1])
 
 func _reload() -> void:
 	if act == 0 and reload_t <= 0.0 and spare != 0 and ammo < (load_.mag if spare < 0 else Roster.next_mag(wep, spare)):
@@ -837,8 +856,7 @@ func _aim(dt: float) -> void:
 
 ## Posição da arma com a linha de mira no centro da tela.
 func aim_pos() -> Vector3:
-	var q: Array = Kit.SIGHT[wep]
-	return Vector3(0, -q[0], -q[1] - q[2])
+	return Vector3(0, -sight[0], -sight[1] - sight[2])
 
 ## Mira, coice, recarga e ferrolho da arma em primeira pessoa.
 func _gun_pose(dt: float) -> void:
