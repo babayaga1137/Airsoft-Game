@@ -86,6 +86,7 @@ var face := Vector2.ZERO
 
 # percepção
 var aware := {}
+var _veil := {}                 ## adversário -> quanto a fumaça deixava ver dele na última olhada
 var target: Node3D
 var seen := false
 var seen_h := 1.0
@@ -300,6 +301,7 @@ func _perceive(dt: float) -> void:
 		aware[u] = aware[u] - 0.10 * dt
 		if aware[u] <= 0.0 or not is_instance_valid(u) or not u.alive:
 			aware.erase(u)
+			_veil.erase(u)
 	var got: Node3D = null
 	for e in list.slice(0, 4):
 		var u: Node3D = e[1]
@@ -307,6 +309,11 @@ func _perceive(dt: float) -> void:
 		if v < 0.12:
 			continue
 		v *= world.clima.clear(e[2])      # chuva, neve e neblina
+		var veil := game.veil(global_position + Vector3.UP * eye + side(eye), u.global_position + Vector3.UP * seen_h + u.side(seen_h))
+		v *= veil
+		if veil < _veil.get(u, 1.0):      # a fumaça fechou: o que já tinha percebido cai na mesma medida, e ele precisa achar de novo
+			aware[u] = aware.get(u, 0.0) * veil / _veil.get(u, 1.0)
+		_veil[u] = veil
 		var st: float = {"em pé": 1.0, "agachado": 0.55, "deitado": 0.25}[u.stance]
 		var rate: float = 3.2 * v * st * (0.45 + minf(u.speed, 4.0) * 0.45) * pow(20.0 / maxf(e[2], 5.0), 1.4) * (1.0 if e[3] < 0.55 else 0.35) * _s(2)
 		if squad.contacts.has(u) and squad.now() - squad.contacts[u].t < 6.0:
@@ -370,7 +377,10 @@ func _decide(dt: float) -> void:
 		return
 	if _rejoin(t):
 		return
-	_try_nade(dt, t)
+	if Nade.is_smoke(cls):
+		_try_smoke(dt, t)
+	else:
+		_try_nade(dt, t)
 	if cov_k != null:
 		var ref := t if t != Vector2.INF else face
 		var s := Nav.spot(cov_k, ref)
@@ -378,13 +388,15 @@ func _decide(dt: float) -> void:
 			_leave_cover()
 		else:
 			cov = s
+	if guns[cls].med <= 0.0:
+		_quick_draw(t)
 	if reload_t <= 0.0 and spare > 0 and (ammo == 0 or (not seen and supp < 0.3 and ammo < gun.mag * 0.3)):
 		reload_t = Roster.info("pistol" if pist else cls).reload * randf_range(1.0, 1.25)
 		_reload_d = reload_t
 		out = false
 		peek_t = reload_t
 	# distância mínima: de perto, só com a pistola
-	if _body.pistol != null and reload_t <= 0.0:
+	if _body.pistol != null and guns[cls].med > 0.0 and reload_t <= 0.0:
 		var near := p2().distance_to(t) if t != Vector2.INF else 99.0
 		var med: float = guns[cls].med
 		if near < med + 1.5:
@@ -527,7 +539,7 @@ func _climb(d: Node3D) -> void:
 func _flee_nade() -> bool:
 	for n: Nade in game.nades.values():
 		var away := p2() - Vector2(n.at().x, n.at().z)
-		if n.time > 0.3 + _s(1) and away.length() < 6.0 and absf(n.at().y - global_position.y) < 3.0:
+		if not n.smoke and n.time > 0.3 + _s(1) and away.length() < 6.0 and absf(n.at().y - global_position.y) < 3.0:
 			_leave_cover()
 			_go(p2() + (away.normalized() if away.length() > 0.1 else Vector2.RIGHT.rotated(yaw)) * 8.0, true)
 			return true
@@ -546,8 +558,7 @@ func _try_nade(dt: float, t: Vector2) -> void:
 		return
 	var o := global_position + Vector3.UP * (eye + 0.15)
 	var f := (t - p2()) / d
-	var v := sqrt(9.81 * d * 0.85) * 0.7071      # arco de 45 graus; o resto do caminho é quique
-	var vel := Vector3(f.x * v, v, f.y * v).limit_length(Nade.THROW)
+	var vel := _lob(f, d)
 	var e := Nade.landing(get_world_3d().direct_space_state, o, vel)
 	var at := Vector2(e.x, e.z)
 	var ty := world.height(t.x, t.y)
@@ -561,6 +572,66 @@ func _try_nade(dt: float, t: Vector2) -> void:
 			return
 	game.throw_nade(self, o, vel)
 	_cool = maxf(_cool, 0.8)
+
+## Arremesso a d metros na direção f: arco de 45 graus; o resto do caminho é quique.
+func _lob(f: Vector2, d: float) -> Vector3:
+	var v := sqrt(9.81 * d * 0.85) * 0.7071
+	return Vector3(f.x * v, v, f.y * v).limit_length(Nade.THROW)
+
+## Sem distância mínima (Assault): saca a pistola quando a principal esvazia com o adversário perto, e volta a ela depois.
+func _quick_draw(t: Vector2) -> void:
+	if _body.pistol == null:
+		return
+	var near := p2().distance_to(t) if t != Vector2.INF else 99.0
+	if not pist:
+		if ammo == 0 and reload_t <= 0.0 and seen and near < DRAW_AT and _ammo2 > 0:
+			hold_pistol(true)
+	elif near > DRAW_AT + 6.0 or not seen and squad.now() - _seen_at > 2.5:
+		hold_pistol(false)
+
+const DRAW_AT := 16.0           ## m
+
+## Fumaça do Support: entre o adversário e um abatido à vista dele, um companheiro que atravessa ou quem está sob fogo sem abrigo.
+func _try_smoke(dt: float, t: Vector2) -> void:
+	_nade_cd -= dt
+	if nades <= 0 or _nade_cd > 0.0 or reload_t > 0.0:
+		return
+	_nade_cd = randf_range(0.6, 1.2)
+	var at := Vector2.INF
+	for u in squad.units:
+		if is_instance_valid(u) and u.down and p2().distance_to(u.p2()) < Nade.REACH + 6.0:
+			var eyes := aid_threats(u.p2(), game.downed.get(u, {"at": -99.0, "by": null}))
+			if not eyes.is_empty() and aid_seen(u.global_position + Vector3.UP * 0.8, eyes) > 0:
+				at = _screen(u.p2(), Vector2(eyes[0].x, eyes[0].z))
+				break
+	if at == Vector2.INF and t != Vector2.INF:
+		for u in squad.units:
+			if not is_instance_valid(u) or not u.alive or p2().distance_to(u.p2()) > Nade.REACH + 4.0 or u.p2().distance_to(t) < 15.0 or u.p2().distance_to(t) > 60.0:
+				continue
+			var open: bool = u.supp > 0.45 and (not u is Bot or u.cov_k == null or not u._in_cover())
+			var crossing: bool = u != self and u is Bot and not u.puppet and u.speed > 1.5
+			# à vista agora ou, correndo, daqui a 1 ou 2 s: a fumaça leva tempo para abrir
+			var ways: Array = [0.0, 1.0, 2.0] if crossing else [0.0]
+			if (open or crossing) and ways.any(func(k: float) -> bool: return aid_seen(_w3(t, 1.4), [_w3(u.p2() + Vector2(u.velocity.x, u.velocity.z) * k, 1.2)]) > 0):
+				at = _screen(u.p2(), t)
+				break
+	if at == Vector2.INF:
+		return
+	var d := p2().distance_to(at)
+	if d < 5.0 or d > Nade.REACH:
+		return
+	var o := global_position + Vector3.UP * (eye + 0.15)
+	var vel := _lob((at - p2()) / d, d)
+	var e := Nade.landing(get_world_3d().direct_space_state, o, vel)
+	if at.distance_to(Vector2(e.x, e.z)) > 4.0 or game.smokes.any(func(c: Smoke) -> bool: return c.from.distance_to(e) < 6.0 and c.time < Smoke.LIFE - Smoke.FADE):
+		return
+	game.throw_nade(self, o, vel)
+	_nade_cd = 6.0                       # dá tempo de a cortina abrir
+	_cool = maxf(_cool, 0.8)
+
+## Ponto da cortina que protege `p` de `t`: perto de quem se quer esconder.
+func _screen(p: Vector2, t: Vector2) -> Vector2:
+	return p.move_toward(t, minf(6.0, p.distance_to(t) * 0.4))
 
 ## Socorro: vai até o abatido, puxa para um abrigo próximo se ele está à vista do adversário e aplica o torniquete.
 func _help(t: Vector2) -> bool:
@@ -645,7 +716,7 @@ func aid_seen(p: Vector3, eyes: Array) -> int:
 	var n := 0
 	var space := get_world_3d().direct_space_state
 	for e: Vector3 in eyes:
-		if space.intersect_ray(PhysicsRayQueryParameters3D.create(e, p, 1)).is_empty() and bbs.view(e, p) > 0.15:
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(e, p, 1)).is_empty() and bbs.view(e, p) > 0.15 and game.veil(e, p) > 0.5:
 			n += 1
 	return n
 
@@ -1418,6 +1489,7 @@ func stand() -> void:
 	_think = 0.3
 	buf.clear()
 	aware.clear()
+	_veil.clear()
 	task = ""
 	collision_layer = 2
 	_show_arm(false, false)
@@ -1477,6 +1549,7 @@ func revive(p: Vector2) -> void:
 	collision_layer = 2
 	supp = 0.0
 	aware.clear()
+	_veil.clear()
 	buf.clear()
 	hold_pistol(false)
 	_ammo2 = guns.pistol.mag
@@ -1573,7 +1646,10 @@ func _reload_pose(dt: float, up: float) -> void:
 		_re_t = _re_t + dt if reloading else 0.0
 		on = reloading
 		at = _re_t / Roster.info(c).reload
-	_re.tick(dt, on and alive and act == 0, c, at)
+	on = on and alive and act == 0
+	_re.tick(dt, on, c, at)
+	for k: String in _re.sounds(on):
+		sfx.reload(k, ((_body.pistol if pist else _body.gun) as Node3D).global_position)
 	if not _re.active():
 		_unbend()
 		return

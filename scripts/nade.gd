@@ -2,6 +2,7 @@ class_name Nade
 extends Node3D
 ## Granada: quica no cenário e, no fim do pavio, solta 50 BBs em direções sorteadas.
 ## O sorteio sai de uma semente, então as BBs são as mesmas em todas as máquinas da sala.
+## A do Support não tem BBs: no fim do pavio abre fumaça (Smoke).
 
 const FUSE := 2.5                ## s do arremesso à explosão
 const COUNT := 50
@@ -15,6 +16,7 @@ const MASS_G := 0.25
 const ENERGY := 1.0              ## J por BB [arbitrado]
 
 var key := 0
+var smoke := false               ## de fumaça; vale a classe de quem arremessou, na hora do arremesso
 var from: Node3D
 var vel := Vector3.ZERO
 var time := 0.0
@@ -31,8 +33,8 @@ static var _load: Loadout
 
 func _ready() -> void:
 	var k := Kit.new()
-	k.cyl(0.031, 0.031, Vector3(0, -0.05, 0), Vector3(0, 0.05, 0), Color("4f5a34"), 12)
-	k.cyl(0.032, 0.032, Vector3(0, -0.012, 0), Vector3(0, 0.012, 0), Kit.TIP, 12)
+	k.cyl(0.031, 0.031, Vector3(0, -0.05, 0), Vector3(0, 0.05, 0), Color("8b9094") if smoke else Color("4f5a34"), 12)
+	k.cyl(0.032, 0.032, Vector3(0, -0.012, 0), Vector3(0, 0.012, 0), Color.WHITE if smoke else Kit.TIP, 12)
 	k.cyl(0.013, 0.010, Vector3(0, 0.05, 0), Vector3(0, 0.075, 0), Kit.STEEL, 8)
 	k.box(Vector3(0.012, 0.07, 0.005), Vector3(0, 0.04, 0.034), Kit.STEEL)
 	k.node(_body)
@@ -81,9 +83,12 @@ static func fly(space: PhysicsDirectSpaceState3D, o: Vector3, p: Vector3, v: Vec
 		s[1] -= n * maxf(0.0, s[1].dot(n))
 	return s
 
-## Granadas por vida de cada classe: só o Assault leva.
+## Granadas por vida: o Assault leva as de BBs, e o Support, as de fumaça.
 static func count(cls: String) -> int:
-	return PER_LIFE if cls == "assault" else 0
+	return PER_LIFE if cls in ["assault", "support"] else 0
+
+static func is_smoke(cls: String) -> bool:
+	return cls == "support"
 
 ## Um passo do voo: [posição, velocidade, parou, velocidade da batida].
 static func move(space: PhysicsDirectSpaceState3D, p: Vector3, v: Vector3) -> Array:

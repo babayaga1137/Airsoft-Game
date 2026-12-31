@@ -8,13 +8,13 @@ const ORDER := ["assault", "dmr", "support", "sniper"]
 const CLASSES := {
 	"assault": {"title": "Assault", "gun": "M4", "preset": "Assault (M4)", "letter": "A", "optic": "holo", "zoom": [1.25, 1.25],
 		"reload": 2.4, "spare": 6, "speed": 1.20, "shake": 1.0, "range": [12.0, 40.0], "limit": 99,
-		"group": "40 cm a 30 m", "text": "A classe mais rápida e a única com granadas, duas por vida. Forte até uns 40 m. Avança e flanqueia."},
+		"group": "40 cm a 30 m", "text": "A classe mais rápida e a única com granadas de BBs, duas por vida. Forte até uns 40 m. Avança e flanqueia."},
 	"dmr": {"title": "DMR", "gun": "SR-25", "preset": "DMR (SR-25)", "letter": "D", "optic": "scope", "zoom": [2.0, 4.0],
 		"reload": 2.8, "spare": 5, "speed": 1.0, "shake": 1.3, "range": [25.0, 58.0], "limit": 99, "med": 20.0,
 		"group": "45 cm a 60 m", "text": "Semiautomática com luneta. Cobre o avanço e acerta além do alcance do assault."},
 	"support": {"title": "Support", "gun": "M249", "preset": "Support (M249)", "letter": "S", "optic": "iron", "zoom": [1.2, 1.2],
 		"reload": 6.5, "spare": 2, "speed": 0.70, "shake": 1.3, "range": [15.0, 45.0], "limit": 1,
-		"group": "60 cm a 30 m", "text": "Bursts de 8 BBs para prender o adversário no abrigo. A classe mais lenta. Um por equipe."},
+		"group": "60 cm a 30 m", "text": "Bursts de 8 BBs para prender o adversário no abrigo. Duas granadas de fumaça por vida, para esconder o time. Sem pistola. A classe mais lenta. Um por equipe."},
 	"sniper": {"title": "Sniper", "gun": "M24", "preset": "Sniper (M24)", "letter": "N", "optic": "scope", "zoom": [6.0, 10.0],
 		"reload": 3.2, "spare": 6, "speed": 0.85, "shake": 1.8, "range": [38.0, 72.0], "limit": 99, "med": 30.0,
 		"group": "27 cm a 60 m", "text": "Um tiro por vez, com o maior alcance e o menor agrupamento. Segura ângulos longos."},
@@ -32,7 +32,7 @@ const PRESETS := {
 		"sd_speed": 0.7, "sd_hop": 0.018, "sd_axis_deg": 1.0, "sd_bore": 0.3},
 }
 ## Composição automática dos bots, em ordem de entrada.
-## Secundária de quem tem distância mínima. Energia típica de GBB (limite comum: 1,1 J).
+## Secundária de todas as classes, menos o Support. Energia típica de GBB (limite comum: 1,1 J).
 const PISTOL := {"title": "Pistola", "gun": "GBB", "preset": "Pistola (GBB)", "letter": "P", "optic": "iron", "zoom": [1.15, 1.15],
 	"reload": 1.8, "spare": 3, "speed": 1.0, "shake": 1.0, "range": [0.0, 24.0], "limit": 99, "group": "50 cm a 20 m", "text": "Secundária para perto."}
 const WEAPONS := ["assault", "dmr", "support", "sniper", "pistol"]
@@ -77,9 +77,9 @@ static func move_spread(w: String, unrest: float) -> float:
 static func info(w: String) -> Dictionary:
 	return PISTOL if w == "pistol" else CLASSES[w]
 
-## Quem precisa de secundária.
+## O Support leva fumaça no lugar da secundária.
 static func has_pistol(cls: String) -> bool:
-	return CLASSES[cls].has("med")
+	return cls != "support"
 
 static func apply(l: Loadout, cls: String) -> void:
 	var p: String = info(cls).preset

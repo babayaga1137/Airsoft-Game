@@ -39,6 +39,10 @@ func _ready() -> void:
 	_s["bip"] = _make(0.26, func(t: float) -> float: return sin(t * TAU * 2350.0) * (1.0 if fmod(t, 0.15) < 0.09 else 0.0) * minf(1.0, fmod(t, 0.15) * 400.0) * minf(1.0, maxf(0.0, 0.09 - fmod(t, 0.15)) * 400.0) * 0.5)
 	_s["ferrolho"] = load("res://audio/ferrolho.wav")
 	_s["vazio_aeg"] = load("res://audio/vazio_aeg.wav")
+	# recarga: um som por gesto de cada arma, montados por tools/recarga.py
+	for w: String in Recarga.SOUND:
+		for q: Array in Recarga.SOUND[w]:
+			_s["re_" + q[1]] = load("res://audio/re_%s.wav" % q[1])
 	_s["pistola"] = _make(0.13, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 45) * 0.6 + sin(t * 1500) * exp(-t * 30) * 0.4)
 	_s["aco"] = _make(0.7, func(t: float) -> float: return (sin(t * 13800) + 0.6 * sin(t * 21400) + 0.4 * sin(t * 8200)) * exp(-t * 9) * 0.35)
 	_s["papel"] = _make(0.05, func(t: float) -> float: return (randf() * 2 - 1) * exp(-t * 110) * 0.6)
@@ -46,6 +50,12 @@ func _ready() -> void:
 	_s["corpo"] = _make(0.09, func(t: float) -> float: return sin(t * 900) * exp(-t * 50) * 0.9)
 	_s["granada"] = _crack()
 	_s["abate"] = _confirm()
+	# fumaça: estalo do pavio e o gás escapando
+	var gas := [0.0]
+	_s["fumaca"] = _make(2.6, func(t: float) -> float:
+		var n := randf_range(-1.0, 1.0)
+		gas[0] = lerpf(gas[0], n, 0.35)
+		return n * exp(-t * 90.0) * 0.7 + (n * 0.35 + gas[0] * 0.65) * smoothstep(0.02, 0.15, t) * exp(-t * 0.9) * (1.0 - smoothstep(1.8, 2.6, t)) * 0.6)
 	_s["quica"] = _make(0.09, func(t: float) -> float: return (sin(t * 7200) * 0.5 + sin(t * 2300) * 0.6) * exp(-t * 60))
 	_s["pino"] = _make(0.12, func(t: float) -> float: return (sin(t * 31000) * 0.5 + (randf() * 2 - 1) * 0.4) * (exp(-t * 90) + 0.7 * exp(-absf(t - 0.06) * 200)) * 0.6)
 	_s["zunido"] = _make(0.14, func(t: float) -> float: return (randf() * 2 - 1) * exp(-pow((t - 0.05) * 30, 2)) * 0.5)
@@ -156,6 +166,10 @@ func shot(wep: String, pos: Vector3) -> void:
 	if wep == "sniper":
 		play("ferrolho", pos, 0.0, 0.35)
 
+## Um gesto da recarga (Recarga.SOUND).
+func reload(k: String, pos: Vector3) -> void:
+	play("re_" + k, pos)
+
 ## "Morto!", numa entonação sorteada que não repete a anterior.
 func shout(pos: Vector3) -> void:
 	var i := randi() % SHOUTS
@@ -194,15 +208,17 @@ const OWN := 0.6                 ## m: som da própria pessoa (mesma constante e
 const NEAR := 2.0                ## m: distância em que valem os níveis abaixo
 const FAR := 130.0
 ## Nível a 2 m, em dB. Entre as armas, segue a distância em que cada uma denuncia a posição (Match.shot_fired).
-const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0,
+const LEVEL := {"tiro_assault": -9.0, "tiro_dmr": -10.0, "tiro_support": -8.0, "tiro_sniper": -14.0, "pistola": -12.0, "ferrolho": -19.0, "recarga": -20.0,
 	"vazio_aeg": -16.0, "vazio": -18.0, "morto": -12.0, "socorro": -11.0, "negou": -9.0, "torniquete": -18.0, "hit": -10.0, "zunido": -14.0, "aco": -9.0, "papel": -14.0, "madeira": -12.0, "corpo": -12.0,
 	"passo_grama": -27.0, "passo_terra": -26.0, "passo_folhas": -23.0, "passo_brita": -21.0, "passo_madeira": -21.0, "passo_metal": -18.0, "passo_concreto": -25.0,
 	"moita": -20.0, "folha": -24.0, "uav": -20.0, "bip": -15.0,
-	"granada": -4.0, "abate": -10.0, "quica": -20.0, "pino": -22.0}
+	"granada": -4.0, "fumaca": -15.0, "abate": -10.0, "quica": -20.0, "pino": -22.0}
 const OWN_DB := -1.0             ## a própria réplica, junto do rosto: perto do nível de outra igual a 2 m
 const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 
 static func level(id: String) -> float:
+	if id.begins_with("re_"):        # as diferenças entre os gestos já estão nos arquivos
+		return LEVEL.recarga
 	return LEVEL.get(id.trim_suffix("_l").rstrip("0123456789"), -12.0)
 
 ## Queda do som direto: 6 dB a cada dobro da distância, mais a perda na mata.
@@ -258,7 +274,7 @@ func play(id: String, pos: Vector3, vol := 0.0, wait := 0.0) -> void:
 	if maxf(h[0], h[1]) < -66.0:
 		return
 	var rate := 1.0
-	if id.begins_with("tiro"):
+	if id.begins_with("tiro") or id.begins_with("re_"):
 		rate = randf_range(0.975, 1.025)
 	elif id.begins_with("passo") or id.begins_with("moita") or id.begins_with("folha"):
 		rate = randf_range(0.93, 1.07)

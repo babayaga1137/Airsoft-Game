@@ -3,6 +3,7 @@ extends Node
 ## Conferência: godot --headless --path . --fixed-fps 60 tests/zd.tscn
 ## Imagens em /tmp/zd_*.png: ZD_IMG=1 xvfb-run -a godot --rendering-driver opengl3 --fixed-fps 60 --path . tests/zd.tscn
 ## Sala (duas máquinas no mesmo processo): ZD_SALA=1, sem --fixed-fps
+## Quadros de cada recarga em /tmp/zd_filme_*/, 30 por segundo: ZD_FILME=1, com xvfb como acima
 ## (ZD_ARMA=assault, dmr, support, sniper ou pistol faz só uma)
 class Pipe:
 	extends RefCounted
@@ -39,6 +40,7 @@ func pose(u, st, f, d):
 func gun(u): return u._body.pistol if u.pist else u._body.gun
 func _ready():
 	m = load("res://main.tscn").instantiate(); add_child(m); await w(5); m.menu.visible = false
+	if OS.get_environment("ZD_FILME") != "": await film(); get_tree().quit(); return
 	if OS.get_environment("ZD_IMG") != "": await images(); get_tree().quit(); return
 	if OS.get_environment("ZD_SALA") != "": await room(); print("FIM, falhas: ", bad); get_tree().quit(1 if bad else 0); return
 	for c in arms():
@@ -54,6 +56,22 @@ func _ready():
 		ok(absf(n / 60.0 - d) < 0.05 and p.ammo == p.load_.mag and p.spare == 3, "%s: %.2f s (Roster %.1f), carregador cheio" % [c, n / 60.0, d])
 		ok(far > 0.25 and gone and held < 0.002, "  o carregador sai da tela na mão e volta (%.2f m; folga da mão %.4f)" % [far, held]); ok(jump < 0.06, "  a mão não salta: até %.3f m por quadro; à vista em %d%% do tempo" % [jump, 100 * seen / n]); ok(slid > 0.03 or c == "assault", "  peça móvel: %.2f" % slid)
 		await w(20); ok(mag.position == Vector3.ZERO and p.arms.left.transform == rest_l and p.gun.position.distance_to(p.HIP) < 0.01 and p.gun.rotation.length() < 0.01, "  no fim, tudo no lugar")
+		# sons: cada gesto uma vez, na hora do movimento; interrompida, cala-se; recomeça do primeiro
+		var snd = m.sfx; snd.set_process(false); var plan = Recarga.SOUND[c]; p.spare = 4; p.ammo = 1; p.reload_t = 0.0; await w(3); snd._queue.clear(); p._reload(); var t0 = snd._t; var got = []; var k0 = 0
+		while p.reload_t > 0.0:
+			await w(1); k0 += 1
+			for q in snd._queue: if q[1].begins_with("re_"): got.append([q[1].substr(3), k0 / 60.0, q[3]])
+			snd._queue.clear()
+		var late = 0.0; for i in mini(got.size(), plan.size()): late = maxf(late, absf(got[i][1] - plan[i][0] * d))
+		ok(got.map(func(q): return q[0]) == plan.map(func(q): return q[1]) and late < 0.04, "  %d sons, em ordem, no máximo %.3f s fora do movimento; %.0f dB" % [got.size(), late, got[0][2] if got else 0.0])
+		p.ammo = 1; p.spare = 4; p._reload(); await w(int(d * 60 * (plan[1][0] + 0.02))); snd._queue.clear(); p.reload_t = 0.0; await w(int(d * 60)); var after = snd._queue.size(); p._reload(); await w(int(d * 60 * plan[0][0]) + 3); ok(after == 0 and snd._queue.any(func(q): return q[1] == "re_" + plan[0][1]), "  interrompida: cala-se, e a próxima começa do primeiro som"); p.reload_t = 0.0; await w(20)
+		var bz = man(c, 1); for dist in [3.0, 60.0]:
+			bz.global_position = p.global_position + Vector3(0, 0, -dist); snd._queue.clear(); bz._reload_d = d; bz.reload_t = d; var n1 = 0; var db = -99.0
+			for i in int(d * 60) + 2:
+				bz.reload_t = maxf(0.0, d - (i + 1) / 60.0); bz._animate(1.0 / 60); for q in snd._queue: if q[1].begins_with("re_"): n1 += 1; db = maxf(db, q[3])
+				snd._queue.clear()
+			ok(n1 == plan.size() if dist < 10 else db < -50.0, "  boneco a %d m: %d sons, até %.0f dB" % [dist, n1, db])
+		bz.reload_t = 0.0; bz._animate(1.0 / 60); bz.global_position = Vector3(20, Y, 20); snd.set_process(true)
 		# 2. interrompida: volta ao lugar
 		p.ammo = 1; p._reload(); await w(int(d * 60 * 0.4)); p.reload_t = 0.0; await w(20); ok(mag.position == Vector3.ZERO and mag.visible and p.arms.left.transform == rest_l and p.ammo == 1, "  interrompida: volta ao lugar, sem munição nova")
 		# 3. mirando: sai da mira e volta a ela
@@ -132,3 +150,15 @@ func images():      # exige --fixed-fps: sem desenhar, a espera anda no relógio
 			var s = get_viewport().get_texture().get_image(); s.convert(Image.FORMAT_RGB8); s.resize(480, 270); a.blit_rect(s, Rect2i(0, 0, 480, 270), Vector2i(i % 4 * 480, i / 4 * 270))
 			s = sv.get_texture().get_image(); s.convert(Image.FORMAT_RGB8); b.blit_rect(s, Rect2i(0, 0, 480, 480), Vector2i(i % 4 * 480, i / 4 * 480))
 		a.save_png("/tmp/zd_%s_eu.png" % c); b.save_png("/tmp/zd_%s_boneco.png" % c); sv.queue_free(); print("img ", c)
+
+func film():      # exige --fixed-fps, como images()
+	RenderingServer.render_loop_enabled = false
+	for c in arms():
+		await begin(c); var p = m.player; var d = Roster.info(c).reload; for q in m.find_children("*", "CanvasLayer", true, false): q.visible = false
+		p.set_physics_process(false); p.set_process(false); m.world.visible = false; var sun = DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-35, 40, 0); sun.light_energy = 1.6; p.add_child(sun); get_viewport().msaa_3d = 0; DirAccess.make_dir_recursive_absolute("/tmp/zd_filme_" + c); RenderingServer.render_loop_enabled = true
+		for i in int((d + 0.8) * 30):
+			var t = i / 30.0 - 0.4; p.reload_t = clampf(d - t, 0.0, d) if t > 0.0 else 0.0
+			for k in 2: p._aim(1.0 / 60)
+			await RenderingServer.frame_post_draw
+			var s = get_viewport().get_texture().get_image(); s.convert(Image.FORMAT_RGB8); s.resize(640, 360); s.save_jpg("/tmp/zd_filme_%s/%04d.jpg" % [c, i], 0.92)
+		RenderingServer.render_loop_enabled = false; print("filme ", c)

@@ -10,7 +10,7 @@ signal finished                          ## partida acabou, de volta ao saguão
 signal class_denied                      ## outra pessoa pegou antes a classe escolhida para a volta
 signal closed(why: String)
 
-const VERSION := 33
+const VERSION := 34
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -317,7 +317,7 @@ func _from_host(d: Dictionary) -> void:
 					game.throw_nade(u, _v3(d.p), _v3(d.v), game.clock - float(d.c), int(d.k))
 		"boom":
 			if game:
-				game.burst(int(d.k), game.units[int(d.a)], _v3(d.p), int(d.s), maxf(0.0, game.clock - float(d.c)))
+				game.burst(int(d.k), game.units[int(d.a)], _v3(d.p), int(d.s), maxf(0.0, game.clock - float(d.c)), d.get("f") == true)
 		"mala":
 			if game and game.maleta:
 				var i := int(d.a)
@@ -400,7 +400,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 	g.nade_thrown.connect(_nade)
 	if role == "host":
 		g.nade_burst.connect(func(n: Nade, p: Vector3, s: int) -> void:
-			_all({"t": "boom", "k": n.key, "a": n.from.id, "p": _a3(p), "s": s, "c": snappedf(g.clock, 0.001)}))
+			_all({"t": "boom", "k": n.key, "a": n.from.id, "p": _a3(p), "s": s, "c": snappedf(g.clock, 0.001), "f": n.smoke}))
 		g.hit_called.connect(func(who: Node3D, by: Node3D, dist: float, e: float, wp: String) -> void:
 			_all({"t": "hit", "a": who.id, "b": by.id, "d": snappedf(dist, 0.1), "e": snappedf(e, 0.001), "w": wp}))
 		g.denied.connect(func(who: Node3D, by: Node3D) -> void: _all({"t": "nega", "a": who.id, "b": by.id}))
@@ -461,7 +461,7 @@ func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
 	if u == null or not u.alive or not u is Bot:
 		return
 	var w: String = Roster.WEAPONS[wi]
-	if role == "host" and w != u.cls and w != "pistol":
+	if role == "host" and w != u.cls and (w != "pistol" or not Roster.has_pistol(u.cls)):
 		return
 	var m := Vector3(f[0], f[1], f[2])
 	game.bbs.spawn(game.guns[w], w, m, Vector3(f[3], f[4], f[5]), Vector3(f[6], f[7], f[8]), u, u.global_position.y, game.clock - t, leaf, origin)

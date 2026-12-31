@@ -32,8 +32,8 @@ func _buttons() -> Dictionary:
 		o.puxa = [Vector2(w * 0.5 - 62, h - 165), 48.0, "PUXAR"]
 	if game:
 		o.tag = [Vector2(w - 152, h - 302), 36.0, "TAG"]
-		if player.cls == "assault":
-			o.granada = [Vector2(w - 332, h - 312), 34.0, "GRAN. %d" % player.nades]
+		if Nade.count(player.cls) > 0:
+			o.granada = [Vector2(w - 332, h - 312), 34.0, ("FUM. %d" if Nade.is_smoke(player.cls) else "GRAN. %d") % player.nades]
 		if game.holds(player):
 			o.solta = [Vector2(w - 420, h - 312), 38.0, "SOLTAR"]
 		o.placar = [Vector2(w - 332, 42), 30.0, "PLACAR"]

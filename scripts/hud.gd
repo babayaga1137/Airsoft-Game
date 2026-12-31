@@ -74,9 +74,10 @@ Roda zoom da luneta
 Shift (na luneta) prender o ar
 Setas torre 0.1 mrad   0 zera torre
 R recarregar   F3 hop-up
-""" % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola
+""" % ("Esquerdo mira   Direito atira" if Player.swap_buttons else "Direito mira   Esquerdo atira") + ("""1 arma principal   2 pistola (menos Support)
 Q e E inclinam o corpo
-G granada (só Assault)   B soltar a maleta
+G granada (Assault) ou fumaça (Support)
+B soltar a maleta
 No companheiro abatido, segure:
 T torniquete   X puxar
 Eliminado: 1 a 4 escolhem a classe da volta
@@ -117,8 +118,8 @@ func _process(dt: float) -> void:
 	if game:
 		# na partida o jogador não sabe quantas BBs restam nem a que distância está
 		s = "%s   %s%s" % [Roster.info(player.wep).gun, player.stance, "   recarregando..." if player.reload_t > 0 else ""]
-		if player.cls == "assault":
-			s += "   Granadas %d%s" % [player.nades, " (G)" if not touch and player.nades > 0 else ""]
+		if Nade.count(player.cls) > 0:
+			s += "   %s %d%s" % ["Fumaça" if Nade.is_smoke(player.cls) else "Granadas", player.nades, " (G)" if not touch and player.nades > 0 else ""]
 		s += "   Torniquetes %d" % player.tqs
 		if game.holds(player):
 			s += "   COM A MALETA%s" % ("" if touch else " (B solta)")
@@ -447,7 +448,7 @@ func _nade_marks(font: Font, cam: Camera3D) -> void:
 		return
 	for n: Nade in game.nades.values():
 		var d := n.at().distance_to(player.global_position)
-		if d > 8.0 or n.from == player and n.time < 0.5:
+		if n.smoke or d > 8.0 or n.from == player and n.time < 0.5:
 			continue
 		var v := cam.global_basis.inverse() * (n.at() - cam.global_position)
 		var s := cam.unproject_position(n.at()) if v.z < -0.1 else Vector2(-999, -999)
