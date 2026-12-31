@@ -1,22 +1,30 @@
 class_name HotZones
 extends Node3D
 ## Hot Zones do modo Posse: uma por time, andando devagar pelo mapa. A maleta só rende pontos dentro da zona de quem a carrega.
-## As duas são espelhadas em relação ao centro, como o mapa: a mesma distância, o mesmo terreno e o mesmo rumo para os dois times.
+## O mapa é dividido em camadas a partir do spawn de cada time, como ondas. Quanto mais tempo um time fica com a maleta, mais camadas
+## próximas do próprio spawn a zona dele perde: ela se afasta. Sem a maleta, perde as mais distantes e a zona se aproxima.
+## Quando a posse troca, as camadas voltam uma a uma, na ordem contrária. Com a maleta no chão, a contagem para.
 ## Quem hospeda escolhe o caminho e manda o lugar aos outros (net.gd).
 
 const R := 50.0                  ## raio, m
 ## Raio nos mapas bem menores, onde 50 m cobririam quase tudo.
 const R_IN := {"cidade": 30.0, "fabrica": 40.0}
 const SPEED := 0.5               ## m/s
-const BAND := 0.25               ## até quanto do caminho entre o centro e uma base ela se afasta do meio do mapa
+const HURRY := 1.5               ## m/s, ao sair de uma camada excluída; quem leva a maleta anda a mais de 2
+const STEP_T := 45.0             ## s de posse para excluir uma camada
+const SPAWN := 14.0              ## a que distância da área de spawn chega o centro da zona, m
 
 var game: Match
 var radius := R
+var layers := 3                  ## 4 nos mapas em que os spawns ficam a mais de 200 m um do outro
+var press := 0.0                 ## camadas ganhas pela posse: + com o Azul, - com o Amarelo
 var at: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
-var heading := Vector2.ZERO      ## rumo da zona azul; o da amarela é o oposto
-var _way := PackedVector2Array()
-var _i := 0
-var _ref := Vector2.ZERO
+var heading: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _ref: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _way: Array[PackedVector2Array] = [PackedVector2Array(), PackedVector2Array()]
+var _i := [0, 0]
+var _wait := [0.0, 0.0]
+var _was := [0, 0]
 var _rng := RandomNumberGenerator.new()
 var _rings: Array[MeshInstance3D] = []
 var _draw_t := 0.0
@@ -25,18 +33,18 @@ var _turn := 0
 func setup(g: Match) -> void:
 	game = g
 	radius = R_IN.get(g.world.place, R)
+	layers = 4 if g.base(0).distance_to(g.base(1)) > 200.0 else 3
 	_rng.seed = game.world.map_seed + 7919
 	var side := game.base(0).normalized().orthogonal() * (1.0 if _rng.randf() < 0.5 else -1.0)
 	var p := Vector2.ZERO
-	for k: float in [0.42, 0.40, 0.44, 0.46, 0.49, 0.52, 0.55, 0.38]:      # começam aos lados do centro: a mesma distância para quem vem de qualquer base
+	for k: float in [0.42, 0.40, 0.44, 0.46, 0.49, 0.52, 0.55, 0.38]:      # começam espelhadas, aos lados do centro: a mesma distância para quem vem de qualquer base
 		p = game.nav.free_near(side * game.world.half * k)
-		if fits(p) and _open(-p):
-			at[0] = p
-			_route()
-			if _way.size() > 0:          # daqui ela tem para onde ir
-				break
-	at[0] = Vector2.ZERO
-	put(p)
+		at[0] = p
+		at[1] = -p
+		if fits(p) and fits(-p) and _open(p) and _open(-p) and _route(0) and _route(1):      # daqui as duas têm para onde ir
+			break
+	put(0, p)
+	put(1, -p)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -50,61 +58,119 @@ func setup(g: Match) -> void:
 		_rings.append(n)
 		_ring(t)
 
-func put(p: Vector2) -> void:
-	if at[0] == Vector2.ZERO:
-		_ref = p
-	elif p.distance_to(_ref) > 0.6:      # rumo medido em mais de meio metro: pela rede, a posição vem arredondada
-		heading = (p - _ref).normalized()
-		_ref = p
-	at[0] = p
-	at[1] = -p
+func put(t: int, p: Vector2) -> void:
+	if _ref[t] == Vector2.ZERO:
+		_ref[t] = p
+	elif p.distance_to(_ref[t]) > 0.6:      # rumo medido em mais de meio metro: pela rede, a posição vem arredondada
+		heading[t] = (p - _ref[t]).normalized()
+		_ref[t] = p
+	at[t] = p
 
 func has(t: int, p: Vector2) -> bool:
 	return p.distance_to(at[t]) < radius
 
-## O centro da zona cabe aqui: longe dos dois spawns, onde a maleta não entra, e da borda do mapa; na faixa do meio, para que
-## ninguém defenda ao lado da própria base, com reforço na hora, contra quem atravessa o mapa inteiro; e longe do centro do
-## mapa, para as duas não se sobreporem. Num mapa pequeno demais para isso, sobrepõem-se em parte.
+## Camadas excluídas do time: + as mais próximas do spawn dele, - as mais distantes.
+func shut(t: int) -> int:
+	var v := press if t == 0 else -press
+	return int(signf(v)) * floori(absf(v) + 1e-3)
+
+## Onde acaba a camada n (de 1 a layers - 1), em metros a partir do spawn.
+func edge(n: int) -> float:
+	var near := World.ZONE_R + SPAWN
+	return near + (game.base(0).distance_to(game.base(1)) - 2.0 * near) * n / layers
+
+## Distâncias do próprio spawn em que o centro da zona pode ficar.
+func band(t: int) -> Vector2:
+	var e := shut(t)
+	return Vector2(edge(e) if e > 0 else 0.0, edge(layers + e) if e < 0 else INF)
+
+## Metros que faltam para p chegar a uma camada liberada.
+func excess(t: int, p: Vector2) -> float:
+	var d := p.distance_to(game.base(t))
+	var b := band(t)
+	return maxf(0.0, maxf(b.x - d, d - b.y))
+
+## O centro da zona cabe aqui: longe dos dois spawns, onde a maleta não entra, e da borda do mapa.
 func fits(p: Vector2) -> bool:
-	var b := game.base(0)
-	var edge := Nav.LIM - 9.0
-	return p.length() > minf(radius + 1.0, edge * 0.45) and absf(p.dot(b.normalized())) < b.length() * BAND and maxf(absf(p.x), absf(p.y)) < edge \
-			and range(2).all(func(t: int) -> bool: return p.distance_to(game.base(t)) > World.ZONE_R + 14.0)
+	return maxf(absf(p.x), absf(p.y)) < Nav.LIM - 9.0 and range(2).all(func(t: int) -> bool: return p.distance_to(game.base(t)) > World.ZONE_R + SPAWN)
 
 ## Só quem hospeda.
 func move(dt: float) -> void:
-	if _i >= _way.size():
-		_route()
-	if _i >= _way.size():
-		return
-	var p := at[0].move_toward(_way[_i], SPEED * dt)
-	put(p)
-	if p.distance_to(_way[_i]) < 0.05:
-		_i += 1
+	var own := game.case_team()
+	if own >= 0:
+		press = clampf(press + (dt if own == 0 else -dt) / STEP_T, 1.0 - layers, layers - 1.0)
+	for t in 2:
+		_wait[t] -= dt
+		if shut(t) != _was[t]:           # mudaram as camadas: o caminho em curso ainda serve?
+			_was[t] = shut(t)
+			if excess(t, at[t]) > 0.0 or _way[t].size() > 0 and excess(t, _way[t][-1]) > 0.0:
+				_way[t] = PackedVector2Array()
+				_wait[t] = 0.0
+		if _i[t] >= _way[t].size():
+			if _wait[t] > 0.0:
+				continue
+			if not _route(t):
+				_wait[t] = 0.5
+				continue
+		var to: Vector2 = _way[t][_i[t]]
+		put(t, at[t].move_toward(to, (HURRY if excess(t, at[t]) > 0.0 else SPEED) * dt))
+		if at[t].distance_to(to) < 0.05:
+			_i[t] += 1
 
 ## Chão livre no centro da zona, ou a um passo dele.
 func _open(p: Vector2) -> bool:
 	return game.nav.free_near(p).distance_to(p) < 1.6
 
-## Próximo trecho: por onde dá para andar, sem passar perto dos spawns.
-func _route() -> void:
-	_way = PackedVector2Array()
-	_i = 1
+## Próximo trecho: por onde dá para andar, sem passar perto dos spawns nem entrar numa camada excluída. Numa delas, sai pelo
+## lado liberado. Prefere não se sobrepor à outra zona, se houver espaço.
+func _route(t: int) -> bool:
+	_way[t] = PackedVector2Array()
+	_i[t] = 1
+	var from := at[t]
+	var out := excess(t, from)
+	var rumo := (from - game.base(t)).angle() + (0.0 if shut(t) > 0 else PI)      # para longe do spawn, ou de volta a ele
+	var best := 0.0
+	var found := 0
+	var slack := 2.0                     # m: o caminho desvia de uma parede
 	for k in 40:
-		var to := game.nav.free_near(at[0] + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(20.0, 80.0))
-		if not fits(to) or to.distance_to(at[0]) < 20.0:
+		var a := rumo + _rng.randf_range(-1.0, 1.0) if out > 0.0 else _rng.randf() * TAU
+		var to := game.nav.free_near(from + Vector2.from_angle(a) * _rng.randf_range(20.0 if k < 25 else 10.0, 80.0))
+		if out > 0.0 and k >= 20:            # nada direto: qualquer lugar liberado, mesmo com uma volta maior
+			if best > 0.0:
+				break
+			slack = 20.0
+			var lim := band(t)
+			var far := game.base(0).distance_to(game.base(1))
+			to = game.nav.free_near(game.base(t) + Vector2.from_angle(rumo + (0.0 if shut(t) > 0 else PI) + _rng.randf_range(-1.3, 1.3)) * _rng.randf_range(maxf(lim.x, World.ZONE_R + SPAWN), minf(lim.y, far)))
+		if not fits(to) or to.distance_to(from) < 9.0 or excess(t, to) > maxf(0.0, out - 8.0):
 			continue
-		var w := game.nav.path(at[0], to)
+		if k < 25 and to.distance_to(at[1 - t]) < minf(radius * 2.0, from.distance_to(at[1 - t])):
+			continue
+		var w := game.nav.path(from, to)
 		if w.size() < 2 or w[-1].distance_to(to) > 1.0:
 			continue
 		var good := true
 		for i in range(1, w.size()):
 			for j in ceili(w[i - 1].distance_to(w[i])):
 				var p := w[i].move_toward(w[i - 1], j)
-				good = good and fits(p) and _open(p) and _open(-p)      # a outra zona passa pelo ponto espelhado
-		if good:
-			_way = w
-			return
+				if good and not (fits(p) and _open(p) and excess(t, p) <= out + slack):
+					good = false
+		if not good:
+			continue
+		if out <= 0.0:
+			_way[t] = w
+			return true
+		var long := 0.0                      # saindo de uma camada: dos primeiros caminhos que servem, o mais direto
+		for i in range(1, w.size()):
+			long += w[i - 1].distance_to(w[i])
+		var gain := (out - excess(t, to)) / long
+		if gain > best:
+			best = gain
+			_way[t] = w
+		found += 1
+		if found == 4:
+			break
+	return best > 0.0
 
 func _process(dt: float) -> void:
 	_draw_t -= dt

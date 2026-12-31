@@ -11,6 +11,7 @@ var help := Label.new()
 var range_m := -1.0
 var msg_t := 0.0
 var game: Match
+var _shut := 0                   ## camadas excluídas da minha Hot Zone, como já avisado
 var feed: Array = []             ## [texto, time, segundos restantes]
 var top := Label.new()
 var perf := Label.new()
@@ -110,6 +111,8 @@ func _process(dt: float) -> void:
 			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, bbs.shots.size()]
 	if msg_t <= 0.0:
 		center.text = ""
+	if game and game.hot:
+		_layers()
 	help.modulate.a = 0.0 if covered else 1.0
 	if player == null or not is_instance_valid(player):
 		return
@@ -512,6 +515,17 @@ func _case(font: Font, cam: Camera3D) -> void:
 		_case_mark(s, 9.0)
 		_text(font, s + Vector2(-60, 28), "%d m" % roundi(player.p2().distance_to(game.bip_at)), 13, Color.WHITE, 120.0)
 
+## Avisa quando muda uma camada da minha zona.
+func _layers() -> void:
+	var e := game.hot.shut(game.my_team())
+	if e == _shut:
+		return
+	var near := e > 0 or e == 0 and _shut > 0      # do lado do meu spawn?
+	var more := absi(e) > absi(_shut)
+	_shut = e
+	if msg_t <= 0.0 and not game.over:
+		say("Hot Zone: sua camada mais %s foi %s" % ["próxima do spawn" if near else "distante do spawn", "excluída" if more else "liberada"], 3.0)
+
 ## Hot Zones: marca e distância no terreno. Quem carrega a maleta vê se está pontuando.
 func _hot(font: Font, cam: Camera3D) -> void:
 	var me := game.my_team()
@@ -535,7 +549,7 @@ func _hot(font: Font, cam: Camera3D) -> void:
 		draw_arc(s, 11.0, 0, TAU, 28, Color(0, 0, 0, 0.6), 6.0, true)
 		draw_arc(s, 11.0, 0, TAU, 28, col, 3.0, true)
 		draw_circle(s, 3.5, col)
-		_text(font, s + Vector2(-90, 30), "%s %d m" % ["Sua zona" if t == me else "Zona adversária", roundi(player.p2().distance_to(p2))], 13, col.lightened(0.45), 180.0)
+		_text(font, s + Vector2(-120, 30), "%s %d m%s" % ["Sua zona" if t == me else "Zona adversária", roundi(player.p2().distance_to(p2)), "" if game.hot.excess(t, p2) <= 0.0 else ", afastando-se" if game.hot.shut(t) > 0 else ", voltando"], 13, col.lightened(0.45), 240.0)
 
 ## Símbolo da maleta na cor de quem está com ela; o anel se abre a cada bip.
 func _case_mark(s: Vector2, r: float) -> void:
@@ -595,6 +609,16 @@ func _minimap(font: Font) -> void:
 		for f in game.flags:
 			_flag_box(font, to.call(f.pos), f, 8.0)
 	if game.hot:
+		var mine := game.my_team()
+		var lim := game.hot.band(mine)
+		var spawn := game.base(mine)
+		for d: float in [lim.x, lim.y]:          # até onde vão as camadas excluídas da minha zona
+			if d > 0.0 and d < INF:
+				for i in 120:
+					var a := c + (spawn + Vector2.from_angle(i * TAU / 120.0) * d - me).rotated(player.yaw) * k
+					var b := c + (spawn + Vector2.from_angle((i + 0.55) * TAU / 120.0) * d - me).rotated(player.yaw) * k
+					if a.distance_to(c) < r and b.distance_to(c) < r:
+						draw_line(a, b, Color(1, 1, 1, 0.75), 2.0, true)
 		for t in 2:
 			var z := game.hot.at[t]
 			var zr := game.hot.radius * k
@@ -617,7 +641,7 @@ func _minimap(font: Font) -> void:
 						draw_line(a, b, col, 2.0, true)
 			if off < r - 12.0:
 				draw_circle(zc, 3.0, col)
-				var h := (game.hot.heading * (1.0 if t == 0 else -1.0)).rotated(player.yaw)
+				var h := game.hot.heading[t].rotated(player.yaw)
 				if h != Vector2.ZERO:            # para onde ela anda
 					var tip := zc + h * 14.0
 					draw_colored_polygon(PackedVector2Array([tip, tip - h * 7.0 + h.orthogonal() * 5.0, tip - h * 7.0 - h.orthogonal() * 5.0]), col)
