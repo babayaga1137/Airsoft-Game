@@ -41,13 +41,13 @@ func _ready():
 		for i in 5: await get_tree().physics_frame
 		for u in m.game.units: if u is Bot: u.set_physics_process(false); u.collision_layer = 0
 		var p = m.player; p.set_process(false); p.set_physics_process(false); p.raised = false; p._raise = 0.0; p.velocity = Vector3.ZERO; p._vel = Vector3.ZERO
-		for i in 90: p._aim(1.0 / 60)
+		for i in 240: p._aim(1.0 / 60)
 		ok(p.hold.transform.is_equal_approx(Transform3D()) and p.aim_dir().angle_to(-p.cam.global_basis.z) < 1e-4, "%s parada: aponta para o centro da tela" % w)
 		# arranque de lado: a arma fica para trás
 		p.velocity = p.cam.global_basis.x * p.SPEED["em pé"]; var side = 0.0
 		for i in 40: p._aim(1.0 / 60); side = minf(side, p.hold.position.x)
 		p.velocity = Vector3.ZERO
-		for i in 90: p._aim(1.0 / 60)
+		for i in 240: p._aim(1.0 / 60)
 		steps.append([-side])
 		p.scoped = true
 		if w == "support": ok(not p.scoped, "Support segue sem mirar")

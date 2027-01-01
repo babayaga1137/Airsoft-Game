@@ -264,9 +264,9 @@ A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um 
 
 | Giro de 40 graus em 0,15 s | Assault | DMR | Sniper | Support |
 |---|---|---|---|---|
-| Maior atraso | 2,5° | 3,5° | 4,5° | 6,5° |
-| Passa do ponto | 0,03° | 0,17° | 0,39° | 0,96° |
-| Assenta (menos de 0,1°) em | 0,10 s | 0,23 s | 0,33 s | 0,47 s |
+| Maior atraso | 3,0° | 4,7° | 6,8° | 10,0° |
+| Passa do ponto | 0,08° | 0,41° | 1,06° | 2,17° |
+| Assenta (menos de 0,1°) em | 0,10 s | 0,35 s | 0,68 s | 1,07 s |
 | Levar ao olho | 0,20 s | 0,25 s | 0,28 s | não mira |
 
 - O olhar não tem atraso: só a arma. A BB sai para onde o cano aponta, e a mira, o retículo e a imagem da luneta acompanham a arma.
