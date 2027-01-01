@@ -192,20 +192,33 @@ static func rays(space: PhysicsDirectSpaceState3D, p: Vector3, seed_: int) -> Ar
 		o.append([d, bb().muzzle_speed() * rng.randf_range(0.92, 1.08), rng.randi() & 0xffff])
 	return o
 
-## Nuvem curta de gás, só visual.
-static func puff(parent: Node3D, p: Vector3) -> void:
-	var c := CPUParticles3D.new()
-	var m := SphereMesh.new()
-	m.radius = 0.22
-	m.height = 0.44
-	m.radial_segments = 8
-	m.rings = 4
+static var _gas: SphereMesh
+static var _fade: Gradient
+
+## Forma e cor da nuvem, feitas uma vez e guardadas. Refeitas a cada explosão, a placa de vídeo recompilava tudo
+## e o jogo travava um instante, mais nos computadores fracos.
+static func _gas_kit() -> void:
+	if _gas != null:
+		return
 	var mt := StandardMaterial3D.new()
 	mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mt.vertex_color_use_as_albedo = true
-	m.material = mt
-	c.mesh = m
+	_gas = SphereMesh.new()
+	_gas.radius = 0.22
+	_gas.height = 0.44
+	_gas.radial_segments = 8
+	_gas.rings = 4
+	_gas.material = mt
+	_fade = Gradient.new()
+	_fade.set_color(0, Color(0.92, 0.92, 0.88, 0.55))
+	_fade.set_color(1, Color(0.8, 0.8, 0.78, 0.0))
+
+## Nuvem curta de gás, só visual.
+static func puff(parent: Node3D, p: Vector3) -> CPUParticles3D:
+	_gas_kit()
+	var c := CPUParticles3D.new()
+	c.mesh = _gas
 	c.amount = 10 if World.light else 22
 	c.one_shot = true
 	c.explosiveness = 1.0
@@ -219,12 +232,21 @@ static func puff(parent: Node3D, p: Vector3) -> void:
 	c.damping_max = 4.0
 	c.scale_amount_min = 0.6
 	c.scale_amount_max = 1.5
-	var g := Gradient.new()
-	g.set_color(0, Color(0.92, 0.92, 0.88, 0.55))
-	g.set_color(1, Color(0.8, 0.8, 0.78, 0.0))
-	c.color_ramp = g
+	c.color_ramp = _fade
 	c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(c)
 	c.global_position = p + Vector3.UP * 0.1
 	c.finished.connect(c.queue_free)
 	c.emitting = true
+	return c
+
+## No começo da partida, desenha diante da câmera uma nuvem e uma fumaça invisíveis: a placa de vídeo
+## prepara as duas ali, e não na primeira explosão.
+static func warm(cam: Camera3D) -> void:
+	var at := cam.global_position - cam.global_basis.z * 4.0
+	var c := puff(cam, at)
+	c.color = Color(1, 1, 1, 0)
+	var s := Smoke.new()                 # sem advance(), a densidade fica em zero
+	cam.add_child(s)
+	s.global_position = at
+	c.finished.connect(s.queue_free)
