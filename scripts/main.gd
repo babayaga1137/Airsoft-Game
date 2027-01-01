@@ -156,7 +156,13 @@ func _scale_ui() -> void:
 	var full := setup.visible or armory.visible or panel.visible or lab and lab.visible
 	get_window().content_scale_factor = 1.0 if full else clampf(0.64 / maxf(k, 0.1), 1.0, 1.36)
 
+## Com todos os botões, o menu pode passar da altura da tela: encolhe só o que falta.
+func _fit_menu() -> void:
+	menu.pivot_offset = menu.size * 0.5
+	menu.scale = Vector2.ONE * minf(1.0, (menu.get_viewport_rect().size.y - 12.0) / maxf(menu.size.y, 1.0))
+
 func _build_menu() -> void:
+	menu.item_rect_changed.connect(_fit_menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	menu.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -239,6 +245,34 @@ func _build_menu() -> void:
 	for c: Control in [mt, mb, mv]:
 		ms.add_child(c)
 	v.add_child(ms)
+	Player.fov = clampf(float(cf.get_value("video", "fov", Player.FOV)), Player.FOV_LIM[0], Player.FOV_LIM[1])
+	var fs := HBoxContainer.new()
+	fs.name = "CampoDeVisao"
+	fs.alignment = BoxContainer.ALIGNMENT_CENTER
+	fs.add_theme_constant_override("separation", 14)
+	var ft := Label.new()
+	ft.text = "Campo de visão (FOV)"
+	var fv := Label.new()
+	fv.text = "%d°" % roundi(Player.fov)
+	fv.custom_minimum_size.x = 48
+	fv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var fb := HSlider.new()
+	fb.min_value = Player.FOV_LIM[0]
+	fb.max_value = Player.FOV_LIM[1]
+	fb.step = 1
+	fb.value = Player.fov
+	fb.tooltip_text = "Graus na horizontal, em tela 16:9. Padrão: %d°" % roundi(Player.FOV)
+	fb.custom_minimum_size = Vector2(190, 28)
+	fb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	fb.focus_mode = Control.FOCUS_NONE
+	fb.value_changed.connect(func(x: float) -> void:
+		Player.fov = x
+		fv.text = "%d°" % roundi(x)
+		cf.set_value("video", "fov", x)
+		cf.save("user://controles.cfg"))
+	for c: Control in [ft, fb, fv]:
+		fs.add_child(c)
+	v.add_child(fs)
 	sfx.set_volume(clampf(float(cf.get_value("som", "efeitos", 0.7)), 0.0, 1.0), clampf(float(cf.get_value("som", "vozes", 0.7)), 0.0, 1.0))
 	var vols := HBoxContainer.new()
 	vols.alignment = BoxContainer.ALIGNMENT_CENTER

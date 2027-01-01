@@ -359,7 +359,7 @@ func _set_zoom(z: float) -> void:
 		_lens_cam.fov = rad_to_deg(2.0 * atan(_lens / _sight[2] / _zoom))
 	else:
 		_zoom = z
-	_eye.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(Player.BASE_FOV) * 0.5) / (1.1 * 1.5 if kind == "scope" else _zoom * 2.0)))      # só o centro da tela, para caber no quadro
+	_eye.fov = Player.view_fov(1.1 * 1.5 if kind == "scope" else _zoom * 2.0)      # só o centro da tela, para caber no quadro
 	_ink.queue_redraw()
 
 func _draw_ink() -> void:

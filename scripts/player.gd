@@ -8,7 +8,8 @@ const EYE := {"em pé": 1.60, "agachado": 0.85, "deitado": 0.32}
 const LOW := 1.00                ## altura de quem está agachado, m: some atrás de qualquer cover baixo (World.COVER)
 const SWAY := {"em pé": 2.6, "agachado": 1.2, "deitado": 0.35}      # mrad
 const SPEED := {"em pé": 3.2, "agachado": 1.6, "deitado": 0.5}
-const BASE_FOV := 70.0
+const FOV := 95.0                      ## campo de visão padrão: graus na horizontal, numa tela 16:9
+const FOV_LIM := [80.0, 110.0]
 const HIP := Vector3(0.16, -0.17, -0.40)
 const RAISED := Vector3(0.19, -0.23, -0.17)      ## arma erguida, junto do peito
 const UP_TURN := Vector2(1.45, -0.6)              ## erguida: cano para cima e carregador virado para dentro, rad
@@ -96,6 +97,7 @@ var lens_vp := SubViewport.new()        ## imagem ampliada, só dentro da lente
 var lens_cam := Camera3D.new()
 var _burst := 0
 static var swap_buttons := false        ## true: esquerdo mira, direito atira
+static var fov := FOV                  ## escolhido no menu
 static var mouse_sens := 1.0            ## multiplica o giro pelo mouse; o toque não muda
 var touch := false          ## tela de toque: scripts/touch.gd preenche os campos t_
 var t_move := Vector2.ZERO
@@ -132,7 +134,7 @@ func _ready() -> void:
 	col.shape = shape
 	col.position.y = 0.875
 	add_child(col)
-	cam.fov = BASE_FOV
+	cam.fov = view_fov()
 	cam.near = 0.03
 	cam.far = 400.0
 	add_child(cam)
@@ -219,6 +221,11 @@ func _scope_view() -> void:
 	if on:
 		lens_cam.global_transform = Transform3D((cam.global_basis * hold.basis).orthonormalized(), cam.global_position)
 		lens_cam.fov = rad_to_deg(2.0 * atan(lens_tan() / zoom))
+
+## Campo de visão vertical da câmera, em graus, com a visão aproximada `z` vezes.
+## A altura é fixa: telas mais largas que 16:9 mostram mais dos lados.
+static func view_fov(z := 1.0) -> float:
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov) * 0.5) * 9.0 / 16.0 / z))
 
 ## Tangente do meio-ângulo que a lente ocupa na visão.
 func lens_tan() -> float:
@@ -901,7 +908,7 @@ func _aim(dt: float) -> void:
 	cam.rotation = Vector3(pitch + sx + _recoil + _jolt.x, yaw + sy + _jolt.y, -ln * 0.11 + (sin(PI * minf(1.0, _vault.t / _vault.dur)) * 0.07 if not _vault.is_empty() else 0.0))
 	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
 	var z := (1.1 if optic == "scope" else zoom) if scoped and reload_t <= 0.0 else 1.0
-	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))
+	cam.fov = lerpf(cam.fov, view_fov(z), minf(1.0, dt * 14.0))
 	_heft_tick(dt)
 	if alive:
 		_gun_pose(dt)

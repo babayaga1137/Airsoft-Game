@@ -296,6 +296,12 @@ A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um 
 - Vale para o jogador. Os bots têm tempos de reação e de mira próprios, que não mudaram. Os outros não veem o atraso no boneco.
 - Teste: `tests/peso.tscn`.
 
+## Campo de visão (revisão 80)
+- Padrão de 95° na horizontal em tela 16:9 (63° na vertical). Antes era fixo: 102° (70°). O menu ajusta de 80° a 110°, na hora, e guarda no aparelho.
+- Mirar aproxima na mesma proporção em qualquer campo. O aumento dentro da luneta não muda; só o tamanho da lente na tela.
+- Sensibilidade, peso da arma e balística não dependem dele. A câmera de quem foi eliminado também não.
+- Teste: `tests/fov.tscn`.
+
 ## Distância mínima
 DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo avisa. Todas as classes, menos o Support, levam pistola GBB: 1,0 J, BB de 0,25 g, 24 tiros, grupo de cerca de 45 cm a 20 m (arbitrado). Teclas 1 e 2. Os bots trocam sozinhos: DMR e Sniper dentro da distância mínima; o Assault, quando o carregador da M4 acaba com o adversário visto a menos de 16 m (arbitrado).
 
