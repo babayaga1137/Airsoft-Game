@@ -97,6 +97,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Som 3D: `sfx.gd` calcula distância, obstáculo e atraso; no navegador, `web/som.js` faz direção, eco e limitador. Teste: `godot --headless --path . tests/zt.tscn`
 - Passos e folhagem: `steps.gd` (quando tocam), `World.surface()` (em que piso), `tools/passos.py` (montagem). Teste: `godot --headless --path . --fixed-fps 60 tests/zp.tscn`; em sala: `tests/zn.tscn`
 - Granada: `nade.gd`. Teste de granada, killcam, dispersão em movimento e velocidades: `godot --headless --path . --fixed-fps 60 tests/zk.tscn`
+- Explosão sem travar (nuvem e fumaça preparadas no começo da partida): `nade.gd` (`puff`, `warm`). Um material criado e solto a cada efeito é recompilado pela placa de vídeo toda vez: guarde-o em `static`. Teste, em sala: `godot --headless --path . --fixed-fps 60 tests/trava.tscn`
 - Pistola nas classes e fumaça do Support: `smoke.gd` (nuvem e vista através dela), `match.gd` (`veil`), `bot.gd` (`_try_smoke`, `_quick_draw`). Teste: `godot --headless --path . --fixed-fps 60 tests/fumaca.tscn` (`FUMACA_R=0` só uma partida de bots; `FUMACA_IMG=mata` para imagens, com xvfb)
 - Munição por classe: `roster.gd` (`mag`, `spare`, `last`). Teste: `godot --headless --path . --fixed-fps 60 tests/municao.tscn`
 - Mapa (M) e caixa de suprimentos: `mapa.gd`, `caixa.gd` e `match.gd` (`crate_spot`, `call_crate`, `_crates`). Teste, sozinho e em sala: `godot --headless --path . --fixed-fps 60 tests/caixa.tscn` (`CAIXA_IMG=mata`, com xvfb, para imagens)

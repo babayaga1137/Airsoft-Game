@@ -131,6 +131,8 @@ func spawn(l: Loadout, w: String, muzzle: Vector3, vel: Vector3, omega: Vector3,
 	s.weapon = w
 	s.leaf_seed = leaf_seed
 	s.lag = clampf(age, 0.0, 0.3)
+	if w == "granada":               # as 50 nascem juntas: metade anda num passo, metade no outro
+		s.phase = shots.size() % 2
 	launched.emit(s, origin)
 	return s
 
@@ -408,7 +410,10 @@ func _process(_dt: float) -> void:
 	var px := boost * 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / get_viewport().get_visible_rect().size.y
 	var frac := Engine.get_physics_interpolation_fraction()
 	var n := mini(shots.size(), MAX)
-	_mm.visible_instance_count = n
+	# sem BB no ar, desenha uma de tamanho zero: a placa de vídeo já fica pronta antes da primeira
+	_mm.visible_instance_count = maxi(n, 1)
+	if n == 0:
+		_mm.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ZERO), cam.global_position - cam.global_basis.z * 4.0))
 	for i in shots.size():
 		var s: Shot = shots[i]
 		var f := frac
