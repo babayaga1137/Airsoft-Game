@@ -83,10 +83,10 @@ G granada (Assault) ou fumaça (Support)
 B soltar a maleta
 No companheiro abatido, segure:
 T torniquete   X puxar
-Eliminado: 1 a 4 escolhem a classe da volta
+Eliminado: 1 a 4 classe da volta, B base, F FOB
 Na Eliminação: A e D escolhem um bot, Espaço assume
 F tag no adversário   Botão do meio: indicar local
-M mapa e caixa de suprimentos
+M mapa, caixa de suprimentos e FOB
 Tab placar
 F1 ajuda   F4 desempenho   Esc menu""" if in_match else """1 a 5 trocar de arma
 Tab escolher arma, hop e ar
@@ -174,7 +174,7 @@ func _match_text() -> void:
 	else:
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo" % [a, int(t) / 60, int(t) % 60, b]
 	if game.player and not game.player.alive and game.respawn.has(game.player):
-		top.text += "\nVocê volta em %d s" % ceili(game.respawn[game.player])
+		top.text += "\nVocê volta em %d s%s" % [ceili(game.respawn[game.player]), ", na FOB" if game.to_fob(game.player) else ""]
 	if board.visible:
 		var hold := game.maleta != null
 		var s := "[table=%d]" % (7 if hold else 6)
@@ -281,6 +281,7 @@ func _match_draw() -> void:
 				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s) and s.y > 150.0:
 					_flag_box(font, s, f, 11.0)
 	_supply(font, cam)
+	_fobs(font, cam)
 	if cam:
 		_wounded(font, cam)
 		_pings(font, cam)
@@ -645,6 +646,34 @@ func _supply(font: Font, cam: Camera3D) -> void:
 			MapPanel.icon(self, s, 7.0, Match.COLORS[c.team], c.landed)
 			_text(font, s + Vector2(-60, 24), "%d m" % roundi(player.p2().distance_to(c.p2())), 13, Color.WHITE, 120.0)
 
+## FOB do time: lugar no terreno e quanto resta. A do adversário só mostra quanto resta a quem a tem na mira, à vista.
+func _fobs(font: Font, cam: Camera3D) -> void:
+	if cam == null or not player.alive:
+		return
+	for f: Variant in game.fobs:
+		if f == null:
+			continue
+		var own: bool = f.team == game.my_team()
+		if own and not player.scoped:
+			var p: Vector3 = f.spot + Vector3.UP * 5.0
+			if not cam.is_position_behind(p):
+				var s := cam.unproject_position(p)
+				s.y = maxf(s.y, 170.0)
+				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s):
+					Fob.icon(self, s, 7.0, Match.COLORS[f.team])
+					_text(font, s + Vector2(-60, 24), "FOB %d m" % roundi(player.p2().distance_to(f.p2())), 13, Color.WHITE, 120.0)
+		var eye := player.cam.global_position
+		var to: Vector3 = f.heart() - eye
+		if to.length() > 110.0 or player.aim_dir().angle_to(to) > maxf(atan(1.6 / maxf(to.length(), 0.1)), 0.02):
+			continue
+		var h := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, f.heart(), 1))
+		if h.is_empty() or h.collider != f.body:
+			continue
+		var r := Rect2(size.x * 0.5 - 90, size.y * 0.5 - 92.0, 180, 8)
+		draw_rect(r.grow(2.0), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(r.position, Vector2(180.0 * f.hp / Fob.HITS, 8)), GREEN if own else RED)
+		_text(font, r.position + Vector2(0, -8), "%s %d de %d" % ["Sua FOB" if own else "FOB adversária", f.hp, Fob.HITS], 14, Color.WHITE, 180.0)
+
 ## Avisa quando a minha zona inverte o rumo e quando perde uma camada.
 func _layers() -> void:
 	var me := game.my_team()
@@ -797,6 +826,9 @@ func _minimap(font: Font) -> void:
 	for q: Caixa in game.crates:
 		if q.team == game.my_team():
 			MapPanel.icon(self, to.call(q.p2()), 5.5, Match.COLORS[q.team], q.landed)
+	var camp: Fob = game.fobs[game.my_team()]
+	if camp:
+		Fob.icon(self, to.call(camp.p2()), 6.0, Match.COLORS[camp.team])
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:
 			var p: Vector2 = to.call(u.p2())

@@ -140,6 +140,7 @@ var _settle := 0.0
 var _lane := false              ## linha de tiro livre (avaliada 5x por segundo)
 var _supp_ok := false
 var guess := Vector3.INF        ## onde acha que o adversário está ou vai aparecer: mira ali, e atira para segurá-lo
+var raze := Vector3.INF         ## ponto da FOB adversária em que está atirando
 var _guess_c := {}              ## o contato que gerou o palpite
 var _guess_t := 0.0             ## s até escolher outro
 var _shots := 0
@@ -271,6 +272,38 @@ func bound(k: Variant, c: Dictionary, p: Vector2, look: Vector2) -> void:
 		_take(k, c)
 	else:
 		_go(post, true)
+
+const RAZE_AT := 38.0            ## m de onde atira na FOB [arbitrado]
+const RAZE_SEE := 70.0           ## m de onde a nota e vai até ela
+const RAZE_MEN := 3              ## bots por vez; o resto segue com o esquadrão
+
+## FOB adversária à vista e ninguém por perto: chega mais e atira nela até acabar. Qualquer contato vem antes.
+## O Sniper não entra: com ferrolho, 100 tiros não valem a exposição.
+func _siege(t: Vector2) -> bool:
+	raze = Vector3.INF
+	var f: Fob = game.fobs[1 - team]
+	if f == null or seen or t != Vector2.INF and p2().distance_to(t) < 50.0 or supp > 0.3 or pist or cls == "sniper" or spare < 2 or game.holds(self):
+		return false
+	var d := p2().distance_to(f.p2())
+	if d > RAZE_SEE:
+		return false
+	var a := global_position + Vector3.UP * eye + side(eye)
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, f.heart(), 1))
+	if h.is_empty() or h.collider != f.body or bbs.view(a, f.heart()) * world.clima.clear(d) * game.veil(a, f.heart()) < 0.2:
+		return false
+	if squad.units.filter(func(u: Node3D) -> bool: return u is Bot and u != self and u.alive and u.raze != Vector3.INF).size() >= RAZE_MEN:
+		return false
+	_leave_cover()
+	raze = f.heart()
+	if d > RAZE_AT:
+		_go(f.p2(), false)
+		return true
+	if d < gun.med + 2.0:                # dentro da distância mínima: recua
+		_go(f.p2() + (p2() - f.p2()).normalized() * (gun.med + 6.0), false)
+		return true
+	dest = Vector2.INF
+	_set_stance("agachado" if a.y - eye + EYE["agachado"] > f.spot.y + 0.4 else "em pé")
+	return true
 
 ## Conta, uma vez por lance, quem chegou ao abrigo.
 func _reached() -> void:
@@ -452,6 +485,8 @@ func _decide(dt: float) -> void:
 			hold_pistol(false)
 	_guess(dt)
 	_friend_line(t)
+	if _siege(t):
+		return
 	if cov_k != null and _in_cover():
 		_reached()
 		if seen or supp > 0.3 or task in ["segurar", "cobrir", "suprimir", "lance"]:
@@ -1412,6 +1447,9 @@ func _aim(dt: float) -> void:
 		pt = target.global_position + Vector3.UP * seen_h + target.side(seen_h)
 		_seen_t += dt
 		shoot = _lane and _settle <= 0.0
+	elif raze != Vector3.INF and game.fobs[1 - team] != null:
+		pt = raze
+		shoot = speed < 1.0 and not squad.units.any(func(u: Node3D) -> bool: return u != self and is_instance_valid(u) and u.alive and Geometry2D.get_closest_point_to_segment(u.p2(), p2(), Vector2(raze.x, raze.z)).distance_to(u.p2()) < 0.7)
 	elif guess != Vector3.INF and (speed < 1.0 or cls == "support"):      # mira onde ele deve aparecer
 		pt = guess
 		supf = true
@@ -1441,6 +1479,8 @@ func _aim(dt: float) -> void:
 		var s: float = _s(0) * (1.0 + 2.2 * exp(-_seen_t / 0.9)) * (1.0 + speed * 0.6) * (1.0 + supp * 2.0) * (1.6 if stam.winded else 1.0)
 		if supf and cls == "support":
 			s = 9.0 * (1.0 + supp)               # a arma já espalha: a mira fica no palpite
+		elif raze != Vector3.INF and not seen:      # alvo parado e grande
+			s = _s(0) * 0.6
 		elif supf:
 			s = maxf(s, 9.0 if cls in ["dmr", "sniper"] else 14.0)
 		elif cls == "sniper":
@@ -1480,7 +1520,7 @@ func _aim(dt: float) -> void:
 	game.shot_fired(self, at)
 	ammo -= 1
 	_cool += gun.cycle
-	if (supf or cls == "support") and (seen or cell.focus.distance_to(_guess_c.pos) < 15.0):
+	if supf and cell.focus.distance_to(_guess_c.pos) < 15.0 or cls == "support" and seen:
 		cell.last_supp = squad.now()
 	if supf:
 		squad.stats.supressao += 1
@@ -1873,6 +1913,7 @@ func revive(p: Vector2) -> void:
 	tqs = Match.TQ
 	collision_layer = 2
 	supp = 0.0
+	raze = Vector3.INF
 	aware.clear()
 	_veil.clear()
 	buf.clear()

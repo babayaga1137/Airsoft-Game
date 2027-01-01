@@ -21,6 +21,8 @@ signal saved(who: Node3D, by: Node3D)   ## torniquete aplicado: volta a jogar on
 signal bled(who: Node3D)                ## ninguém socorreu a tempo
 signal player_out(by: Node3D, dist: float, weapon: String)
 signal crate_called(who: Node3D, p: Vector3, t0: float)      ## caixa de suprimentos a caminho
+signal fob_placed(who: Node3D, p: Vector3, t0: float)       ## base avançada montada
+signal fob_broken(t: int, by: Node3D)   ## FOB do time t destruída
 signal restocked(who: Node3D)           ## encheu a munição na caixa
 signal case_moved(kind: String, who: Node3D, p: Vector3)      ## maleta: "pega", "solta", "cai" ou "volta"
 
@@ -66,6 +68,11 @@ var nades := {}                  ## chave -> Nade no ar ou no chão
 var smokes: Array[Smoke] = []
 var crates: Array[Caixa] = []
 var called := [-1e9, -1e9]       ## relógio da última caixa de cada time
+var fobs: Array = [null, null]   ## Fob de cada time, uma por vez
+var fob_at := [-1e9, -1e9]       ## relógio da última FOB de cada time
+var at_fob := {}                 ## pessoa -> escolheu renascer na FOB; vale até ela mudar
+var _caps := [[], []]            ## zonas que cada time tomou, da mais antiga à última
+var _fob_t := 0.0
 var downed := {}                 ## abatido -> {left, prog, by, dist, weapon, trail, say}
 var _tough := {}                 ## highlander -> horas dos últimos hits que não acusou
 var _deny_t := {}                ## highlander -> quando gritou pela última vez
@@ -844,11 +851,11 @@ func crate_wait(t: int) -> float:
 	return maxf(0.0, called[t] + Caixa.EVERY - clock)
 
 ## Onde a caixa pousa para quem apontou p: {p} no chão, a céu aberto e com passagem em volta, a até 14 m; ou {why}.
-func crate_spot(t: int, p: Vector2) -> Dictionary:
+func crate_spot(t: int, p: Vector2, fits := Callable()) -> Dictionary:
 	if not p.is_finite() or maxf(absf(p.x), absf(p.y)) > world.half:
 		return {"why": "Fora do mapa."}
 	if p.distance_to(base(1 - t)) < World.ZONE_R:
-		return {"why": "Ela não cai no spawn adversário."}
+		return {"why": "No spawn adversário não dá."}
 	var space := get_world_3d().direct_space_state
 	for r in 8:
 		for i in (1 if r == 0 else r * 6):
@@ -858,6 +865,8 @@ func crate_spot(t: int, p: Vector2) -> Dictionary:
 			if range(9).any(func(n: int) -> bool: return nav.is_shut(q + Vector2(n % 3 - 1, n / 3 - 1))):
 				continue
 			if world.builds.any(func(b: Build) -> bool: return b.near(q) and b.depth(q) > 0.05):      # na trincheira ela taparia a passagem
+				continue
+			if fits.is_valid() and not fits.call(q):
 				continue
 			var y := world.floor_y(q, world.height(q.x, q.y))
 			var free := true
@@ -932,8 +941,156 @@ func _crates(dt: float) -> void:
 				sfx.reload(Recarga.SOUND[u.cls][-1][1], u.global_position + Vector3.UP * 1.2)
 				restocked.emit(u)
 
+# ---------- FOB ----------
+## s até o time poder montar outra FOB.
+func fob_wait(t: int) -> float:
+	return maxf(0.0, fob_at[t] + Fob.EVERY - clock)
+
+## De onde se contam os 100 m: a última zona que o time tomou e ainda é dele; sem nenhuma, o próprio spawn.
+func fob_anchor(t: int) -> Dictionary:
+	for k in range(_caps[t].size() - 1, -1, -1):
+		var f: Dictionary = flags[_caps[t][k]]
+		if f.owner == t:
+			return {"pos": f.pos, "name": f.id, "flag": true}
+	return {"pos": base(t), "name": "seu spawn", "flag": false}
+
+## Onde a FOB fica para quem apontou p: {p}, no chão, a céu aberto e com espaço em volta, a até 14 m; ou {why}.
+## Em rua estreita, tem de sobrar passagem de um lado dela.
+func fob_spot(t: int, p: Vector2) -> Dictionary:
+	var a := fob_anchor(t)
+	if p.is_finite() and p.distance_to(a.pos) > Fob.RANGE:
+		return {"why": "Longe demais: %d m de %s. O máximo é %d m." % [ceili(p.distance_to(a.pos)), a.name, roundi(Fob.RANGE)]}
+	return crate_spot(t, p, func(q: Vector2) -> bool:
+		return q.distance_to(a.pos) <= Fob.RANGE \
+			and [-2, 2].any(func(x: int) -> bool: return range(-1, 2).all(func(y: int) -> bool: return not nav.is_shut(q + Vector2(x, y)))) \
+			and not flags.any(func(f: Dictionary) -> bool: return q.distance_to(f.pos) < 4.0) \
+			and (maleta == null or q.distance_to(maleta.p2()) > 4.0 and q.distance_to(Vector2(maleta.home.x, maleta.home.z)) > 4.0) \
+			and not crates.any(func(c: Caixa) -> bool: return q.distance_to(c.p2()) < 3.5) \
+			and not units.any(func(u: Node3D) -> bool: return not u.gone and (u.alive or u.down) and q.distance_to(u.p2()) < 2.0))
+
+## Só quem hospeda. Devolve o motivo da recusa, ou "" se a FOB foi montada.
+func call_fob(u: Node3D, p: Vector2) -> String:
+	if client or over or not comes_back() or not u.alive:
+		return "Agora não dá para montar."
+	if fob_wait(u.team) > 0.0:
+		return "Seu time já montou uma. Espere %s." % MapPanel.clock_text(fob_wait(u.team))
+	var q := fob_spot(u.team, p)
+	if q.has("why"):
+		return q.why
+	var t := snappedf(clock, 0.001)
+	fob_placed.emit(u, q.p, t)
+	apply_fob(u, q.p, t)
+	return ""
+
+## Roda igual em todas as máquinas. A nova substitui a anterior. Só o próprio time é avisado.
+func apply_fob(u: Node3D, p: Vector3, t: float) -> void:
+	_drop_fob(u.team)
+	fob_at[u.team] = t
+	var f := Fob.new()
+	f.setup(u.team, p)
+	add_child(f)
+	fobs[u.team] = f
+	for x in range(-1, 2):               # os bots a contornam
+		var g := Vector2i(f.p2().round()) + Vector2i(x, 0)
+		if not nav.is_shut(g):
+			nav.grid.set_point_solid(g)
+			f.shut.append(g)
+	sfx.play("baque", p + Vector3.UP * 0.3)
+	if u.team == my_team():
+		feed.emit("%s montou uma FOB" % u.nick, u.team)
+
+func _drop_fob(t: int) -> void:
+	var f: Fob = fobs[t]
+	if f == null:
+		return
+	for g in f.shut:
+		nav.grid.set_point_solid(g, false)
+	fobs[t] = null
+	f.body.collision_layer = 0
+	f.queue_free()
+
+## Uma BB acertou a FOB. Só quem hospeda conta, e só tiro do adversário: ricochete e granada não valem.
+func fob_shot(f: Fob, by: Node3D, weapon: String) -> void:
+	if client or over or not is_instance_valid(by) or by.team == f.team or weapon == "granada" or fobs[f.team] != f:
+		return
+	f.hp -= 1
+	if f.hp <= 0:
+		fob_broken.emit(f.team, by)
+		break_fob(f.team, by)
+
+## Roda igual em todas as máquinas.
+func break_fob(t: int, by: Node3D) -> void:
+	var f: Fob = fobs[t]
+	if f == null:
+		return
+	Nade.puff(self, f.heart())
+	sfx.play("granada", f.heart())
+	feed.emit("%s destruiu a FOB do %s" % [by.nick, TEAMS[t]], by.team)
+	_drop_fob(t)
+
+## Onde a pessoa ou o bot vai renascer. Bot sempre prefere a FOB (pedido do Lucas); pessoa, só se escolheu.
+func to_fob(u: Node3D) -> bool:
+	return fobs[u.team] != null and (at_fob.get(u, false) or not peers.values().has(u))
+
+## Em volta da FOB, do lado mais longe dos adversários e sem parede no meio.
+func fob_spawn(t: int) -> Vector2:
+	var f: Fob = fobs[t]
+	var space := get_world_3d().direct_space_state
+	var best := -INF
+	var o := Vector2.INF
+	for i in 36:
+		var q: Vector2 = (f.p2() + Vector2.from_angle(i * TAU / 12.0 + randf() * 0.4) * [3.0, 4.2, 5.4][i / 12]).round()
+		if nav.is_shut(q) or q.distance_to(base(1 - t)) < World.ZONE_R + 1.0:
+			continue
+		var y := world.height(q.x, q.y)
+		if absf(y - f.spot.y) > 2.0 or not space.intersect_ray(PhysicsRayQueryParameters3D.create(f.spot + Vector3.UP * 1.6, Vector3(q.x, y + 1.0, q.y), 1)).is_empty():
+			continue
+		var v := randf() * 4.0
+		var near := 60.0
+		for u in units:
+			if u.gone or not (u.alive or u.down):
+				continue
+			var d: float = u.p2().distance_to(q)
+			if u.team != t:
+				near = minf(near, d)
+			if d < 1.3:
+				v -= 100.0
+		if v + near > best:
+			best = v + near
+			o = q
+	return o if o != Vector2.INF else nav.free_near(f.p2() + Vector2(0, 3))
+
+func _fobs(dt: float) -> void:
+	var f: Fob = fobs[my_team()]
+	if f and f.hp < f.said and clock - f.said_t > Fob.WARN:
+		f.said_t = clock
+		feed.emit("Sua FOB está sob ataque: %d de %d" % [f.hp, Fob.HITS], 1 - f.team)
+	if f:
+		f.said = f.hp
+	_fob_t -= dt
+	if client or over or not comes_back() or _fob_t > 0.0:
+		return
+	_fob_t = 1.0
+	for t in 2:                          # com uma pessoa no time, é ela quem escolhe; só de bots, o time monta sozinho
+		if fob_wait(t) <= 0.0 and not peers.values().any(func(u: Variant) -> bool: return is_instance_valid(u) and u.team == t):
+			_fob_auto(t)
+
+## Time só de bots: 30 m atrás da última zona tomada; sem zona, a caminho do centro. Mantém a que ainda está no alcance.
+func _fob_auto(t: int) -> void:
+	var a := fob_anchor(t)
+	if fobs[t] != null and fobs[t].p2().distance_to(a.pos) <= Fob.RANGE or flagged() and not a.flag and clock < 90.0:
+		return
+	var up := squads[t].alive()
+	if up.is_empty():
+		return
+	var p: Vector2 = a.pos.move_toward(base(t), 30.0) if a.flag else base(t).move_toward(Vector2.ZERO, minf(80.0, base(t).length() * 0.7))
+	if squads[1 - t].alive().any(func(u: Node3D) -> bool: return u.p2().distance_to(p) < 35.0):
+		return
+	call_fob(up[0], p)
+
 func _physics_process(dt: float) -> void:
 	clock += dt
+	_fobs(dt)
 	_nades(dt)
 	_smokes(dt)
 	_crates(dt)
@@ -972,7 +1129,7 @@ func _physics_process(dt: float) -> void:
 			respawn[u] -= dt
 			if respawn[u] <= 0.0:
 				respawn.erase(u)
-				var p := safe_spawn(u.team)
+				var p := fob_spawn(u.team) if to_fob(u) else safe_spawn(u.team)
 				_change(u)
 				u.revive(p)
 				revived.emit(u, p)
@@ -1080,6 +1237,9 @@ func _chain(dt: float) -> void:
 
 func flag_changed(i: int) -> void:
 	var f: Dictionary = flags[i]
+	if f.owner >= 0:
+		_caps[f.owner].erase(i)
+		_caps[f.owner].append(i)
 	feed.emit("%s tomou %s, %s" % [TEAMS[f.owner], f.id, f.name] if f.owner >= 0 else "%s neutralizada" % f.id, maxi(f.owner, 0))
 	world.set_flag(i, COLORS[f.owner] if f.owner >= 0 else Color.WHITE)
 

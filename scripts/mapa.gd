@@ -1,10 +1,12 @@
 class_name MapPanel
 extends Control
-## Mapa inteiro da partida (M). Parado, com o seu spawn embaixo. Aqui se chama a caixa de suprimentos (Caixa).
+## Mapa inteiro da partida (M). Parado, com o seu spawn embaixo. Aqui se chama a caixa de suprimentos (Caixa)
+## e se monta a FOB (Fob).
 ## A partida segue enquanto ele está aberto.
 
 signal closed
 signal call_at(p: Vector2)
+signal fob_at(p: Vector2)
 
 const SIDE := 262.0              ## largura da coluna da direita
 const INK := Color("d5dde4")
@@ -16,7 +18,10 @@ var game: Match
 var player: Player
 var touch := false
 var mark := Vector3.INF          ## onde a caixa pousaria
+var camp := Vector3.INF          ## onde a FOB ficaria
 var _ask := Button.new()
+var _build := Button.new()
+var _far := ""                   ## por que a FOB não cabe no lugar apontado
 var _exit := Button.new()
 var _land := Control.new()       ## o que não muda na partida: desenhado uma vez
 var _tex: ImageTexture
@@ -33,7 +38,7 @@ func _ready() -> void:
 	_land.show_behind_parent = true
 	_land.draw.connect(_draw_land)
 	add_child(_land)
-	for b: Button in [_ask, _exit]:
+	for b: Button in [_ask, _build, _exit]:
 		b.focus_mode = FOCUS_NONE
 		add_child(b)
 	var on := StyleBoxFlat.new()
@@ -41,10 +46,15 @@ func _ready() -> void:
 	on.set_corner_radius_all(4)
 	for st in ["normal", "hover"]:
 		_ask.add_theme_stylebox_override(st, on)
+		_build.add_theme_stylebox_override(st, on)
 	_ask.text = "Chamar a caixa aqui"
 	_ask.pressed.connect(func() -> void:
 		if mark != Vector3.INF:
 			call_at.emit(Vector2(mark.x, mark.z)))
+	_build.text = "Montar a FOB aqui"
+	_build.pressed.connect(func() -> void:
+		if camp != Vector3.INF:
+			fob_at.emit(Vector2(camp.x, camp.z)))
 	_exit.pressed.connect(func() -> void: closed.emit())
 	resized.connect(_land.queue_redraw)
 
@@ -52,6 +62,8 @@ func open(g: Match, p: Player) -> void:
 	game = g
 	player = p
 	mark = Vector3.INF
+	camp = Vector3.INF
+	_far = ""
 	_note = ""
 	_exit.text = "Fechar" if touch else "Fechar (M)"
 	if _of != g:
@@ -88,11 +100,17 @@ func _process(dt: float) -> void:
 	_note_t -= dt
 	if game.crate_wait(player.team) > 0.0:
 		mark = Vector3.INF
+	if game.fob_wait(player.team) > 0.0:
+		camp = Vector3.INF
+		_far = ""
 	var a := area()
 	var x := a.end.x + 20.0
 	_ask.visible = mark != Vector3.INF and game.crate_wait(player.team) <= 0.0
-	_ask.position = Vector2(x, a.position.y + 236.0)
-	_ask.size = Vector2(SIDE, 50)
+	_ask.position = Vector2(x, a.position.y + 142.0)
+	_ask.size = Vector2(SIDE, 42)
+	_build.visible = camp != Vector3.INF
+	_build.position = Vector2(x, a.position.y + 296.0)
+	_build.size = Vector2(SIDE, 42)
 	_exit.position = Vector2(x, a.end.y - 46.0)
 	_exit.size = Vector2(SIDE, 46)
 	queue_redraw()
@@ -103,8 +121,12 @@ func _gui_input(ev: InputEvent) -> void:
 		return
 	pick(from(ev.position))
 
-## Escolhe o lugar: mostra onde a caixa pousa de fato, a céu aberto e no chão.
+## Escolhe o lugar: mostra onde a caixa pousa e a FOB fica de fato, a céu aberto e no chão.
 func pick(p: Vector2) -> void:
+	if game.comes_back() and game.fob_wait(player.team) <= 0.0:
+		var f := game.fob_spot(player.team, p)
+		camp = f.get("p", Vector3.INF)
+		_far = f.get("why", "")
 	if game.crate_wait(player.team) > 0.0:
 		return
 	var q := game.crate_spot(player.team, p)
@@ -252,6 +274,18 @@ func _draw() -> void:
 		if c.team == me:
 			own = c
 			icon(self, at(c.p2()), 8.0, team, c.landed)
+	if game.comes_back():
+		if game.fob_wait(me) <= 0.0:         # até onde dá para montar
+			var c := game.fob_anchor(me)
+			var ring := PackedVector2Array()
+			for i in 97:
+				ring.append(at(c.pos + Vector2.from_angle(i * TAU / 96.0) * Fob.RANGE))
+			for i in 48:
+				if area().has_point(ring[i * 2]) and area().has_point(ring[i * 2 + 1]):
+					draw_line(ring[i * 2], ring[i * 2 + 1], Color(team.lightened(0.45), 0.9), 2.0, true)
+		if game.fobs[me]:
+			Fob.icon(self, at(game.fobs[me].p2()), 9.0, team)
+			_center(at(game.fobs[me].p2()) + Vector2(0, 23), "FOB", 12)
 	var s0 := at(player.p2())
 	var f0 := Vector2(0, -1).rotated(-player.yaw + (PI if _sg() < 0.0 else 0.0))
 	draw_circle(s0, 11.0, Color(0, 0, 0, 0.45))
@@ -261,12 +295,17 @@ func _draw() -> void:
 		draw_arc(s, 13.0 + 2.0 * sin(Time.get_ticks_msec() * 0.006), 0, TAU, 30, HOT, 3.0, true)
 		draw_line(s - Vector2(6, 0), s + Vector2(6, 0), HOT, 2.0)
 		draw_line(s - Vector2(0, 6), s + Vector2(0, 6), HOT, 2.0)
+	if camp != Vector3.INF:
+		var s := at(Vector2(camp.x, camp.z))
+		Fob.icon(self, s, 7.0, Color(HOT, 0.9))
+		if mark == Vector3.INF:
+			draw_arc(s, 13.0 + 2.0 * sin(Time.get_ticks_msec() * 0.006), 0, TAU, 30, HOT, 3.0, true)
 	# coluna
 	var a := area()
 	var x := a.end.x + 20.0
 	var y := a.position.y
-	_text(Vector2(x, y + 30), "Mapa", 28)
-	_text(Vector2(x, y + 74), "Caixa de suprimentos", 18, HOT)
+	_text(Vector2(x, y + 28), "Mapa", 26)
+	_text(Vector2(x, y + 62), "Caixa de suprimentos", 18, HOT)
 	var wait := game.crate_wait(me)
 	var lines := []
 	if own and not own.landed:
@@ -282,11 +321,33 @@ func _draw() -> void:
 	else:
 		lines += ["Cai a %d m de você," % roundi(player.p2().distance_to(Vector2(mark.x, mark.z))), "em %d s" % roundi(Caixa.HIGH / Caixa.FALL)]
 	for i in lines.size():
-		_text(Vector2(x, y + 102 + i * 24), lines[i], 16)
+		_text(Vector2(x, y + 86 + i * 22), lines[i], 16)
+	if game.comes_back():
+		_fob_text(x, y + 214.0)
 	if _note_t > 0.0:
-		draw_multiline_string(get_theme_default_font(), Vector2(x, y + 212), _note, HORIZONTAL_ALIGNMENT_LEFT, SIDE, 15, 3, Color("ffb08a"))
-	if size.y > 560.0:
-		var z := y + 330.0
-		for t in ["Fique %d s junto dela, sem atirar," % roundi(Caixa.LOAD), "para encher a munição.", "Serve ao time todo por %d min." % roundi(Caixa.STAY / 60.0), "Uma por time a cada %d min." % roundi(Caixa.EVERY / 60.0), "", "A partida não para."]:
-			_text(Vector2(x, z), t, 14, DIM)
+		draw_multiline_string(get_theme_default_font(), Vector2(x, y + 360), _note, HORIZONTAL_ALIGNMENT_LEFT, SIDE, 15, 3, Color("ffb08a"))
+	if size.y > 640.0:
+		var z := y + 424.0
+		for t in ["Caixa: fique %d s junto dela, sem atirar." % roundi(Caixa.LOAD), "Serve ao time por %d min; uma a cada %d." % [roundi(Caixa.STAY / 60.0), roundi(Caixa.EVERY / 60.0)]] + (["FOB: eliminado, escolha renascer nela.", "Uma por time a cada %d min; a nova" % roundi(Fob.EVERY / 60.0), "substitui a anterior."] if game.comes_back() else []) + ["A partida não para."]:
+			_text(Vector2(x, z), t, 13, DIM)
 			z += 21.0
+
+func _fob_text(x: float, y: float) -> void:
+	var me := player.team
+	var f: Fob = game.fobs[me]
+	var wait := game.fob_wait(me)
+	var a := game.fob_anchor(me)
+	var lines := []
+	_text(Vector2(x, y), "FOB (base avançada)", 18, HOT)
+	if f:
+		lines.append("No campo, a %d m: %d de %d" % [roundi(player.p2().distance_to(f.p2())), f.hp, Fob.HITS])
+	if wait > 0.0:
+		lines.append("Próxima em %s" % clock_text(wait))
+	elif camp != Vector3.INF:
+		lines.append("A %d m de %s" % [roundi(Vector2(camp.x, camp.z).distance_to(a.pos)), a.name])
+	else:
+		lines += ["Pronta: a até %d m de %s," % [roundi(Fob.RANGE), a.name], "dentro do círculo tracejado"]
+	for i in lines.size():
+		_text(Vector2(x, y + 24 + i * 22), lines[i], 16)
+	if _far != "" and camp == Vector3.INF:
+		draw_multiline_string(get_theme_default_font(), Vector2(x, y + 94), _far, HORIZONTAL_ALIGNMENT_LEFT, SIDE, 15, 2, Color("ffb08a"))

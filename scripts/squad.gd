@@ -625,7 +625,8 @@ func _plan() -> void:
 
 ## Quem voltou espera no spawn o companheiro de esquadrão que volta em até 7 s, para não atravessar o mapa sozinho.
 func _pals_due(q: Cell, b: Bot) -> bool:
-	return b.p2().distance_to(game.base(id)) < World.ZONE_R and b.supp < 0.1 \
+	var camp: Fob = game.fobs[id]
+	return (b.p2().distance_to(game.base(id)) < World.ZONE_R or camp != null and b.p2().distance_to(camp.p2()) < 7.0) and b.supp < 0.1 \
 		and q.men.any(func(u: Variant) -> bool: return is_instance_valid(u) and u != b and game.respawn.get(u, INF) < 7.0)
 
 ## Domínio: que bandeira cada esquadrão disputa. Dois só vão à mesma quando não sobra outra que valha.

@@ -62,6 +62,7 @@ var open := [[0, 0.0, 0.0, 0.0, 0, 0.0], [0, 0.0, 0.0, 0.0, 0, 0.0]]      ## por
 var pairs := [[0, 0.0, 0, 0.0], [0, 0.0, 0, 0.0]]      ## por time, dois esquadrões perto dos mesmos adversários: amostras, ângulo entre eles visto de lá, com mais de 50 graus, m entre eles
 var shock := [[0, 0, 0], [0, 0, 0]]    ## por time de quem acertou: hits, de lado ou por trás (mais de 60 graus de para onde o outro olhava), de quem o time do outro não conhecia
 var judge := {}                        ## time -> por força real (0 inferior, 1 igual, 2 superior): [amostras, foi para cima, recuou, perdeu alguém, com alguém isolado (nenhum dos seus a até 15 m), uns para a frente e outros para trás]
+var fob := [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]      ## por time: FOBs montadas, tiros levados, destruídas, voltas nela, voltas na base
 var own := 0                           ## socorros feitos por gente do esquadrão
 func _init(args := PackedStringArray()) -> void: a = args
 func _ready() -> void:
@@ -76,6 +77,14 @@ func _ready() -> void:
 	bbs.units = g.units
 	bbs.impact.connect(func(i):
 		if i.kind == "corpo" and i.shot.bounces == 0: g.body_hit(i.node, i.shot.from, i.shot.muzzle.distance_to(i.pos), i.energy, i.shot.med, i.shot.weapon))
+	bbs.impact.connect(func(i):
+		if i.shot.bounces == 0 and i.node and i.node.has_meta("fob"):
+			var f = i.node.get_meta("fob")
+			if i.shot.from.team != f.team: fob[f.team][1] += 1
+			g.fob_shot(f, i.shot.from, i.shot.weapon))
+	g.fob_placed.connect(func(u, p, t): fob[u.team][0] += 1; ev.append("%5.0fs FOB %s, a %.0f m da outra base" % [t, Match.TEAMS[u.team], Vector2(p.x, p.z).distance_to(g.base(1 - u.team))]))
+	g.fob_broken.connect(func(_t, _by): fob[_t][2] += 1)
+	g.revived.connect(func(u, p): fob[u.team][3 if g.fobs[u.team] and g.fobs[u.team].p2().distance_to(p) < 9.0 else 4] += 1)
 	g.feed.connect(func(t, k): ev.append("%5.0fs %s: %s" % [g.clock, Match.TEAMS[k], t]))
 	g.nade_burst.connect(func(_n, _p, _s): booms += 1)
 	g.hit_called.connect(func(x, by, _d, _e, _w):
@@ -194,6 +203,7 @@ func _physics_process(_d: float) -> void:
 		print("esquadrão: a até 20 m do centro %d%%, distância média %.1f m, socorros do próprio esquadrão %d de %d" % [100 * mates[1] / maxi(mates[0], 1), mates[2] / maxi(mates[0], 1), own, saves])
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
+		print("fob (montadas, tiros levados, destruídas, voltas nela, voltas na base): ", fob)
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
 		if g.mode == "zona": print("zona: pontuando %.0f e %.0f s, empate com gente %.0f s, vazia %.0f s; trocas de dono %d; gente dentro em média %.1f e %.1f; andou de %.0f a %.0f m do spawn azul, spawns a %.0f m" % [zt[0], zt[1], zt[2], zt[3], zswap, zin[0] / g.clock, zin[1] / g.clock, zd[0], zd[1], g.base(0).distance_to(g.base(1))])
 		if g.maleta: print("maleta: %s, com Azul %.0f s, com Amarelo %.0f s, no chão %.0f s, na zona %.0f e %.0f s, pegou primeiro %d, pisos %s" % [turns, own_t[0], own_t[1], own_t[2], hot_t[0], hot_t[1], first, g.floors])

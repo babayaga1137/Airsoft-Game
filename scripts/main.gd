@@ -67,6 +67,7 @@ func _ready() -> void:
 	ui.add_child(troca)
 	troca.touch = pad != null
 	troca.pick.connect(_pick_class)
+	troca.home.connect(_pick_home)
 	ui.add_child(assumir)
 	assumir.touch = pad != null
 	assumir.turn.connect(_turn_bot)
@@ -86,6 +87,7 @@ func _ready() -> void:
 	mapa.touch = pad != null
 	mapa.closed.connect(_toggle_map)
 	mapa.call_at.connect(_call_crate)
+	mapa.fob_at.connect(_call_fob)
 	net.crate_denied.connect(mapa.say)
 	add_child(net)
 	setup.visible = false
@@ -423,6 +425,16 @@ func _call_crate(p: Vector2) -> void:
 	if no != "":
 		mapa.say(no)
 
+func _call_fob(p: Vector2) -> void:
+	if game == null or not player.alive:
+		return
+	if net.role == "client":
+		net.call_fob(p)
+		return
+	var no := game.call_fob(player, p)
+	if no != "":
+		mapa.say(no)
+
 func _toggle_panel() -> void:
 	if game and not panel.visible:
 		hud.say("Na partida só o hop-up é ajustável: F3", 3)
@@ -676,6 +688,8 @@ func _on_impact(i: Dictionary) -> void:
 	sfx.play({"aco": "aco", "papel": "papel", "corpo": "corpo", "madeira": "madeira", "metal": "aco"}.get(i.kind, "papel"), i.pos, {"chao": -14.0, "metal": -8.0}.get(i.kind, 0.0))
 	if i.kind == "aco":
 		world.swing(i.node, i.energy)
+	if game and s.bounces == 0 and i.node.has_meta("fob"):
+		game.fob_shot(i.node.get_meta("fob"), s.from if is_instance_valid(s.from) else null, s.weapon)
 	if i.kind == "corpo":
 		if game and s.bounces == 0:           # ricochete não conta como hit
 			game.body_hit(i.node, s.from if is_instance_valid(s.from) else null, d, i.energy, s.med, s.weapon)
@@ -723,6 +737,14 @@ func _pick_class(c: String) -> void:
 		net.pick_class(c, Wear.chosen(c))
 	else:
 		game.pick_class(player, c, Wear.chosen(c))
+
+## Eliminado: volta na FOB ou na base. A escolha vale até ser mudada.
+func _pick_home(fob: bool) -> void:
+	if game == null or not game.can_pick(player) or game.fobs[player.team] == null:
+		return
+	game.at_fob[player] = fob
+	if net.role == "client":
+		net.pick_home(fob)
 
 ## Eliminação: anterior ou próximo bot. A primeira tecla só leva a câmera ao que já está na tela.
 func _turn_bot(step: int) -> void:
@@ -894,6 +916,8 @@ func _input(ev: InputEvent) -> void:
 		KEY_F:
 			if game and player.active and player.alive and not ev.is_echo():
 				_tag()
+			elif troca.visible:
+				_pick_home(true)
 		KEY_ESCAPE:
 			if panel.visible:
 				_toggle_panel()
@@ -910,6 +934,7 @@ func _input(ev: InputEvent) -> void:
 		KEY_G when game == null: follow = not follow
 		KEY_B when game == null: _rangefinder()
 		KEY_B when player.active: _drop_case()
+		KEY_B when troca.visible: _pick_home(false)
 		KEY_X: _new_paper(world.paper_dist)
 		KEY_PAGEUP: _new_paper(minf(world.paper_dist + 5, 110))
 		KEY_PAGEDOWN: _new_paper(maxf(world.paper_dist - 5, 10))

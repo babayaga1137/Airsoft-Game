@@ -296,6 +296,15 @@ A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um 
 - Vale para o jogador. Os bots têm tempos de reação e de mira próprios, que não mudaram. Os outros não veem o atraso no boneco.
 - Teste: `tests/peso.tscn`.
 
+## FOB, base avançada (revisão 83)
+- Montada pelo mapa (M), na hora, a até 100 m da última zona que o time tomou e ainda é dele. Sem nenhuma, ou nos modos sem zonas a tomar (Posse e Zona única), conta do próprio spawn. Não existe na Eliminação, em que ninguém volta.
+- Uma por time a cada 4 min, a primeira já no começo. Só há uma no campo: a nova substitui a anterior. Só no chão, a céu aberto e com passagem de um lado; se o ponto não serve, vai para o mais próximo, a até 14 m.
+- 100 tiros do adversário a destroem. Não contam granada, ricochete nem tiro do próprio time. Destruir não adianta a próxima. O dono é avisado do ataque; quem mira nela vê quanto resta. O adversário não a vê no mapa.
+- Eliminado, a pessoa escolhe base (B) ou FOB (F), e a escolha vale até ser mudada. O tempo de espera é o mesmo. Se ela cai durante a espera, volta na base.
+- Os bots sempre renascem nela. No time com uma pessoa, só pessoas a montam; time só de bots monta a sua. Sem contato por perto, até três bots que a vejam a menos de 70 m param a 38 m e atiram até ela cair; o Sniper não.
+- Na sala, quem hospeda decide; a posição e a destruição vão por aviso, e os tiros levados, no estado.
+- Vieram do pedido: 100 m, 4 min, 100 tiros, a escolha ao morrer e a preferência dos bots. O resto é arbitrado. Teste: `tests/fob.tscn`.
+
 ## Campo de visão (revisão 80)
 - Padrão de 95° na horizontal em tela 16:9 (63° na vertical). Antes era fixo: 102° (70°). O menu ajusta de 80° a 110°, na hora, e guarda no aparelho.
 - Mirar aproxima na mesma proporção em qualquer campo. O aumento dentro da luneta não muda; só o tamanho da lente na tela.

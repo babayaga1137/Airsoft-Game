@@ -11,7 +11,7 @@ signal class_denied                      ## outra pessoa pegou antes a classe es
 signal crate_denied(why: String)          ## quem hospeda recusou a caixa de suprimentos
 signal closed(why: String)
 
-const VERSION := 52
+const VERSION := 53
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 54.0                         ## posição em 1/54 m (cabe até 606 m)
@@ -245,6 +245,14 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				var no := game.call_crate(game.peers[peer], Vector2(d.x, d.y))
 				if no != "":
 					_json(peer, {"t": "nchama", "why": no})
+		"fob":
+			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
+				var no := game.call_fob(game.peers[peer], Vector2(d.x, d.y))
+				if no != "":
+					_json(peer, {"t": "nchama", "why": no})
+		"onde":
+			if game and game.peers.has(peer):
+				game.at_fob[game.peers[peer]] = d.get("f") == true
 		"cls":
 			if game and game.peers.has(peer):
 				var u: Node3D = game.peers[peer]
@@ -341,6 +349,12 @@ func _from_host(d: Dictionary) -> void:
 		"caixa":
 			if game:
 				game.apply_crate(game.units[int(d.a)], _v3(d.p), float(d.c))
+		"fob":
+			if game:
+				game.apply_fob(game.units[int(d.a)], _v3(d.p), float(d.c))
+		"fobx":
+			if game:
+				game.break_fob(int(d.k), game.units[int(d.b)])
 		"mark":
 			var p := _v3(d.get("p"))
 			if game and p.is_finite():
@@ -408,6 +422,13 @@ func drop_case() -> void:
 func call_crate(p: Vector2) -> void:
 	_json("host", {"t": "chama", "x": p.x, "y": p.y})
 
+func call_fob(p: Vector2) -> void:
+	_json("host", {"t": "fob", "x": p.x, "y": p.y})
+
+## Onde a pessoa quer renascer: na FOB ou na base.
+func pick_home(fob: bool) -> void:
+	_json("host", {"t": "onde", "f": fob})
+
 ## Eliminado escolhe a classe da volta: já aparece aqui; quem hospeda confirma ou desfaz.
 func pick_class(c: String, fit: String) -> void:
 	game.picks[game.player] = {"cls": c, "fit": fit}
@@ -462,6 +483,8 @@ func attach(g: Match, bbs: BBManager) -> void:
 		g.taken.connect(func(u: Node3D, b: Node3D, s: Dictionary) -> void: _all({"t": "take", "a": u.id, "b": b.id, "s": s}))
 		g.case_moved.connect(func(k: String, u: Node3D, p: Vector3) -> void: _all({"t": "mala", "k": k, "a": u.id if u else -1, "p": _a3(p)}))
 		g.crate_called.connect(func(u: Node3D, p: Vector3, t: float) -> void: _all({"t": "caixa", "a": u.id, "p": _a3(p), "c": t}))
+		g.fob_placed.connect(func(u: Node3D, p: Vector3, t: float) -> void: _all({"t": "fob", "a": u.id, "p": _a3(p), "c": t}))
+		g.fob_broken.connect(func(t: int, by: Node3D) -> void: _all({"t": "fobx", "k": t, "b": by.id}))
 		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))
 		g.too_close.connect(func(by: Node3D, m: float) -> void:
@@ -651,6 +674,7 @@ func _snap(team: int) -> PackedByteArray:
 	for t in 2:                          # para baixo: o placar mostra o mesmo inteiro em todas as máquinas
 		b.put_u16(floori(game.points[t] * 10.0 + 1e-3))
 		b.put_u8(game.floors[t] / Match.STEP)
+		b.put_u8(game.fobs[t].hp if game.fobs[t] else 0)
 	if game.hot:
 		for i in game.hot.count():
 			b.put_16(roundi(game.hot.at[i].x * PX))
@@ -703,9 +727,11 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	var left := b.get_u16()
 	var pts := []
 	var low := []
+	var fob := []
 	for i in 2:
 		pts.append(b.get_u16() / 10.0)
 		low.append(b.get_u8() * Match.STEP)
+		fob.append(b.get_u8())
 	var hz := []
 	var who := 0
 	if game.hot:
@@ -726,6 +752,9 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		game.left = left
 		game.points = pts
 		game.floors = low
+		for i in 2:                      # montar e destruir vêm por aviso próprio
+			if game.fobs[i] and fob[i] > 0:
+				game.fobs[i].hp = mini(game.fobs[i].hp, fob[i])
 		if game.hot:
 			for i in game.hot.count():
 				game.hot.put(i, hz[i])
