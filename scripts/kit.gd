@@ -9,6 +9,9 @@ const CLOTH2 := Color(0.72, 0.72, 0.72, 0)
 const STEEL := Color("565b60")
 const OLIVE := Color("55583a")
 const TAN := Color("8a7752")
+const WOOD := Color("7a4526")          ## madeira laminada da Dragunov e da PKM
+const WOOD2 := Color("5e331b")
+const FDE := Color("9a8360")           ## carcaça da SRS
 const TIP := Color("ff6a13")          ## ponta laranja, exigida em réplicas no Brasil
 static var _mat: StandardMaterial3D
 
@@ -133,7 +136,11 @@ static func gun(cls: String, shadow := true, look := {}) -> Node3D:
 	_paint = _colors(look.tinta)
 	match cls:
 		"assault": _m4(n, shadow, look)
+		"smg": _mp5(n, shadow, look)
 		"dmr": _sr25(n, shadow, look)
+		"svd": _svd(n, shadow, look)
+		"pkm": _pkm(n, shadow)
+		"srs": _srs(n, shadow, look)
 		"support": _m249(n, shadow)
 		"pistol": _pistol(n, shadow, look)
 		_: _m24(n, shadow, look)
@@ -149,7 +156,9 @@ static func _colors(id: String) -> Dictionary:
 	for c: Color in [BLACK, Color("2d3033"), Color("303336"), Color("2f3234"), Color("3b3f42"), Color("4a4d50")]:
 		o[c] = to * (1.0 + (c.v - BLACK.v) * 1.5)
 		o[c].a = 1.0
-	o[OLIVE] = to
+	for c: Color in [OLIVE, WOOD, FDE]:
+		o[c] = to
+	o[WOOD2] = to.darkened(0.25)
 	o[Color("454830")] = to.darkened(0.15)
 	return o
 
@@ -195,7 +204,7 @@ static func _dot(k: Kit, y: float, z: float, top: float) -> void:
 ## Alça com furo e massa com abas, sobre o trilho.
 static func _irons(k: Kit, w: String, s: Array) -> void:
 	var top: float = Parts.GUNS[w].rail
-	var front := -0.31
+	var front := -0.298 if w == "smg" else -0.31
 	k.box(Vector3(0.026, 0.010, 0.022), Vector3(0, top + 0.004, s[1]), BLACK)
 	k.box(Vector3(0.012, s[0] - 0.008 - top, 0.006), Vector3(0, (s[0] - 0.008 + top) * 0.5, s[1]), BLACK)
 	k.ring(0.0052, 0.0092, 0.005, Vector3(0, s[0], s[1]), BLACK, 24)
@@ -213,10 +222,10 @@ static func _mini(k: Kit, y: float, z: float) -> void:
 	k.paint = keep
 
 static func muzzle_z(cls: String) -> float:
-	return {"assault": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80, "pistol": -0.17}[cls]
+	return {"assault": -0.52, "smg": -0.37, "svd": -0.86, "pkm": -0.82, "srs": -0.52, "dmr": -0.74, "support": -0.72, "sniper": -0.80, "pistol": -0.17}[cls]
 
 ## Altura do eixo do cano no modelo.
-const BORE := {"assault": 0.018, "dmr": 0.018, "support": 0.03, "sniper": 0.025, "pistol": 0.011}
+const BORE := {"assault": 0.018, "smg": 0.014, "svd": 0.016, "pkm": 0.03, "srs": 0.02, "dmr": 0.018, "support": 0.03, "sniper": 0.025, "pistol": 0.011}
 
 ## Massa de mira com abas de proteção; a ponta fica na altura `y1`.
 static func _front(k: Kit, y0: float, y1: float, z: float, wing: float) -> void:
@@ -290,8 +299,66 @@ static func _m4(n: Node3D, sh: bool, look: Dictionary) -> void:
 		k.box(Vector3(0.02, 0.008, 0.03), Vector3(0, 0.05, -0.31), BLACK)      # massa rebatida
 	k.node(n, "", sh)
 	var m := Kit.new()
-	m.prof([[-0.055, -0.005], [-0.11, -0.005], [-0.118, -0.12], [-0.135, -0.195], [-0.083, -0.21], [-0.062, -0.12]], 0.022, Color("4a4d50"))
+	if Parts.has_drum(look):
+		_drum(m, -0.055, -0.11, 0.022)
+	else:
+		m.prof([[-0.055, -0.005], [-0.11, -0.005], [-0.118, -0.12], [-0.135, -0.195], [-0.083, -0.21], [-0.062, -0.12]], 0.022, Color("4a4d50"))
 	m.node(n, "mag", sh)
+
+## Drum mag: pescoço no poço do carregador (z de `a` a `b`) e tambor deitado no eixo do cano, com nervuras e tampa.
+static func _drum(k: Kit, a: float, b: float, w: float) -> void:
+	var body := Color("3b3f42")
+	var z := (a + b) * 0.5 - 0.008
+	var c := Vector3(0, -0.146, z)
+	k.prof([[a, -0.005], [b, -0.005], [z - 0.026, -0.10], [z + 0.026, -0.10]], w, Color("4a4d50"))
+	k.cyl(0.062, 0.062, c + Vector3(0, 0, 0.032), c - Vector3(0, 0, 0.032), body, 24)
+	k.cyl(0.056, 0.050, c + Vector3(0, 0, 0.032), c + Vector3(0, 0, 0.037), Color("4a4d50"), 24)
+	k.cyl(0.056, 0.050, c - Vector3(0, 0, 0.032), c - Vector3(0, 0, 0.037), Color("4a4d50"), 24)
+	k.cyl(0.012, 0.012, c + Vector3(0, 0, 0.036), c + Vector3(0, 0, 0.041), STEEL, 12)
+	for i in 12:
+		var t := Basis(Vector3.BACK, i * TAU / 12.0)
+		k.box(Vector3(0.008, 0.003, 0.058), c + t * Vector3(0, 0.0625, 0), BLACK, t)
+
+static func _mp5(n: Node3D, sh: bool, look: Dictionary) -> void:
+	var k := Kit.new()
+	var dark := Color("2d3033")
+	k.prof([[0.105, 0.040], [0.105, -0.002], [-0.125, -0.006], [-0.135, 0.004], [-0.135, 0.040]], 0.032, dark)      # receptor estampado
+	k.prof([[0.095, 0.0], [0.095, -0.016], [0.05, -0.032], [-0.045, -0.032], [-0.05, -0.006]], 0.030, BLACK)          # punho e gatilho
+	k.prof([[-0.060, 0.0], [-0.066, -0.046], [-0.112, -0.046], [-0.114, 0.0]], 0.028, dark)                           # poço do carregador
+	k.box(Vector3(0.002, 0.014, 0.046), Vector3(0.0165, 0.022, -0.055), STEEL)                                        # janela de ejeção
+	for x in [-0.0165, 0.0165]:
+		k.box(Vector3(0.002, 0.004, 0.20), Vector3(x, 0.008, -0.01), BLACK)                                            # friso
+	k.box(Vector3(0.004, 0.012, 0.022), Vector3(-0.017, -0.018, 0.035), STEEL)                                        # seletor
+	_grip(k, BLACK)
+	k.prof([[-0.135, 0.030], [-0.135, -0.014], [-0.160, -0.022], [-0.285, -0.016], [-0.290, 0.030]], 0.046, Color("3b3f42"))      # guarda-mão
+	for i in 5:
+		k.box(Vector3(0.048, 0.016, 0.006), Vector3(0, 0.002, -0.175 - i * 0.022), BLACK)
+	k.cyl(0.0125, 0.0125, Vector3(0, 0.037, -0.13), Vector3(0, 0.037, -0.305), dark, 12)                              # tubo da alavanca
+	_rail(k, -0.16, 0.09, 0.044)
+	k.box(Vector3(0.022, 0.046, 0.020), Vector3(0, 0.022, -0.298), BLACK)                                             # torre da massa, com o aro que a marca
+	if look.mira != "ferro":
+		k.ring(0.0090, 0.0125, 0.014, Vector3(0, 0.054, -0.298), BLACK, 20)
+		k.box(Vector3(0.0026, 0.012, 0.003), Vector3(0, 0.048, -0.298), BLACK)
+	k.cyl(0.0085, 0.0085, Vector3(0, 0.014, -0.28), Vector3(0, 0.014, -0.35), STEEL)
+	k.cyl(0.0105, 0.0105, Vector3(0, 0.014, -0.325), Vector3(0, 0.014, -0.35), BLACK)
+	k.cyl(0.0107, 0.0107, Vector3(0, 0.014, -0.35), Vector3(0, 0.014, -0.37), TIP)
+	# coronha retrátil: duas hastes e a soleira
+	k.box(Vector3(0.036, 0.046, 0.022), Vector3(0, 0.018, 0.112), BLACK)
+	for x in [-0.0165, 0.0165]:
+		k.box(Vector3(0.005, 0.011, 0.17), Vector3(x, 0.020, 0.20), STEEL)
+	k.prof([[0.275, 0.036], [0.298, 0.036], [0.298, -0.085], [0.284, -0.085]], 0.034, BLACK)
+	_optic(k, "smg", look)
+	k.node(n, "", sh)
+	var m := Kit.new()
+	if Parts.has_drum(look):
+		_drum(m, -0.066, -0.108, 0.020)
+	else:
+		m.prof([[-0.068, -0.005], [-0.106, -0.005], [-0.107, -0.065], [-0.111, -0.105], [-0.118, -0.145], [-0.128, -0.185], [-0.134, -0.203], [-0.098, -0.214], [-0.091, -0.193], [-0.081, -0.150], [-0.074, -0.108], [-0.070, -0.065]], 0.020, Color("4a4d50"))
+	m.node(n, "mag", sh)
+	var c := Kit.new()                                                                       # alavanca de manejo, à esquerda
+	c.cyl(0.0045, 0.0045, Vector3(-0.008, 0.037, -0.275), Vector3(-0.034, 0.039, -0.275), STEEL, 8)
+	c.cyl(0.0065, 0.0055, Vector3(-0.026, 0.0385, -0.275), Vector3(-0.042, 0.040, -0.275), BLACK, 8)
+	c.node(n, "slide", sh)
 
 static func _sr25(n: Node3D, sh: bool, look: Dictionary) -> void:
 	var k := Kit.new()
@@ -385,6 +452,141 @@ static func _m24(n: Node3D, sh: bool, look: Dictionary) -> void:
 	m.box(Vector3(0.024, 0.05, 0.06), Vector3(0, -0.055, -0.10), BLACK)
 	m.node(n, "mag", sh)
 
+## Dragunov (SVD): guarda-mão de madeira com frestas, carregador curto, coronha vazada que serve de punho, cano fino e longo.
+static func _svd(n: Node3D, sh: bool, look: Dictionary) -> void:
+	var k := Kit.new()
+	var dark := Color("2d3033")
+	k.prof([[0.075, 0.036], [0.085, 0.012], [0.07, -0.028], [-0.19, -0.028], [-0.19, 0.030], [-0.13, 0.042]], 0.034, dark)            # receptor
+	k.prof([[0.075, 0.034], [0.06, 0.048], [-0.12, 0.050], [-0.135, 0.040]], 0.028, BLACK)                                            # tampa estampada
+	for i in 5:
+		k.box(Vector3(0.030, 0.003, 0.006), Vector3(0, 0.050, 0.03 - i * 0.032), dark)
+	k.box(Vector3(0.002, 0.014, 0.075), Vector3(0.018, 0.022, -0.085), STEEL)                                                       # janela de ejeção
+	k.box(Vector3(0.006, 0.026, 0.11), Vector3(-0.020, 0.006, -0.03), BLACK)                                                         # trilho lateral
+	k.prof([[0.02, 0.012], [0.02, 0.052], [-0.08, 0.052], [-0.08, 0.012]], 0.005, BLACK, -0.024)                                     # suporte da luneta
+	k.box(Vector3(0.040, 0.008, 0.10), Vector3(-0.006, 0.054, -0.03), BLACK)
+	k.prof([[0.03, -0.028], [-0.06, -0.028], [-0.055, -0.060], [0.020, -0.062], [0.024, -0.054], [-0.046, -0.053], [-0.050, -0.034], [0.03, -0.034]], 0.010, BLACK)
+	k.box(Vector3(0.006, 0.020, 0.006), Vector3(0, -0.042, -0.012), STEEL)
+	k.prof([[-0.185, 0.046], [-0.185, -0.026], [-0.30, -0.022], [-0.485, -0.008], [-0.485, 0.042], [-0.40, 0.050]], 0.044, WOOD)      # guarda-mão
+	for i in 6:
+		for x in [-0.0222, 0.0222]:
+			k.box(Vector3(0.001, 0.009, 0.026), Vector3(x, 0.022, -0.235 - i * 0.040), WOOD2, Basis(Vector3.RIGHT, 0.35))
+	k.box(Vector3(0.046, 0.058, 0.010), Vector3(0, 0.016, -0.489), STEEL)
+	k.cyl(0.0095, 0.0085, Vector3(0, 0.016, -0.48), Vector3(0, 0.016, -0.79), STEEL, 12)
+	k.cyl(0.0060, 0.0060, Vector3(0, 0.036, -0.49), Vector3(0, 0.036, -0.575), STEEL, 8)                                            # gás
+	k.box(Vector3(0.018, 0.036, 0.030), Vector3(0, 0.027, -0.575), BLACK)
+	k.box(Vector3(0.016, 0.026, 0.026), Vector3(0, 0.026, -0.755), BLACK)                                                            # base da massa
+	_front(k, 0.040, 0.062, -0.755, 0.009)
+	k.cyl(0.0115, 0.0115, Vector3(0, 0.016, -0.775), Vector3(0, 0.016, -0.835), BLACK, 12)                                           # quebra-chamas com fendas
+	for i in 5:
+		var t := Basis(Vector3.BACK, i * TAU / 5.0)
+		k.box(Vector3(0.003, 0.002, 0.040), Vector3(0, 0.016, -0.805) + t * Vector3(0, 0.0115, 0), STEEL, t)
+	k.cyl(0.0117, 0.0117, Vector3(0, 0.016, -0.835), Vector3(0, 0.016, -0.86), TIP, 12)
+	# coronha vazada: punho, barra de cima, barra de baixo e soleira
+	k.prof([[0.028, -0.026], [0.078, -0.026], [0.112, -0.112], [0.100, -0.130], [0.066, -0.128], [0.034, -0.060]], 0.030, WOOD)
+	k.prof([[0.070, 0.026], [0.335, 0.012], [0.335, -0.020], [0.20, -0.018], [0.070, -0.030]], 0.032, WOOD)
+	k.prof([[0.285, 0.0], [0.335, 0.0], [0.340, -0.120], [0.275, -0.112]], 0.032, WOOD)
+	k.prof([[0.085, -0.108], [0.085, -0.130], [0.30, -0.114], [0.30, -0.088]], 0.030, WOOD)
+	k.prof([[0.15, 0.018], [0.28, 0.012], [0.27, 0.036], [0.17, 0.040]], 0.036, BLACK)                                               # apoio do rosto
+	k.box(Vector3(0.034, 0.134, 0.008), Vector3(0, -0.053, 0.342), BLACK, Basis(Vector3.RIGHT, -0.03))
+	_optic(k, "svd", look)
+	k.node(n, "", sh)
+	var m := Kit.new()
+	m.prof([[-0.070, -0.010], [-0.168, -0.010], [-0.178, -0.118], [-0.082, -0.134]], 0.026, Color("4a4d50"))
+	for i in 3:
+		m.prof([[-0.086 - i * 0.026, -0.035], [-0.096 - i * 0.026, -0.035], [-0.104 - i * 0.026, -0.116], [-0.094 - i * 0.026, -0.118]], 0.029, BLACK)
+	m.node(n, "mag", sh)
+	var c := Kit.new()                                                                                                               # alavanca do ferrolho, à direita
+	c.cyl(0.005, 0.0065, Vector3(0.014, 0.022, -0.060), Vector3(0.046, 0.022, -0.060), STEEL, 8)
+	c.node(n, "slide", sh)
+
+## PKM: receptor longo, tampa com nervuras, fita pela direita, caixa embaixo, cano fino, tubo de gás por baixo e coronha vazada.
+static func _pkm(n: Node3D, sh: bool) -> void:
+	var k := Kit.new()
+	var dark := Color("2f3234")
+	k.prof([[0.10, 0.040], [0.10, -0.030], [-0.30, -0.034], [-0.32, 0.0], [-0.30, 0.044]], 0.044, dark)
+	k.box(Vector3(0.082, 0.012, 0.070), Vector3(0.018, 0.032, -0.14), STEEL)                                                          # bandeja, para a direita
+	k.box(Vector3(0.002, 0.020, 0.06), Vector3(-0.023, 0.014, -0.13), STEEL)                                                         # ejeção, à esquerda
+	_grip(k, BLACK)
+	k.cyl(0.0115, 0.0095, Vector3(0, 0.03, -0.30), Vector3(0, 0.03, -0.74), STEEL, 12)
+	k.cyl(0.0165, 0.0150, Vector3(0, 0.03, -0.30), Vector3(0, 0.03, -0.36), dark, 12)
+	k.cyl(0.0105, 0.0105, Vector3(0, -0.004, -0.31), Vector3(0, -0.004, -0.56), STEEL, 10)                                           # tubo de gás
+	k.box(Vector3(0.022, 0.056, 0.032), Vector3(0, 0.012, -0.555), BLACK)
+	k.cyl(0.0125, 0.0125, Vector3(0, -0.004, -0.57), Vector3(0, -0.004, -0.60), BLACK, 8)                                            # regulador
+	k.box(Vector3(0.016, 0.026, 0.024), Vector3(0, 0.046, -0.70), BLACK)
+	_front(k, 0.062, 0.094, -0.70, 0.011)
+	k.cyl(0.012, 0.0145, Vector3(0, 0.03, -0.73), Vector3(0, 0.03, -0.795), BLACK, 12)                                               # quebra-chamas curto
+	k.cyl(0.0147, 0.0147, Vector3(0, 0.03, -0.795), Vector3(0, 0.03, -0.82), TIP, 12)
+	# alça de transporte, à esquerda do cano
+	k.box(Vector3(0.040, 0.008, 0.012), Vector3(-0.026, 0.044, -0.335), BLACK)
+	k.cyl(0.011, 0.011, Vector3(-0.050, 0.050, -0.30), Vector3(-0.050, 0.050, -0.40), WOOD, 8)
+	# coronha vazada de madeira
+	k.prof([[0.10, 0.034], [0.365, 0.022], [0.365, -0.006], [0.10, -0.004]], 0.036, WOOD)
+	k.prof([[0.10, -0.002], [0.145, -0.002], [0.165, -0.050], [0.10, -0.034]], 0.036, WOOD)
+	k.prof([[0.125, -0.030], [0.165, -0.046], [0.33, -0.088], [0.33, -0.113], [0.135, -0.064]], 0.034, WOOD)
+	k.prof([[0.315, 0.0], [0.365, 0.0], [0.375, -0.118], [0.325, -0.112]], 0.036, WOOD)
+	k.box(Vector3(0.038, 0.142, 0.008), Vector3(0, -0.048, 0.373), BLACK, Basis(Vector3.RIGHT, -0.07))
+	# bipé dobrado junto do tubo de gás, com as sapatas para trás
+	for s in [-1.0, 1.0]:
+		k.cyl(0.006, 0.006, Vector3(s * 0.010, -0.012, -0.55), Vector3(s * 0.026, -0.030, -0.30), STEEL, 6)
+		k.box(Vector3(0.016, 0.006, 0.030), Vector3(s * 0.026, -0.033, -0.295), BLACK)
+	k.node(n, "", sh)
+	var t := Kit.new()                                                                                                               # tampa, com alça de mira e nervuras
+	t.prof([[0.30, -0.003], [0.30, 0.018], [0.12, 0.026], [0.015, 0.022], [-0.010, -0.003]], 0.046, BLACK)
+	for x in [-0.014, 0.0, 0.014]:
+		t.box(Vector3(0.005, 0.004, 0.12), Vector3(x, 0.026, 0.085), dark, Basis(Vector3.RIGHT, -0.03))
+	t.box(Vector3(0.026, 0.012, 0.050), Vector3(0, 0.028, 0.185), BLACK)
+	t.box(Vector3(0.022, 0.016, 0.003), Vector3(0, 0.040, 0.208), BLACK)
+	t.node(n, "lid", sh).position = LID_AT
+	var c := Kit.new()
+	c.box(Vector3(0.030, 0.010, 0.014), Vector3(0.036, -0.004, -0.06), STEEL)
+	c.node(n, "slide", sh)
+	var m := Kit.new()                                                                                                               # caixa 50% maior que a da M249
+	m.box(Vector3(0.100, 0.150, 0.190), Vector3(0.006, -0.116, -0.150), OLIVE)
+	m.box(Vector3(0.104, 0.012, 0.194), Vector3(0.006, -0.048, -0.150), Color("454830"))
+	for z in [-0.20, -0.10]:
+		m.box(Vector3(0.102, 0.13, 0.008), Vector3(0.006, -0.120, z), Color("454830"))
+	for i in 6:
+		m.cyl(0.0065, 0.0065, Vector3(0.054 + 0.003 * sin(i * 0.9), -0.038 + i * 0.013, -0.17), Vector3(0.054 + 0.003 * sin(i * 0.9), -0.038 + i * 0.013, -0.11), Color("b9924a"), 6)
+	m.node(n, "mag", sh)
+
+## SRS: bullpup de ferrolho; trilho inteiriço, guarda-mão oitavado, carregador e ferrolho atrás do punho.
+static func _srs(n: Node3D, sh: bool, look: Dictionary) -> void:
+	var k := Kit.new()
+	k.prof([[-0.06, 0.040], [-0.06, -0.022], [-0.03, -0.032], [0.06, -0.032], [0.10, -0.050], [0.19, -0.050], [0.215, -0.078], [0.335, -0.100], [0.345, -0.095], [0.345, 0.022], [0.30, 0.034], [0.19, 0.040]], 0.046, FDE)
+	k.prof([[0.20, 0.034], [0.325, 0.028], [0.315, 0.050], [0.215, 0.054]], 0.038, BLACK)                                            # apoio do rosto
+	k.box(Vector3(0.042, 0.132, 0.020), Vector3(0, -0.036, 0.354), BLACK)                                                            # soleira
+	k.cyl(0.009, 0.009, Vector3(0, -0.088, 0.29), Vector3(0, -0.118, 0.29), BLACK, 8)                                                # apoio traseiro
+	for x in [-0.0235, 0.0235]:
+		k.prof([[0.11, 0.030], [0.25, 0.026], [0.25, -0.004], [0.11, 0.0]], 0.002, BLACK, x)                                          # janela do ferrolho
+		for z: float in [-0.02, 0.07, 0.27]:
+			k.cyl(0.0045, 0.0045, Vector3(x * 0.96, -0.012, z), Vector3(x * 1.06, -0.012, z), STEEL, 6)                                # parafusos da carcaça
+	k.prof([[0.015, -0.030], [0.055, -0.030], [0.088, -0.122], [0.046, -0.130], [0.012, -0.050]], 0.030, BLACK)                       # punho
+	k.prof([[0.02, -0.032], [-0.060, -0.030], [-0.054, -0.062], [0.014, -0.064], [0.014, -0.057], [-0.046, -0.055], [-0.050, -0.036], [0.02, -0.038]], 0.010, BLACK)
+	k.box(Vector3(0.006, 0.020, 0.006), Vector3(0, -0.044, -0.012), STEEL)
+	# guarda-mão oitavado, com trilhos curtos dos lados e embaixo
+	k.cyl(0.033, 0.033, Vector3(0, 0.014, -0.055), Vector3(0, 0.014, -0.345), FDE, 8)
+	k.cyl(0.0345, 0.0345, Vector3(0, 0.014, -0.338), Vector3(0, 0.014, -0.350), BLACK, 8)
+	for i in 4:
+		for x in [-0.0315, 0.0315]:
+			k.box(Vector3(0.003, 0.012, 0.040), Vector3(x, 0.014, -0.10 - i * 0.060), BLACK)
+	_rail(k, -0.345, 0.17, 0.046)
+	k.box(Vector3(0.022, 0.008, 0.10), Vector3(0, -0.020, -0.285), BLACK)
+	k.cyl(0.0135, 0.0120, Vector3(0, 0.02, -0.34), Vector3(0, 0.02, -0.455), Color("33373a"), 14)
+	k.cyl(0.0165, 0.0165, Vector3(0, 0.02, -0.450), Vector3(0, 0.02, -0.500), BLACK, 12)                                             # freio de boca
+	for i in 2:
+		k.box(Vector3(0.0345, 0.010, 0.008), Vector3(0, 0.02, -0.465 - i * 0.018), STEEL)
+	k.cyl(0.0167, 0.0167, Vector3(0, 0.02, -0.500), Vector3(0, 0.02, -0.52), TIP, 12)
+	_optic(k, "srs", look)
+	k.node(n, "", sh)
+	var b := Kit.new()
+	b.cyl(0.010, 0.010, Vector3(0, 0.018, 0.13), Vector3(0, 0.018, 0.235), Color("8d9296"), 10)
+	b.cyl(0.005, 0.005, Vector3(0.020, 0.016, 0.205), Vector3(0.050, 0.004, 0.205), Color("8d9296"), 8)
+	b.cyl(0.011, 0.011, Vector3(0.048, 0.005, 0.205), Vector3(0.064, -0.002, 0.205), BLACK, 10)
+	b.node(n, "bolt", sh)
+	var m := Kit.new()
+	m.prof([[0.112, -0.030], [0.184, -0.030], [0.188, -0.112], [0.114, -0.106]], 0.026, BLACK)
+	m.node(n, "mag", sh)
+
 static func _pistol(n: Node3D, sh: bool, look: Dictionary) -> void:
 	var k := Kit.new()
 	var c := Kit.new()                                                             # ferrolho, com as miras
@@ -413,7 +615,7 @@ static func _pistol(n: Node3D, sh: bool, look: Dictionary) -> void:
 ## Braços em primeira pessoa segurando a arma: dois nós, para a recarga mover cada mão (reach_arm).
 static func arms(n: Node3D, cls: String, fit := "verde_oliva") -> Dictionary:
 	var glove := Color("33342f")
-	var fore: float = {"assault": -0.20, "dmr": -0.27, "support": -0.33, "sniper": -0.24, "pistol": 0.0}[cls]
+	var fore: float = {"assault": -0.20, "smg": -0.20, "svd": -0.30, "pkm": -0.34, "srs": -0.20, "dmr": -0.27, "support": -0.33, "sniper": -0.24, "pistol": 0.0}[cls]
 	var kr := Kit.new()
 	var kl := Kit.new()
 	var right := [Vector3(0.012, -0.10, 0.075), Vector3(0.12, -0.24, 0.36)]
@@ -584,7 +786,8 @@ static func soldier(n: Node3D, cls: String, team: Color, fit: String, looks := {
 			parts[i].node(j).material_override = Wear.mat(fit)
 		bent.append(j)
 	var arm_l: Node3D = whole[1]
-	var w := gun(cls, true, looks.get(cls, {}))
+	var main := Parts.main_gun(cls, looks)
+	var w := gun(main, true, looks.get(main, {}))
 	w.position = Vector3(0.10, 0.49, -0.24)
 	hold.add_child(w)
 	var pst: Node3D = null

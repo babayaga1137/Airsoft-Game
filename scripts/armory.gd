@@ -5,6 +5,9 @@ extends PanelContainer
 signal changed(w: String)
 signal closed
 
+const TABS := ["assault", "dmr", "support", "sniper", "pistol"]      ## a arma da classe se escolhe dentro da aba
+const PLUS := {"smg": "MP5 em relação à M4: 30% mais stamina e 30% menos energia.", "svd": "Dragunov em relação à SR-25: 15% mais longe em linha reta, com a mesma energia, e um tiro a cada 0,8 s.",
+	"pkm": "PKM em relação à M249: caixa 50% maior e cadência 30% menor.", "srs": "SRS em relação à M24: 30% menos inércia, 20% mais stamina e ferrolho 30% mais demorado."}
 const TARGET := 30.0             ## m: adversário na prévia
 var wep := "assault"
 var look := {}
@@ -48,10 +51,9 @@ func _ready() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
 	v.add_child(tabs)
-	for w: String in Roster.WEAPONS:
+	for w: String in TABS:
 		var b := Button.new()
 		b.toggle_mode = true
-		b.text = "%s\n%s" % [Roster.info(w).title, Roster.info(w).gun]
 		b.custom_minimum_size.y = 58
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.focus_mode = FOCUS_NONE
@@ -62,7 +64,7 @@ func _ready() -> void:
 			x.set_border_width_all(2)
 			x.set_corner_radius_all(4)
 			b.add_theme_stylebox_override(st[0], x)
-		b.pressed.connect(show_gun.bind(w))
+		b.pressed.connect(func() -> void: show_gun(Parts.primary(w)))
 		tabs.add_child(b)
 		_tabs[w] = b
 	var h := HBoxContainer.new()
@@ -113,6 +115,8 @@ func _ready() -> void:
 	pad.add_theme_constant_override("margin_right", 14)
 	roll.add_child(pad)
 	pad.add_child(r)
+	_pick(r, "primaria", "Arma")
+	_pick(r, "pente", "Carregador", Parts.MAGS.values(), Parts.MAGS.keys())
 	_pick(r, "mira", "Mira")
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.add_theme_color_override("font_color", Color("9aa7b2"))
@@ -242,11 +246,17 @@ func open(w: String) -> void:
 func show_gun(w: String) -> void:
 	wep = w
 	for k: String in _tabs:
-		_tabs[k].set_pressed_no_signal(k == w)
+		_tabs[k].set_pressed_no_signal(k == Roster.class_of(w))
+		_tabs[k].text = "%s\n%s" % [Roster.info(k).title, Roster.info(Parts.primary(k)).gun]
 	look = Parts.chosen(w)
 	_sync()
 
 func _change(k: String, v: Variant) -> void:
+	if k == "primaria":
+		Parts.take(v)
+		show_gun(v)
+		changed.emit(wep)
+		return
 	var d := look.duplicate()
 	d[k] = v
 	_keep(d)
@@ -273,12 +283,20 @@ func _sync() -> void:
 	for q: String in g.sights:
 		m.add_item(Parts.SIGHTS[q].title)
 		m.set_item_metadata(m.item_count - 1, q)
-	for k in ["mira", "alt", "ret", "ponto", "cor", "punho", "tinta"]:
+	var c := Roster.class_of(wep)
+	var main: OptionButton = _rows.primaria[1]
+	main.clear()
+	for q: String in Roster.primaries(c):
+		main.add_item(Roster.gun_title(q))
+		main.set_item_metadata(main.item_count - 1, q)
+		if Parts.primary(c) == q:
+			main.select(main.item_count - 1)
+	for k in ["pente", "mira", "alt", "ret", "ponto", "cor", "punho", "tinta"]:
 		var o: OptionButton = _rows[k][1]
 		for i in o.item_count:
 			if o.get_item_metadata(i) == look[k]:
 				o.select(i)
-	var show := {"mira": kind != "none", "aumento": kind == "scope", "dist": Parts.slides(wep, look), "alt": Parts.mounts(wep, look), "zero": g.has("zero"),
+	var show := {"primaria": Roster.primaries(c).size() > 1, "pente": g.has("drum"), "mira": kind != "none", "aumento": kind == "scope", "dist": Parts.slides(wep, look), "alt": Parts.mounts(wep, look), "zero": g.has("zero"),
 		"ret": kind == "holo", "ponto": kind in ["holo", "scope"], "cor": kind in ["holo", "scope"], "punho": g.has("grips"), "tinta": true}
 	for k: String in show:
 		_rows[k][0].visible = show[k]
@@ -287,7 +305,7 @@ func _sync() -> void:
 	if show.zero:
 		_slide("zero", g.zero[0], g.zero[1], look.zero)
 	_note.text = Parts.SIGHTS[look.mira].text if kind != "none" else "O Support não mira pela arma: aponta com o corpo. Aqui dá para mudar a cor."
-	if wep == "sniper":
+	if Roster.class_of(wep) == "sniper":
 		_note.text += " Enquanto você mira, quem está à sua frente e longe vê a lente brilhar."
 	if show.dist:
 		_note.text += " Mais longe do olho, a janela fica menor e tapa menos; mais perto, fica maior e é mais fácil achar o ponto."
@@ -298,7 +316,11 @@ func _sync() -> void:
 	if show.zero:
 		_facts.text += "No zero, a BB passa pelo centro do retículo; antes e depois dele, passa acima ou abaixo. "
 	_facts.text += "Punho e cor são só visuais. " if show.punho else "A cor é só visual. "
-	_facts.text += "Energia, BB, cadência e dispersão continuam as da classe."
+	if g.has("drum"):
+		_facts.text += "O drum mag leva %d BBs em vez de %d, com 30%% mais inércia e 30%% mais dispersão; o total de BBs por vida não muda. " % [Roster.pack(wep, true).mag, Roster.pack(wep).mag]
+	if PLUS.has(wep):
+		_facts.text += PLUS[wep] + " "
+	_facts.text += "As outras peças não mudam energia, BB, cadência nem dispersão."
 	_models()
 	var z: Array = Parts.SIGHTS[look.mira].zoom if kind != "none" else [1.0, 1.0]
 	if kind == "scope":

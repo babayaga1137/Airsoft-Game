@@ -57,5 +57,5 @@ func _draw() -> void:
 		draw_rect(r, Color("22c3e6") if on else Color("4a5a66"), false, 2.0)
 		var ink := Color.WHITE if free else Color("7d868d")
 		draw_string(font, r.position + Vector2(0, 27), inf.title if touch else "%d  %s" % [i + 1, inf.title], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, ink)
-		draw_string(font, r.position + Vector2(0, 46), inf.gun, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, ink)
+		draw_string(font, r.position + Vector2(0, 46), Roster.info(Parts.primary(c)).gun, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, ink)
 		draw_string(font, r.position + Vector2(0, 64), "volta com esta" if on else ("" if free else "já tem no time"), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("22c3e6") if on else ink)

@@ -76,7 +76,8 @@ static func reach(who: Node3D, p: Vector3) -> float:
 
 ## Ponta da frente da luneta no boneco.
 func _lens() -> Vector3:
-	var s := Parts.sight("sniper", u.looks.get("sniper", Parts.stock("sniper")))
+	var w := Parts.main_gun("sniper", u.looks)
+	var s := Parts.sight(w, u.looks.get(w, Parts.stock(w)))
 	return (u._body.gun as Node3D).global_transform * Vector3(0, s[0], s[1] - 0.36)
 
 func _process(dt: float) -> void:

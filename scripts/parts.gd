@@ -1,7 +1,8 @@
 class_name Parts
 extends RefCounted
 ## Peças de cada arma: mira, onde ela fica, retículo, zero, punho e cor. Guardadas neste aparelho.
-## Mudam o que se vê e a geometria da mira (altura, distância ao olho e zero). Energia, BB, cadência e dispersão são da classe.
+## Mudam o que se vê e a geometria da mira (altura, distância ao olho e zero). Energia, BB, cadência e dispersão são da arma.
+## Exceção: o drum mag, que muda capacidade, inércia e dispersão (Roster.DRUM_*). Também guarda a primária de cada classe.
 
 const CFG := "user://armas.cfg"
 ## kind: "holo" = ponto colimado, sem aumento; "scope" = aumento dentro da lente; "iron" = miras de ferro.
@@ -19,10 +20,14 @@ const SIGHTS := {
 ## sights: a primeira é a de fábrica. eye: do gatilho ao olho, m. y: altura da mira. rail: topo do trilho.
 ## far: distância da mira ao olho, cm [mínima, máxima, de fábrica]. zero: m [mínimo, máximo].
 const GUNS := {
-	"assault": {"sights": ["holo", "dot", "ferro"], "eye": 0.174, "y": 0.084, "rail": 0.047, "iron_z": 0.068, "far": [10, 40, 15], "zero": [10, 60], "grips": true},
+	"assault": {"sights": ["holo", "dot", "ferro"], "eye": 0.174, "y": 0.084, "rail": 0.047, "iron_z": 0.068, "far": [10, 40, 15], "zero": [10, 60], "grips": true, "drum": true},
+	"smg": {"sights": ["holo", "dot", "ferro"], "eye": 0.174, "y": 0.084, "rail": 0.047, "iron_z": 0.068, "far": [10, 40, 15], "zero": [10, 50], "drum": true},
 	"dmr": {"sights": ["lpvo"], "eye": 0.20, "y": 0.092, "zero": [20, 80]},
 	"support": {"sights": [], "eye": 0.22, "y": 0.112},
 	"sniper": {"sights": ["luneta10", "luneta9", "luneta4"], "eye": 0.21, "y": 0.088, "zero": [30, 80]},
+	"svd": {"sights": ["lpvo"], "eye": 0.20, "y": 0.092, "zero": [20, 90]},
+	"pkm": {"sights": [], "eye": 0.22, "y": 0.112},
+	"srs": {"sights": ["luneta10", "luneta9", "luneta4"], "eye": 0.21, "y": 0.088, "zero": [30, 80]},
 	"pistol": {"sights": ["ferro", "mini"], "eye": 0.456, "y": 0.031, "mini_y": 0.0435, "mini_z": 0.018, "iron_z": 0.036, "zero": [5, 30]},
 }
 const RISE := [["Baixo", 0.0], ["Médio (+8 mm)", 0.008], ["Alto (+16 mm)", 0.016]]
@@ -30,6 +35,7 @@ const RETS := {"anel": "Anel e ponto", "ponto": "Só o ponto", "cruz": "Cruz", "
 const INKS := {"vermelho": ["Vermelho", "ff291a"], "verde": ["Verde", "3dff5a"], "ambar": ["Âmbar", "ffb31a"]}
 const DOTS := ["Pequeno", "Médio", "Grande"]
 const GRIPS := {"vertical": "Vertical", "angular": "Angular", "sem": "Sem punho"}
+const MAGS := {"comum": "Comum", "drum": "Drum mag"}
 const PAINTS := {"fabrica": "De fábrica", "preto": "Preto", "tan": "Tan", "verde": "Verde-oliva", "cinza": "Cinza"}
 
 static var rev := 0              ## sobe a cada mudança, para quem já está com a arma na mão
@@ -37,8 +43,8 @@ static var rev := 0              ## sobe a cada mudança, para quem já está co
 static func stock(w: String) -> Dictionary:
 	var g: Dictionary = GUNS[w]
 	var s: String = g.sights[0] if not g.sights.is_empty() else ""
-	return {"mira": s, "dist": g.far[2] if g.has("far") else 0, "alt": 0, "ret": "anel" if w == "assault" else "ponto", "cor": "vermelho", "ponto": 0,
-		"zero": int(Roster.PRESETS[Roster.info(w).preset].zero_dist), "punho": "vertical", "tinta": "fabrica"}
+	return {"mira": s, "dist": g.far[2] if g.has("far") else 0, "alt": 0, "ret": "anel" if w in ["assault", "smg"] else "ponto", "cor": "vermelho", "ponto": 0,
+		"zero": int(Roster.PRESETS[Roster.info(w).preset].zero_dist), "punho": "vertical", "tinta": "fabrica", "pente": "comum"}
 
 ## Só valores que existem: o que vem do arquivo ou da rede passa por aqui.
 static func clean(w: String, v: Variant) -> Dictionary:
@@ -58,6 +64,8 @@ static func clean(w: String, v: Variant) -> Dictionary:
 	one.call("cor", INKS.keys())
 	one.call("punho", GRIPS.keys())
 	one.call("tinta", PAINTS.keys())
+	if g.has("drum"):
+		one.call("pente", MAGS.keys())
 	num.call("alt", 0, RISE.size() - 1)
 	num.call("ponto", 0, DOTS.size() - 1)
 	if g.has("far"):
@@ -78,17 +86,47 @@ static func keep(w: String, d: Dictionary) -> void:
 	c.save(CFG)
 	rev += 1
 
+## Primária com que a classe entra em campo neste aparelho.
+static func primary(cls: String) -> String:
+	var c := ConfigFile.new()
+	c.load(CFG)
+	var w := str(c.get_value("primaria", cls, cls))
+	return w if w in Roster.primaries(cls) else cls
+
+static func take(w: String) -> void:
+	var c := ConfigFile.new()
+	c.load(CFG)
+	c.set_value("primaria", Roster.class_of(w), w)
+	c.save(CFG)
+	rev += 1
+
+## Primária de alguém, pelo que veio dele (looks). Sem nada, a de fábrica: é o caso dos bots.
+static func main_gun(cls: String, v: Dictionary) -> String:
+	var q: Dictionary = v.get("primaria", {})
+	return q.get(cls, cls)
+
+static func has_drum(d: Dictionary) -> bool:
+	return d.get("pente", "") == "drum"
+
 ## O que os outros veem, por arma: vai com a pessoa para a sala.
 static func looks() -> Dictionary:
 	var o := {}
 	for w in Roster.WEAPONS:
 		o[w] = chosen(w)
+	o.primaria = {}
+	for c: String in Roster.PRIMARY:
+		o.primaria[c] = primary(c)
 	return o
 
 static func clean_looks(v: Variant) -> Dictionary:
 	var o := {}
 	for w in Roster.WEAPONS:
 		o[w] = clean(w, v.get(w) if v is Dictionary else null)
+	var p: Variant = v.get("primaria") if v is Dictionary else null
+	o.primaria = {}
+	for c: String in Roster.PRIMARY:
+		var w := str(p.get(c, c)) if p is Dictionary else c
+		o.primaria[c] = w if w in Roster.PRIMARY[c] else c
 	return o
 
 static func kind(d: Dictionary) -> String:
@@ -120,7 +158,13 @@ static func sight(w: String, d: Dictionary) -> Array:
 				z = g.eye - d.dist * 0.01
 	return [y + rise(w, d), z, g.eye - z]
 
-## Altura da mira sobre o cano e zero. Quem chama recalcula a elevação.
+## Altura da mira sobre o cano, zero e carregador. Quem chama recalcula a elevação.
 static func apply(l: Loadout, w: String, d: Dictionary) -> void:
 	l.sight_height = Loadout.new().sight_height + sight(w, d)[0] - sight(w, stock(w))[0]
 	l.zero_dist = float(d.zero)
+	var drum := has_drum(d)
+	if GUNS[w].has("drum"):
+		l.mag = Roster.pack(w, drum).mag
+	if drum != l.drum:                   # multiplica, para não apagar a dispersão que a pessoa escolheu no estande
+		l.disp *= Roster.DRUM_SPREAD if drum else 1.0 / Roster.DRUM_SPREAD
+		l.drum = drum

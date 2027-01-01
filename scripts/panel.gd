@@ -134,6 +134,7 @@ func _slider(p: Node, key: String, title: String, a: float, b: float, st: float,
 		refresh())
 
 func apply_preset(n: String) -> void:
+	Roster.hop_up(l, Roster.of(n))
 	l.name = n
 	l.burst = 0
 	l.burst_gap = 0.0

@@ -155,8 +155,10 @@ func _build_gun() -> void:
 		c.queue_free()
 	wep = Roster.of(load_.name)
 	if wep != "pistol" and squad == null:
-		cls = wep
+		cls = Roster.class_of(wep)
 	parts = Parts.chosen(wep)
+	parts.pente = "drum" if load_.drum else "comum"      # o da arma na mão: escolha nova só vale na próxima vida
+	stam.cap = Roster.info(Roster.of(slots[0].l.name) if squad and not slots.is_empty() else wep).get("stamina", 1.0)
 	sight = Parts.sight(wep, parts)
 	model = Kit.gun(wep, false, parts)
 	gun.add_child(model)
@@ -224,7 +226,7 @@ func lens_tan() -> float:
 
 ## Olhando pela luneta do Sniper, que brilha para quem está longe (Glint).
 func scope_aim() -> bool:
-	return alive and wep == "sniper" and scope_on() and reload_t <= 0.0
+	return alive and Roster.class_of(wep) == "sniper" and scope_on() and reload_t <= 0.0
 
 func scope_on() -> bool:
 	return scoped and optic == "scope" and lens != null
@@ -260,14 +262,24 @@ func equip(c: String, guns: Dictionary) -> void:
 	_parts_rev = Parts.rev
 	nades = Nade.count(c)
 	tqs = Match.TQ
-	slots = [{"l": tuned(c, guns[c]), "ammo": guns[c].mag, "spare": Roster.CLASSES[c].spare}]
-	if Roster.has_pistol(c):
-		slots.append({"l": tuned("pistol", guns.pistol), "ammo": guns.pistol.mag, "spare": Roster.PISTOL.spare})
+	slots = []
+	for w: String in [Parts.primary(c)] + (["pistol"] if Roster.has_pistol(c) else []):
+		slots.append({"l": tuned(w, guns[w])})
+	_fill()
 	slot = 0
 	load_ = slots[0].l
 	ammo = slots[0].ammo
 	spare = slots[0].spare
 	_build_gun()
+
+## Carregadores cheios em todas as armas.
+func _fill() -> void:
+	for q in slots:
+		q.ammo = q.l.mag
+		q.spare = full_spare(q.l)
+
+static func full_spare(l: Loadout) -> int:
+	return Roster.pack(Roster.of(l.name), l.drum).spare
 
 ## Volta com outra classe. Quem chama põe a pessoa em jogo em seguida (revive).
 func become(c: String, f: String) -> void:
@@ -561,13 +573,8 @@ func revive(p: Vector2) -> void:
 	yaw = atan2(p.x, p.y)
 	pitch = 0.0
 	if _parts_rev != Parts.rev and squad:      # mexeu nas peças durante a partida: valem a partir desta vida
-		_parts_rev = Parts.rev
-		for q in slots:
-			var w := Roster.of(q.l.name)
-			q.l = tuned(w, squad.game.guns[w])
-	for q in slots:
-		q.ammo = q.l.mag
-		q.spare = Roster.info(Roster.of(q.l.name)).spare
+		equip(cls, squad.game.guns)
+	_fill()
 	slot = 0
 	if not slots.is_empty():
 		load_ = slots[0].l
@@ -581,15 +588,13 @@ func short() -> bool:
 	for i in slots.size():
 		var q: Dictionary = slots[i]
 		var on := i == slot
-		if (ammo if on else q.ammo) < q.l.mag or (spare if on else q.spare) < Roster.info(Roster.of(q.l.name)).spare:
+		if (ammo if on else q.ammo) < q.l.mag or (spare if on else q.spare) < full_spare(q.l):
 			return true
 	return false
 
 ## Caixa de suprimentos: BBs de todas as armas, como no começo da vida. Granadas e torniquetes, não.
 func restock() -> void:
-	for q in slots:
-		q.ammo = q.l.mag
-		q.spare = Roster.info(Roster.of(q.l.name)).spare
+	_fill()
 	ammo = slots[slot].ammo
 	spare = slots[slot].spare
 
@@ -602,8 +607,9 @@ func take_over(s: Dictionary) -> void:
 	tqs = int(s.tqs)
 	supp = float(s.supp)
 	stam.fill(float(s.get("stam", 1.0)))
-	slots[0].ammo = int(s.ammo)
-	slots[0].spare = int(s.spare)
+	var l: Loadout = slots[0].l          # a arma é a da pessoa; as BBs, as que o bot tinha
+	slots[0].ammo = mini(int(s.ammo), l.mag)
+	slots[0].spare = mini(roundi(int(s.spare) * float(squad.game.guns[cls].mag) / l.mag), full_spare(l))
 	ammo = slots[0].ammo
 	spare = slots[0].spare
 	if slots.size() > 1:
@@ -694,7 +700,7 @@ func _zoom(k: float) -> void:
 		zoom = clampf(zoom * k, zooms[0], zooms[1])
 
 func _reload() -> void:
-	if act == 0 and reload_t <= 0.0 and spare != 0 and ammo < (load_.mag if spare < 0 else Roster.next_mag(wep, spare)):
+	if act == 0 and reload_t <= 0.0 and spare != 0 and ammo < (load_.mag if spare < 0 else Roster.next_mag(wep, spare, load_.drum)):
 		reload_t = Roster.info(wep).reload
 
 func _notification(what: int) -> void:
@@ -787,7 +793,7 @@ func _physics_process(dt: float) -> void:
 	if reload_t > 0.0:
 		reload_t -= dt
 		if reload_t <= 0.0:
-			ammo = load_.mag if spare < 0 else Roster.next_mag(wep, spare)
+			ammo = load_.mag if spare < 0 else Roster.next_mag(wep, spare, load_.drum)
 			if spare > 0:
 				spare -= 1
 	elif ammo <= 0 and _clicked and cooldown <= 0.0:
@@ -874,7 +880,7 @@ func _aim(dt: float) -> void:
 	var ln := lerpf(_lean_prev, lean, Engine.get_physics_interpolation_fraction())
 	cam.position += Basis(Vector3.UP, yaw).x * ln * LEAN[stance]
 	var a: float = SWAY[stance] * (0.2 if holding else 1.0) * (1.0 + 2.5 * _agit) * (1.0 + 4.0 * supp) * 1e-3
-	if wep == "support":
+	if Roster.class_of(wep) == "support":
 		a *= {"em pé": 2.2, "agachado": 1.4}.get(stance, 1.0)      # pesada: firme só deitado, no bipé
 	if breath < 0.3 and not holding:
 		a *= 1.8
@@ -920,8 +926,12 @@ func _heft_tick(dt: float) -> void:
 	_look = now
 	var push := Basis.from_euler(Vector3(pitch, yaw, 0.0)).inverse() * (velocity - _vel) if _vault.is_empty() else Vector3.ZERO
 	_vel = velocity
-	heft.tick(dt, wep, turn, push, scoped and reload_t <= 0.0)
+	heft.tick(dt, wep, turn, push, scoped and reload_t <= 0.0, _load())
 	hold.transform = heft.pose(_raise)
+
+## Inércia em relação à arma de fábrica da classe.
+func _load() -> float:
+	return Roster.info(wep).get("lag", 1.0) * (Roster.DRUM_LAG if load_.drum else 1.0)
 
 ## Para onde a arma aponta; parada, é o centro da tela.
 func aim_dir() -> Vector3:
@@ -954,7 +964,7 @@ func _gun_pose(dt: float) -> void:
 	to = (to + Vector3(0, 0, _pull)).lerp(RAISED, smoothstep(0.0, 1.0, _raise))
 	var add := _re.pose()
 	to += add[0] * (1.0 - _raise)
-	var pace: float = 24.0 if _raise > 0.0 else 14.0 * (1.0 if _re.active() else Heft.OF[wep].bring)
+	var pace: float = 24.0 if _raise > 0.0 else 14.0 * (1.0 if _re.active() else Heft.OF[Roster.class_of(wep)].bring / _load())
 	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if aiming else 0.004) * _agit, 0), minf(1.0, dt * pace))
 	if _throw_t > 0.0:                   # a arma baixa enquanto a outra mão arremessa
 		gun.position.y -= 0.9 * dt * smoothstep(0.2, 0.6, _throw_t)
@@ -1054,6 +1064,6 @@ func shoot() -> void:
 	var from := muzzle()
 	var s := bbs.fire(load_, from, barrel(), self, true, global_position.y)
 	gun.position.z += 0.012 if load_.fire_mode in ["auto", "burst"] else (0.012 if scoped else 0.03)
-	_recoil = minf(_recoil + (0.0016 if wep == "support" and stance == "em pé" else 0.0006), RECOIL_MAX)
+	_recoil = minf(_recoil + (0.0016 if Roster.class_of(wep) == "support" and stance == "em pé" else 0.0006), RECOIL_MAX)
 	sfx.shot(wep, from)
 	fired.emit(s)
