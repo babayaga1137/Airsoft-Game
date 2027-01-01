@@ -30,6 +30,16 @@ func _ready():
 	t = await until(func(): return p.speed > 5.0); ok(near(t, 1.1, 0.25), "com Shift ainda apertado, corre de novo %.2f s depois (10%%)" % t)
 	key(KEY_SHIFT, false); st.left = 0.0; st.tired = true; st.wait = 3.0
 	t = await until(func(): return st.left >= 1.0); ok(near(t, 13.0), "de vazia a cheia: %.2f s (3 de espera e 10 para voltar)" % t)
+	# só para a frente
+	key(KEY_W, false); key(KEY_SHIFT, true); var wk = 3.84
+	for c2 in [["S", [KEY_S]], ["A", [KEY_A]], ["D", [KEY_D]], ["W + A", [KEY_W, KEY_A]], ["W + D", [KEY_W, KEY_D]], ["S + D", [KEY_S, KEY_D]]]:
+		p.global_position = Vector3(0, 58.2, 0); st.fill(); for k in c2[1]: key(k, true)
+		await w(40); ok(near(p.speed, wk) and st.left == 1.0, "Shift + %s anda: %.1f m/s, sem gastar" % [c2[0], p.speed]); for k in c2[1]: key(k, false)
+	p.global_position = Vector3(0, 58.2, 0); key(KEY_W, true); await w(40); ok(near(p.speed, 6.5), "Shift + W corre: %.1f m/s" % p.speed)
+	key(KEY_D, true); await w(30); ok(near(p.speed, wk), "apertar D no meio da corrida: passa a andar, %.1f m/s" % p.speed); key(KEY_D, false); await w(30); ok(near(p.speed, 6.5), "soltou D: volta a correr"); key(KEY_W, false); key(KEY_SHIFT, false)
+	for q in [[0, true], [20, true], [35, false], [90, false], [180, false]]:
+		p.global_position = Vector3(0, 58.2, 0); p.t_move = Vector2(0, -1).rotated(deg_to_rad(q[0])); await w(40); ok(near(p.speed, 6.5 if q[1] else wk), "toque a %d graus do reto: %.1f m/s" % [q[0], p.speed])
+	p.t_move = Vector2.ZERO; p.global_position = Vector3(0, 58.2, 0); await w(20); key(KEY_W, true)
 	# supressão
 	st.left = 0.3; st.wait = 0.0; await w(60); var a = st.left; ok(near(a, 0.4, 0.01), "1 s de volta: +%.2f" % (a - 0.3))
 	p.suppress(0.2, foe, p.global_position); await w(170); ok(near(st.left, a, 0.005), "raspão: parada por quase 3 s"); await w(70); ok(st.left > a + 0.08, "e volta depois")
