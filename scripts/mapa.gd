@@ -210,8 +210,17 @@ func _draw() -> void:
 			draw_circle(at(game.hot.at[t]), game.hot.radius * k, Color(Match.COLORS[t], 0.14))
 			draw_arc(at(game.hot.at[t]), game.hot.radius * k, 0, TAU, 60, Match.COLORS[t], 2.0, true)
 			_center(at(game.hot.at[t]), "Sua Hot Zone" if t == me else "Hot Zone deles", 12)
+	var atk := game.front(me) if game.mode == "sequencia" else -1
+	var dfd := game.front(1 - me) if game.mode == "sequencia" else -1
+	if game.mode == "sequencia":
+		for i in game.flags.size() - 1:
+			draw_dashed_line(at(game.flags[i].pos), at(game.flags[i + 1].pos), Color(1, 1, 1, 0.7), 2.0, 8.0)
 	for f in game.flags:
 		var s := at(f.pos)
+		if atk >= 0 and f == game.flags[atk]:
+			_center(s - Vector2(0, 25), "Ataque", 13, HOT)
+		elif dfd >= 0 and f == game.flags[dfd] and f.owner == me:
+			_center(s - Vector2(0, 25), "Defenda", 13)
 		var c: Color = Match.COLORS[f.owner] if f.owner >= 0 else Color("5b6168")
 		draw_arc(s, Match.FLAG_R * k, 0, TAU, 40, Color(c.lightened(0.3), 0.9), 2.0, true)
 		draw_rect(Rect2(s - Vector2(11, 11), Vector2(22, 22)), c)

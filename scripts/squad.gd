@@ -15,6 +15,7 @@ var ping := Vector2.INF
 var ping_t := -99.0
 var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0, "avancando": 0, "segurando": 0, "recuando": 0, "manobras": 0, "manobras_fim": 0}
 var losses: Array = []            ## onde os nossos caíram por fogo adversário: {pos, from (de onde veio o disparo), t}
+var chief: Sequencia              ## comando do time na Dominação em sequência
 var _next := 0.0
 var _beat := 0.0
 
@@ -54,6 +55,8 @@ class Cell:
 	var wait := false             ## espera os que se separaram
 	var fallen: Node3D            ## membro abatido em volta de quem o esquadrão se fecha
 	var spot := Vector2.INF       ## onde fica essa bandeira, ou o lugar que lhe cabe na Posse
+	var role := 0                 ## Dominação em sequência: o que lhe cabe agora (Sequencia)
+	var was := 0                  ## ...e da última vez que isso foi decidido
 	var flag := -1                ## bandeira que cuida; -1 = nenhuma
 	var focus := Vector2.INF      ## onde está o inimigo que o esquadrão combate
 	var focus_t := -99.0
@@ -316,7 +319,7 @@ func _maneuver(live: Array) -> void:
 		if q.focus != Vector2.INF and q.anchor.distance_to(q.focus) < 45.0 and now() - q.sight_t < 4.0 and q.odds < PUSH:
 			continue                          # já atira dali, e sem ele a força não sobra
 		var goal: Vector2 = q.spot if q.flag >= 0 else q.hunt
-		if game.mode == "dominio" and q.flag >= 0 and _owner(q) == id and q.anchor.distance_to(q.spot) < 25.0:
+		if game.flagged() and q.flag >= 0 and _owner(q) == id and q.anchor.distance_to(q.spot) < 25.0:
 			continue                          # está guardando uma bandeira nossa
 		for o: Cell in live:
 			if o == q or o.standing().is_empty():
@@ -565,7 +568,11 @@ func _plan() -> void:
 				q.fallen = u
 	if live.is_empty():
 		return
-	if game.mode == "dominio":
+	if game.mode == "sequencia":
+		if chief == null:
+			chief = Sequencia.new(self)
+		chief.split(live)
+	elif game.mode == "dominio":
 		_split(live)
 	elif game.maleta:
 		_split_case(live)
@@ -761,7 +768,7 @@ func _advance(q: Cell, bots: Array) -> void:
 		return
 	if dom and q.lead.p2().distance_to(obj) < 12.0:
 		var here := bots.filter(func(b: Bot) -> bool: return b.p2().distance_to(obj) < 22.0)
-		if game.mode == "dominio" and _owner(q) != id:
+		if game.flagged() and _owner(q) != id:
 			for b: Bot in here:
 				b.keep = obj
 		_ring(here, obj, (game.base(1 - id) - obj).normalized(), 5.0)
@@ -861,7 +868,7 @@ func _judge(q: Cell, focus: Vector2, cs: Array) -> void:
 		if game.maleta:
 			push -= 0.3      # ponto se faz com a maleta: ceder terreno custa mais
 			give *= 0.75
-	if game.mode == "dominio" and not mine:      # quem está atrás nas bandeiras precisa arriscar mais
+	if game.flagged() and not mine:      # quem está atrás nas bandeiras precisa arriscar mais
 		var lead := 0
 		for f: Dictionary in game.flags:
 			lead += 1 if f.owner == id else (-1 if f.owner >= 0 else 0)
@@ -908,7 +915,7 @@ func _fallback(q: Cell, focus: Vector2) -> Vector2:
 	for o: Cell in cells:
 		if o != q and o.standing().size() > 1:
 			to.append(o.anchor)
-	if game.mode == "dominio":
+	if game.flagged():
 		for f: Dictionary in game.flags:
 			if f.owner == id:
 				to.append(f.pos)
@@ -940,7 +947,7 @@ func _hold(q: Cell, bots: Array, focus: Vector2) -> void:
 
 ## Depois de um contato ruim, com o esquadrão desfalcado, espera pelos seus em vez de voltar sozinho para cima do adversário.
 func _regroup(q: Cell) -> bool:
-	if game.holds(q.lead) or game.mode == "dominio":      # no Domínio, esperar custava bandeiras (medido)
+	if game.holds(q.lead) or game.mode == "dominio" or q.role == Sequencia.DEFENDE:      # no Domínio, esperar custava bandeiras (medido)
 		return false
 	if not game.comes_back():            # na Eliminação ninguém volta: em minoria, deixa o adversário vir
 		return alive().size() * 4 < foe_up() * 3 and now() - q.shy_t < 60.0
@@ -1264,7 +1271,7 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 		by_flag.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().distance_to(flag) < b.p2().distance_to(flag))
 		for b: Bot in by_flag.slice(0, need):
 			bots.erase(b)
-			if game.mode == "dominio" and _owner(q) != id:
+			if game.flagged() and _owner(q) != id:
 				b.keep = flag
 			var off := b.p2() - flag
 			if off.length() > Match.FLAG_R - 1.0:

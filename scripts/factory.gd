@@ -99,11 +99,29 @@ func plan(opt: Dictionary) -> void:
 			for q in lots:               # a cópia de C, do lado do Azul, ocupa o lote refletido
 				if q[0].has_point(-c):
 					q[1] = "ponto"
-	site[1] = "ponto"
 	var kind: String = YARDS.keys().pick_random()
-	world.set_flags([at, Vector2.ZERO, c], [YARDS[kind], "Galpão"], [kind, "galpao"])
+	var more := ""                   # a segunda zona de cada lado, na Dominação em sequência
+	var five := []
+	if opt.get("mode", "") == "sequencia":
+		var open := {}
+		for q in lots:
+			var m: Vector2 = q[0].get_center().round()
+			if q[1] == "" and minf(q[0].size.x, q[0].size.y) > 11.0:
+				open[m] = q
+		five = world.chain(open.keys(), 34.0)
+		if not five.is_empty():
+			site = open[five[0]]
+			at = five[0]
+			c = -at
+			open[five[1]][1] = "ponto"
+			more = YARDS.keys().filter(func(k: String) -> bool: return k != kind).pick_random()
+	site[1] = "ponto"
+	if more == "":
+		world.set_flags([at, Vector2.ZERO, c], [YARDS[kind], "Galpão"], [kind, "galpao"])
+	else:
+		world.set_chain(at, five[1], [YARDS[kind], YARDS[more], "Galpão"], [kind, more, "galpao"])
 	for f in world.sites:
-		f.pole = f.pos + Vector2(0, -1.3) * (-1.0 if f.get("id", "") == "C" else 1.0)
+		f.pole = f.pos + Vector2(0, -1.3) * (-1.0 if f.get("flip", false) else 1.0)
 	_kinds()
 	_doors.append_array(hall.doors())
 	_inside()
@@ -115,6 +133,8 @@ func plan(opt: Dictionary) -> void:
 	_yard(kind, at, turn)
 	if c != -at:
 		_yard(kind, -c, turn)
+	if more != "":
+		_yard(more, five[1], randi() % 4)
 	_spawn(base)
 	_streets()
 	for q in lots:

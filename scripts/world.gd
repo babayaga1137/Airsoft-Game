@@ -192,8 +192,7 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 	if mode == "mata":
 		if opt.get("place", "") in ["cidade", "fabrica"]:
 			place = opt.place
-			city = Factory.new(self, bbs) if place == "fabrica" else City.new(self)
-			city.plan(opt)
+			_plan_city(opt, bbs)
 		else:
 			_plan(opt)
 		Nav.LIM = int(half) - 1
@@ -214,6 +213,16 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 	clima.dress()
 	randomize()
 
+## Cidade ou fábrica. Num mapa pequeno, nem todo traçado dá um caminho de cinco zonas: sorteia outro; em último caso, um maior.
+func _plan_city(opt: Dictionary, bbs: BBManager) -> void:
+	for i in 24:
+		builds.clear()
+		_zone.clear()
+		city = Factory.new(self, bbs) if place == "fabrica" else City.new(self)
+		city.plan(opt if i < 16 else opt.merged({"map": "medio"}, true))
+		if opt.get("mode", "") != "sequencia" or flags.size() == 5:
+			return
+
 ## Sorteia as medidas do mapa: tamanho, direção dos spawns, pontos e vegetação.
 func _plan(opt: Dictionary) -> void:
 	var pick := func(d: Dictionary, k: String) -> String: return k if d.has(k) else d.keys().pick_random()
@@ -230,19 +239,19 @@ func _plan(opt: Dictionary) -> void:
 	var kinds := SITES.keys()
 	kinds.shuffle()
 	var at := [a, Vector2.ZERO, -a]
-	if opt.get("mode", "") == "dominio":
-		at = _triangle(at)
-	set_flags(at, [SITES[kinds[0]], SITES[kinds[1]]], kinds)
-	var turn := randi() % 4
-	_raise(flags[1].kind, flags[1].pos, turn, flags[1])
-	if flags[1].pos != Vector2.ZERO:
-		_raise(flags[1].kind, -flags[1].pos, turn + 2, twin(flags[1]))
-	turn = randi() % 4
-	_raise(flags[0].kind, flags[0].pos, turn, flags[0])
-	_raise(flags[0].kind, flags[2].pos, turn + 2, flags[2])      # cada time vê o seu ponto do mesmo jeito
-	if flags[2].pos != -flags[0].pos:
-		_raise(flags[0].kind, -flags[0].pos, turn + 2, twin(flags[0]))
-		_raise(flags[0].kind, -flags[2].pos, turn, twin(flags[2]))
+	var turn := 0
+	if opt.get("mode", "") == "sequencia":
+		at = chain(_anywhere(), SITE_GAP)
+		if at.is_empty():                # não acontece nas medidas atuais; fica o traçado antigo, com uma zona entre cada par
+			at = [a * 0.5 + b * 0.5, a * 0.5]
+		set_chain(at[0], at[1], kinds.slice(0, 3).map(func(k: String) -> String: return SITES[k]), kinds)
+		_raise(flags[2].kind, flags[2].pos, randi() % 4, flags[2])
+		for i in 2:
+			turn = randi() % 4
+			_raise(flags[i].kind, flags[i].pos, turn, flags[i])
+			_raise(flags[i].kind, flags[4 - i].pos, turn + 2, flags[4 - i])
+	else:
+		_three(at, kinds, opt.get("mode", "") == "dominio")
 	# pares fora dos pontos
 	var list := []
 	for k: String in EXTRAS:
@@ -265,12 +274,76 @@ func _plan(opt: Dictionary) -> void:
 				_raise(k, -p, turn + 2, {})
 				break
 
+## Os três lugares dos outros modos, montados; no Domínio, em triângulo.
+func _three(at: Array, kinds: Array, tri: bool) -> void:
+	if tri:
+		at = _triangle(at)
+	set_flags(at, [SITES[kinds[0]], SITES[kinds[1]]], kinds)
+	var turn := randi() % 4
+	_raise(flags[1].kind, flags[1].pos, turn, flags[1])
+	if flags[1].pos != Vector2.ZERO:
+		_raise(flags[1].kind, -flags[1].pos, turn + 2, twin(flags[1]))
+	turn = randi() % 4
+	_raise(flags[0].kind, flags[0].pos, turn, flags[0])
+	_raise(flags[0].kind, flags[2].pos, turn + 2, flags[2])      # cada time vê o seu ponto do mesmo jeito
+	if flags[2].pos != -flags[0].pos:
+		_raise(flags[0].kind, -flags[0].pos, turn + 2, twin(flags[0]))
+		_raise(flags[0].kind, -flags[2].pos, turn, twin(flags[2]))
+
+## Dominação em sequência: cinco zonas, de A (perto do Azul) a E (perto do Amarelo). C fica no centro e D e E são B e A
+## giradas 180 graus, como o terreno: o caminho é igual para os dois times. names e kinds: de A, de B e de C.
+func set_chain(a: Vector2, b: Vector2, names: Array, kinds: Array) -> void:
+	flags = []
+	var at := [a, b, Vector2.ZERO, -b, -a]
+	for i in 5:
+		var k := mini(i, 4 - i)
+		flags.append({"id": "ABCDE"[i], "name": names[k], "kind": kinds[k], "pos": at[i], "turn": 0.0, "pole": at[i], "flip": i > 2})
+	sites = flags.duplicate()
+
+## Lugares soltos na mata para as zonas A e B.
+func _anywhere() -> Array:
+	var o := []
+	for i in 260:
+		var p := (Vector2(randf_range(-1, 1), randf_range(-1, 1)) * (half - 28.0)).round()
+		if p.distance_to(bases[0]) <= p.distance_to(bases[1]):
+			o.append(p)
+	return o
+
+## Sorteia A e B entre os lugares dados, de modo que as cinco zonas formem um caminho: a seguinte é sempre a mais próxima
+## das que faltam, os trechos têm tamanhos parecidos, sem curva fechada, e cada zona fica mais longe da base que a anterior.
+## gap: distância mínima entre duas zonas, m. Devolve [A, B], ou [] se nada serve.
+func chain(from: Array, gap: float) -> Array:
+	var base: Vector2 = bases[0]
+	var near: float = ZONE_R + Match.FLAG_R + 1.0
+	for ease: float in [0.0, 0.5, 1.0]:      # mapas pequenos: as zonas ficam mais juntas e o caminho pode ser menos regular
+		var g := gap * (1.0 - 0.18 * ease)
+		var long := half * (0.72 + 0.2 * ease)
+		var o := []
+		for b: Vector2 in from:
+			var lb := b.length()
+			var db := b.distance_to(base)
+			if lb < g or lb > long or db > b.distance_to(-base) + 0.5 or db < near:
+				continue
+			for a: Vector2 in from:
+				var la := a.distance_to(b)
+				var da := a.distance_to(base)
+				if la < g or la > long or maxf(la, lb) > minf(la, lb) * (1.7 + 0.7 * ease) or da < near or da > half * 0.85:
+					continue
+				if a.length() < maxf(la * (1.15 - 0.15 * ease), lb) or a.distance_to(-b) < maxf(la, lb) or da > db - 6.0 + 5.0 * ease:
+					continue
+				if absf((b - a).angle_to(-b)) > 1.75 + 0.3 * ease or a.distance_to(-base) < da * (1.2 - 0.1 * ease):
+					continue
+				o.append([a, b])
+		if not o.is_empty():
+			return o.pick_random()
+	return []
+
 ## Bandeiras A, B e C nos lugares dados. O terreno é igual a si mesmo girado 180 graus, então o que não cai sobre
 ## outra bandeira ganha uma cópia sem bandeira do outro lado.
 func set_flags(at: Array, names: Array, kinds: Array) -> void:
 	flags = []
 	for i in 3:
-		flags.append({"id": "ABC"[i], "name": names[i % 2], "kind": kinds[i % 2], "pos": at[i], "turn": 0.0, "pole": at[i]})
+		flags.append({"id": "ABC"[i], "name": names[i % 2], "kind": kinds[i % 2], "pos": at[i], "turn": 0.0, "pole": at[i], "flip": i == 2})
 	sites = flags.duplicate()
 	for f in flags:
 		if not flags.any(func(q: Dictionary) -> bool: return q.pos == -f.pos):
@@ -281,6 +354,8 @@ func twin(f: Dictionary) -> Dictionary:
 
 ## O que precisa ser montado uma vez só: a cópia girada sai sozinha.
 func prime() -> Array:
+	if flags.size() == 5:
+		return [flags[2], flags[0], flags[1]]
 	var o := [flags[1], flags[0]]
 	if flags[2].pos != -flags[0].pos:
 		o.append(flags[2])
@@ -892,7 +967,7 @@ func _log(half: float, r: float, p: Vector3) -> Node3D:
 	add_child(b)
 	return b
 
-## Mastros e círculos de captura (modo Domínio).
+## Mastros e círculos de captura (Domínio e Dominação em sequência).
 func add_flags() -> void:
 	for f in flags:
 		var p: Vector2 = f.pole

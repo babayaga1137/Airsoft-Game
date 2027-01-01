@@ -136,9 +136,19 @@ func plan(opt: Dictionary) -> void:
 		for i in n:
 			zs.append(rows[i] + ROW / 2)
 		spots = _triangle(xs, zs, b, spots)
-	world.set_flags(spots, [SITES[kinds[0]], SITES[kinds[1]]], kinds)
+	var five := []
+	if opt.get("mode", "") == "sequencia":      # quadras e a faixa do meio, dos dois lados
+		for q: int in [0] + mids:
+			for z0: int in [0] + range(n).map(func(i: int) -> int: return rows[i] + ROW / 2):
+				if q != 0 or z0 != 0:
+					five.append_array([Vector2(q, z0), Vector2(-q, z0)] if q != 0 else [Vector2(q, z0)])
+		five = world.chain(five, 34.0)
+	if five.is_empty():
+		world.set_flags(spots, [SITES[kinds[0]], SITES[kinds[1]]], kinds)
+	else:
+		world.set_chain(five[0], five[1], kinds.map(func(k: String) -> String: return SITES[k]), kinds)
 	for f in world.sites:
-		f.pole = f.pos + Vector2(0, -2.4 if f.kind == "praca" else -1.3) * (-1.0 if f.get("id", "") == "C" else 1.0)
+		f.pole = f.pos + Vector2(0, -2.4 if f.kind == "praca" else -1.3) * (-1.0 if f.get("flip", false) else 1.0)
 		var deep := MID if f.pos.y == 0.0 else ROW / 2
 		plazas.append([Rect2(f.pos - Vector2(10, deep), Vector2(20, deep * 2)), f.kind])
 	# quadras

@@ -86,6 +86,8 @@ const BIP := 3.0                 ## s entre os bips da maleta
 const GRAB_R := 1.5              ## m: quem passa a essa distância pega a maleta do chão
 const CASE_BACK := 45.0          ## s esquecida no chão até voltar ao centro
 const RATE := 0.5                ## pontos por segundo, por bandeira
+const CHAIN_TIME := 14.0         ## Dominação em sequência: s para uma pessoa a mais levar uma zona de neutra a sua; com três ou mais, um terço
+const CHAIN_BACK := 40.0         ## s para se desfazer sozinha uma captura incompleta
 const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
 const WIND_TIME := 300.0         ## o vento muda a cada 5 min
 const WIND_TURN := 10.0          ## s para passar de um vento ao outro
@@ -140,7 +142,7 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	air.zones_on = false
 	air.gust = minf(air.gust, WIND_GUST)
 	_wind()
-	if mode == "dominio":
+	if flagged():
 		for f in world.flags:
 			flags.append({"id": f.id, "name": f.name, "pos": f.pos, "owner": -1, "prog": 0.0})
 	var shut := []
@@ -927,7 +929,9 @@ func _physics_process(dt: float) -> void:
 		uav()
 	for q in squads:
 		q.tick(dt)
-	if mode == "dominio":
+	if mode == "sequencia":
+		_chain(dt)
+	elif mode == "dominio":
 		for i in flags.size():
 			_flag(i, dt)
 		for t in 2:
@@ -985,6 +989,54 @@ func _flag(i: int, dt: float) -> void:
 		flag_changed(i)
 	if f.owner >= 0:
 		points[f.owner] += dt * RATE
+
+## Modos com bandeiras.
+func flagged() -> bool:
+	return mode in ["dominio", "sequencia"]
+
+## Dominação em sequência: a zona mais perto da base do time; perdê-la é perder a partida.
+func home(t: int) -> int:
+	return 0 if t == 0 else flags.size() - 1
+
+## A única zona que o time pode tomar agora: a primeira, na ordem dele, que não é sua. O Azul vai de A a E; o Amarelo, de E a A.
+## -1: todas são dele.
+func front(t: int) -> int:
+	for k in flags.size():
+		var i := k if t == 0 else flags.size() - 1 - k
+		if flags[i].owner != t:
+			return i
+	return -1
+
+## Uma zona por vez para cada time. Tomar a do adversário passa por neutralizá-la; enquanto está neutra, ele também precisa dela
+## para voltar a avançar. Vale quem tem mais gente dentro; a diferença dá a velocidade. Sem ninguém disputando, o que foi feito pela metade se desfaz aos poucos.
+func _chain(dt: float) -> void:
+	for i in flags.size():
+		var f: Dictionary = flags[i]
+		var n := [0, 0]
+		for u in units:
+			if u.alive and u.p2().distance_to(f.pos) < FLAG_R:
+				n[u.team] += 1
+		var more: int = absi(n[0] - n[1])
+		if more == 0 and n[0] > 0:       # números iguais: nada muda
+			continue
+		var o: int = f.owner
+		var t := 0 if n[0] > n[1] else 1
+		if more > 0 and (o == t or front(t) == i):
+			f.prog = clampf(f.prog + dt * mini(more, 3) / CHAIN_TIME * (1.0 if t == 0 else -1.0), -1.0, 1.0)
+		else:
+			f.prog = move_toward(f.prog, [0.0, 1.0, -1.0][o + 1], dt / CHAIN_BACK)
+		if f.prog >= 1.0:
+			f.owner = 0
+		elif f.prog <= -1.0:
+			f.owner = 1
+		elif o == 0 and f.prog < 0.0 or o == 1 and f.prog > 0.0:
+			f.owner = -1
+		if o != f.owner:
+			flag_changed(i)
+	for t in 2:
+		points[t] = float(flags.filter(func(f: Dictionary) -> bool: return f.owner == t).size())
+		if flags[home(1 - t)].owner == t and not over:
+			_end(t, "%s tomou a última zona" % TEAMS[t])
 
 func flag_changed(i: int) -> void:
 	var f: Dictionary = flags[i]

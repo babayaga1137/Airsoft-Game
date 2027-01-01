@@ -159,6 +159,8 @@ func _match_text() -> void:
 	var b := game.squads[1].alive().size()
 	if game.mode == "dominio":
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\n\n" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1]]
+	elif game.mode == "sequencia":
+		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\n\n\n\n" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1]]
 	elif game.maleta:
 		var h := game.maleta.holder
 		var who := "Maleta no chão" if h == null else ("Você está com a maleta" if h == player else "Maleta com %s (%s)" % [h.nick, Match.TEAMS[h.team]])
@@ -249,7 +251,9 @@ func _match_draw() -> void:
 		draw_string(font, Vector2(0, size.y * 0.30 + 41), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, Color.WHITE)
 	if game.maleta:
 		_case(font, cam)
-	for i in game.flags.size():
+	if game.mode == "sequencia":
+		_chain(font, cam)
+	for i in (0 if game.mode == "sequencia" else game.flags.size()):
 		var f: Dictionary = game.flags[i]
 		_flag_box(font, Vector2(size.x * 0.5 + (i - (game.flags.size() - 1) * 0.5) * 44.0, 62.0), f, 15.0)
 		if player.alive and player.p2().distance_to(f.pos) < Match.FLAG_R:
@@ -492,6 +496,44 @@ func _flag_box(font: Font, at: Vector2, f: Dictionary, h: float) -> void:
 
 const CASE := Color("ff8a2a")
 
+## Dominação em sequência: as cinco zonas em ordem, com destaque para a que o time ataca e a que pode perder, no alto e no terreno.
+func _chain(font: Font, cam: Camera3D) -> void:
+	var me := game.my_team()
+	var atk := game.front(me)
+	var dfd := game.front(1 - me)
+	if dfd >= 0 and game.flags[dfd].owner != me:      # nada nosso pode ser tomado agora
+		dfd = -1
+	var x0 := size.x * 0.5 - (game.flags.size() - 1) * 26.0
+	draw_line(Vector2(x0, 62.0), Vector2(size.x - x0, 62.0), Color(1, 1, 1, 0.55), 3.0)
+	for i in game.flags.size():
+		var f: Dictionary = game.flags[i]
+		var at := Vector2(x0 + i * 52.0, 62.0)
+		_flag_box(font, at, f, 15.0 if i in [atk, dfd] else 11.0)
+		if i in [atk, dfd]:
+			draw_rect(Rect2(at - Vector2.ONE * 19.0, Vector2.ONE * 38.0), CASE if i == atk else Color.WHITE, false, 2.5)
+		if cam and not player.scoped:
+			var p := Vector3(f.pos.x, game.world.height(f.pos.x, f.pos.y) + 7.3, f.pos.y)
+			if cam.is_position_behind(p):
+				continue
+			var s := cam.unproject_position(p)
+			if not Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s) or s.y < 160.0:
+				continue
+			_flag_box(font, s, f, 11.0 if i in [atk, dfd] else 7.0)
+			if i in [atk, dfd]:
+				_text(font, s + Vector2(-80, 27), "%s %d m" % ["Ataque" if i == atk else "Defenda", roundi(player.p2().distance_to(f.pos))], 13, CASE if i == atk else Color.WHITE, 160.0)
+	var t := ""
+	if atk >= 0:
+		t = "Ataque %s, %s" % [game.flags[atk].id, game.flags[atk].name]
+	if dfd >= 0:
+		t += "      Defenda %s, %s" % [game.flags[dfd].id, game.flags[dfd].name]
+	_text(font, Vector2(0, 104), t, 16, Color.WHITE, size.x)
+	# o que os outros esquadrões do time estão fazendo
+	var who := []
+	for q in game.squads[me].cells:
+		if not player in q.men and q.role > 0 and not q.standing().is_empty():
+			who.append("%s %s" % [q.name, Sequencia.ROLES[q.role]])
+	_text(font, Vector2(0, 124), "      ".join(who), 14, Color("b9c4cc"), size.x)
+
 ## Maleta no terreno: onde ela estava no último bip, para os dois times. Quem a carrega é avisado perto dos spawns.
 func _case(font: Font, cam: Camera3D) -> void:
 	_hot(font, cam)
@@ -629,6 +671,11 @@ func _minimap(font: Font) -> void:
 	if game.mode == "dominio":
 		for f in game.flags:
 			_flag_box(font, to.call(f.pos), f, 8.0)
+	elif game.mode == "sequencia":       # as que estão em jogo ficam na borda quando longe; as outras, só se cabem no mapa
+		var on := [game.front(game.my_team()), game.front(1 - game.my_team())]
+		for i in game.flags.size():
+			if i in on or game.flags[i].pos.distance_to(me) * k < r - 6.0:
+				_flag_box(font, to.call(game.flags[i].pos), game.flags[i], 8.0 if i in on else 5.5)
 	if game.hot:
 		var mine := game.my_team()
 		var lim := game.hot.band(mine)

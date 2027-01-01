@@ -627,6 +627,10 @@ func _snap(team: int) -> PackedByteArray:
 	for f in game.flags:
 		b.put_8(f.owner)
 		b.put_8(roundi(f.prog * 100.0))
+	if game.mode == "sequencia":         # o que cada esquadrão do time está fazendo
+		b.put_u8(game.squads[team].cells.size())
+		for c in game.squads[team].cells:
+			b.put_u8(c.role)
 	b.put_u8(game.units.size())
 	for u in game.units:
 		var pist: bool = u.pist if u is Bot else u.slot == 1
@@ -679,6 +683,10 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	var fl := []
 	for i in b.get_u8():
 		fl.append([b.get_8(), b.get_8() / 100.0])
+	var roles := []
+	if game.mode == "sequencia":
+		for i in b.get_u8():
+			roles.append(b.get_u8())
 	if fresh and not game.over:
 		game.left = left
 		game.points = pts
@@ -688,6 +696,8 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 				game.hot.put(i, hz[i])
 			game.hot.level = hz[2]
 			game.hot.lead = hz[3]
+		for i in mini(roles.size(), game.player.squad.cells.size()):
+			game.player.squad.cells[i].role = clampi(roles[i], 0, Sequencia.ROLES.size() - 1)
 		for i in mini(fl.size(), game.flags.size()):
 			game.flags[i].prog = fl[i][1]
 			if fl[i][0] != game.flags[i].owner:
