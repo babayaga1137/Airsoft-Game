@@ -206,10 +206,11 @@ func _draw() -> void:
 	for t in 2:
 		_center(at(game.base(t) * (1.0 - World.ZONE_R * 0.7 / game.base(t).length())) + Vector2(0, 5), "Seu spawn" if t == me else "Spawn adversário", 13)
 	if game.hot:
-		for t in 2:
-			draw_circle(at(game.hot.at[t]), game.hot.radius * k, Color(Match.COLORS[t], 0.14))
-			draw_arc(at(game.hot.at[t]), game.hot.radius * k, 0, TAU, 60, Match.COLORS[t], 2.0, true)
-			_center(at(game.hot.at[t]), "Sua Hot Zone" if t == me else "Hot Zone deles", 12)
+		for t in game.hot.count():
+			var col := game.hot.tint(t)
+			draw_circle(at(game.hot.at[t]), game.hot.radius * k, Color(col, 0.14))
+			draw_arc(at(game.hot.at[t]), game.hot.radius * k, 0, TAU, 60, col, 2.0, true)
+			_center(at(game.hot.at[t]), "Zona" if game.hot.single else ("Sua Hot Zone" if t == me else "Hot Zone deles"), 12)
 	var atk := game.front(me) if game.mode == "sequencia" else -1
 	var dfd := game.front(1 - me) if game.mode == "sequencia" else -1
 	if game.mode == "sequencia":
