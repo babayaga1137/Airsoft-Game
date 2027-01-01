@@ -11,8 +11,7 @@ var game: Match
 var contacts := {}                ## inimigo -> {pos, t, err}
 var cells: Array = []             ## esquadrões, cada um com seu objetivo
 var tags := {}                   ## inimigo marcado -> até quando aparece no minimapa
-var ping := Vector2.INF
-var ping_t := -99.0
+var pings := {}                  ## quem indicou (botão do meio) -> {pos, t}; só o esquadrão dele vê
 var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0, "avancando": 0, "segurando": 0, "recuando": 0, "manobras": 0, "manobras_fim": 0}
 var losses: Array = []            ## onde os nossos caíram por fogo adversário: {pos, from (de onde veio o disparo), t}
 var chief: Sequencia              ## comando do time na Dominação em sequência
@@ -20,6 +19,7 @@ var _next := 0.0
 var _beat := 0.0
 
 const SIZE := 4
+const PING_TIME := 12.0           ## s que o local indicado fica na visão do esquadrão
 const NAMES := ["Alfa", "Bravo", "Charlie"]
 const LEASH := 13.0              ## m: até onde cada um se afasta do esquadrão em combate
 const STRIDE := [13.0, 8.0]      ## m que a dupla de trás passa da outra em cada lance: adversário longe e perto
@@ -164,6 +164,18 @@ func cell_of(u: Node3D) -> Cell:
 		if u in q.men:
 			return q
 	return null
+
+func ping(u: Node3D, p: Vector3) -> void:
+	pings[u] = {"pos": p, "t": now()}
+
+## Locais indicados há menos de `dur` s por alguém de `men`, do mais antigo ao mais novo: [{by, pos, t}].
+func pinged(men: Array, dur := PING_TIME) -> Array:
+	var o := []
+	for u in pings:
+		if is_instance_valid(u) and u in men and now() - pings[u].t < dur:
+			o.append({"by": u, "pos": pings[u].pos, "t": pings[u].t})
+	o.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.t < b.t)
+	return o
 
 ## Eliminação: `u`, já fora, toma o lugar do bot `b` no esquadrão dele, e `b` fica com o de `u`.
 func trade(u: Node3D, b: Node3D) -> void:
@@ -584,21 +596,15 @@ func _plan() -> void:
 	else:
 		_split_hunt(live)
 	_maneuver(live)
-	var pinged: Cell = null
-	if now() - ping_t < 20.0:
-		var best := INF
-		for q: Cell in live:
-			var d := q.anchor.distance_to(ping)
-			if d < best:
-				best = d
-				pinged = q
 	var all := recent(18.0)
 	for q: Cell in live:
 		var c := q.anchor
 		var cs := all.filter(func(k: Dictionary) -> bool:
 			return k.pos.distance_to(c) < 68.0 or q.flag >= 0 and k.pos.distance_to(q.spot) < 30.0 and c.distance_to(k.pos) < 85.0)
-		if q == pinged:
-			cs.append({"pos": ping, "t": ping_t, "err": 3.0, "y": game.world.height(ping.x, ping.y)})
+		var told := pinged(q.men, 20.0)
+		if not told.is_empty():
+			var k: Dictionary = told.back()
+			cs.append({"pos": Vector2(k.pos.x, k.pos.z), "t": k.t, "err": 3.0, "y": game.world.height(k.pos.x, k.pos.z)})
 		# separado do esquadrão: corre para se juntar
 		var here: Array = []
 		for b: Bot in q.bots:

@@ -917,16 +917,19 @@ func _tag() -> void:
 	hud.say("Adversário marcado", 1.0)
 
 func _ping() -> void:
-	var c := player.cam
-	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(c.global_position, c.global_position - c.global_basis.z * 120.0, 3, [player.get_rid()]))
-	if not h.is_empty():
-		var p := Vector2(h.position.x, h.position.z)
-		if net.role != "":
-			net.mark(p)
-		else:
-			player.squad.ping = p
-			player.squad.ping_t = game.clock
-		hud.say("Local indicado aos companheiros", 1.2)
+	if not player.alive and not player.down:
+		return
+	var a := player.cam.global_position
+	var f := player.aim_dir() if player.scoped else -player.cam.global_basis.z
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, a + f * 300.0, 3, [player.get_rid()]))
+	if h.is_empty():
+		hud.say("Nada para indicar aí", 1.0)
+		return
+	if net.role != "":
+		net.mark(h.position)
+	else:
+		player.squad.ping(player, h.position)
+	hud.say("Local indicado ao esquadrão", 1.2)
 
 func _rangefinder() -> void:
 	var c := player.cam

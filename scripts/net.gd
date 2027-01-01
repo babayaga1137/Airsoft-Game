@@ -11,7 +11,7 @@ signal class_denied                      ## outra pessoa pegou antes a classe es
 signal crate_denied(why: String)          ## quem hospeda recusou a caixa de suprimentos
 signal closed(why: String)
 
-const VERSION := 51
+const VERSION := 52
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 54.0                         ## posição em 1/54 m (cabe até 606 m)
@@ -256,8 +256,12 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				if i >= 0 and i < game.units.size():
 					game.take_bot(game.peers[peer], game.units[i])
 		"mark":
-			if game and game.peers.has(peer) and d.get("x") is float and d.get("y") is float:
-				_mark(game.peers[peer].squad, Vector2(d.x, d.y))
+			var p := _v3(d.get("p"))
+			if game and game.peers.has(peer) and p.is_finite() and p.length() < 1000.0:
+				var u: Node3D = game.peers[peer]
+				if u.alive or u.down:
+					u.squad.ping(u, p)
+					_tell_mark(u, p)
 
 func _from_host(d: Dictionary) -> void:
 	match d.get("t"):
@@ -337,6 +341,11 @@ func _from_host(d: Dictionary) -> void:
 		"caixa":
 			if game:
 				game.apply_crate(game.units[int(d.a)], _v3(d.p), float(d.c))
+		"mark":
+			var p := _v3(d.get("p"))
+			if game and p.is_finite():
+				var u: Node3D = game.units[int(d.a)]
+				u.squad.ping(u, p)
 		"nchama": crate_denied.emit(str(d.why))
 		"uav":
 			if game:
@@ -380,9 +389,12 @@ func _nade(n: Nade) -> void:
 	elif n.from == game.player:
 		_json("host", d)
 
-func _mark(q: Squad, p: Vector2) -> void:
-	q.ping = p
-	q.ping_t = game.clock
+## Quem hospeda repassa o local indicado só às pessoas do esquadrão de `u`.
+func _tell_mark(u: Node3D, p: Vector3) -> void:
+	var q: Squad.Cell = u.squad.cell_of(u)
+	for k in people:
+		if k != me and q and game.peers.has(k) and game.peers[k] != u and game.peers[k] in q.men:
+			_json(k, {"t": "mark", "a": u.id, "p": _a3(p)})
 
 func tag(u: Node3D) -> void:
 	game.player.squad.tag(u)
@@ -405,10 +417,12 @@ func pick_class(c: String, fit: String) -> void:
 func take_bot(b: Node3D) -> void:
 	_json("host", {"t": "take", "b": b.id})
 
-func mark(p: Vector2) -> void:
-	_mark(game.player.squad, p)
+func mark(p: Vector3) -> void:
+	game.player.squad.ping(game.player, p)
 	if role == "client":
-		_json("host", {"t": "mark", "x": p.x, "y": p.y})
+		_json("host", {"t": "mark", "p": _a3(p)})
+	else:
+		_tell_mark(game.player, p)
 
 # ---------- partida ----------
 ## Quem hospeda começa: a mesma semente e a mesma lista em todas as máquinas.
@@ -677,10 +691,6 @@ func _snap(team: int) -> PackedByteArray:
 	for w in tg:
 		b.put_u8(w.id)
 		b.put_u8(clampi(roundi((game.squads[team].tags[w] - game.clock) * 40.0), 0, 255))
-	var q := game.squads[team]
-	b.put_u8(1 if game.clock - q.ping_t < 12.0 else 0)
-	b.put_16(roundi(q.ping.x * PX) if q.ping != Vector2.INF else 0)
-	b.put_16(roundi(q.ping.y * PX) if q.ping != Vector2.INF else 0)
 	return b.data_array
 
 func _read_snap(b: StreamPeerBuffer) -> void:
@@ -770,15 +780,11 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 	for i in b.get_u8():
 		var id := b.get_u8()
 		c[game.units[mini(id, n - 1)]] = t + b.get_u8() / 40.0
-	var has := b.get_u8() == 1
-	var pp := Vector2(b.get_16(), b.get_16()) / PX
 	if fresh:
 		for w in q.tags:                  # tag recém-dado aqui: vale até quem hospeda confirmar
 			if not c.has(w) and q.tags[w] - game.clock > Squad.TAG_TIME - 0.8:
 				c[w] = q.tags[w]
 		q.tags = c
-		if has and pp.distance_to(q.ping if q.ping != Vector2.INF else Vector2(999, 999)) > 1.0:
-			_mark(q, pp)
 	for i in b.get_u8():
 		if b.get_available_bytes() < 26:
 			return

@@ -247,8 +247,6 @@ func _draw() -> void:
 		if e.alive and (game.uav_until > game.clock or q.tags.get(e, -1.0) > game.clock):
 			var s := at(e.p2())
 			draw_colored_polygon(PackedVector2Array([s + Vector2(0, -8), s + Vector2(7, 0), s + Vector2(0, 8), s + Vector2(-7, 0)]), Color(1.0, 0.25, 0.18))
-	if q.ping != Vector2.INF and game.clock - q.ping_t < 12.0:
-		draw_arc(at(q.ping), 9.0, 0, TAU, 20, HOT, 2.0, true)
 	var own: Caixa = null
 	for c: Caixa in game.crates:
 		if c.team == me:

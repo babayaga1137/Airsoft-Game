@@ -204,16 +204,24 @@ func _draw() -> void:
 			var m := size.y * 0.5 / tan(deg_to_rad(player.cam.fov) * 0.5) * 1e-3
 			Reticle.holo(self, c, m, player.parts)
 		return
-	if not player.scope_on() or player.reload_t > 0.0 or player.cam.is_position_behind(player.lens.global_position):
+	var l := _lens()
+	if l.z <= 0.0:
 		return                       # mira de ferro: quem manda é a arma na tela
 	# retículo gravado na lente, em miliradianos reais
-	c = player.cam.unproject_position(player.lens.global_position)
-	if c.distance_to(player.aim_px()) > size.y * 0.1:
-		return
-	var away := -player.cam.to_local(player.lens.global_position).z
-	var r: float = size.y * 0.5 * player.lens_r / away / tan(deg_to_rad(player.cam.fov) * 0.5) * 0.97
+	c = Vector2(l.x, l.y)
+	var r := l.z
 	var px := r / 0.97 / tan(deg_to_rad(player.lens_cam.fov) * 0.5) * 1e-3
 	Reticle.scope(self, c, r, px, player.parts, get_theme_default_font())
+
+## Onde a lente da luneta está na tela: centro e raio, em px. Raio 0 = não se vê através dela.
+func _lens() -> Vector3:
+	if not player.scope_on() or player.reload_t > 0.0 or player.cam.is_position_behind(player.lens.global_position):
+		return Vector3.ZERO
+	var c := player.cam.unproject_position(player.lens.global_position)
+	if c.distance_to(player.aim_px()) > size.y * 0.1:
+		return Vector3.ZERO
+	var away := -player.cam.to_local(player.lens.global_position).z
+	return Vector3(c.x, c.y, size.y * 0.5 * player.lens_r / away / tan(deg_to_rad(player.cam.fov) * 0.5) * 0.97)
 
 ## Fôlego para correr: cinza enquanto espera para voltar, vermelho quando acabou, apagado quando está cheio.
 func _stamina() -> void:
@@ -275,6 +283,7 @@ func _match_draw() -> void:
 	_supply(font, cam)
 	if cam:
 		_wounded(font, cam)
+		_pings(font, cam)
 	if player.alive:
 		_care(font)
 	# companheiros
@@ -468,6 +477,56 @@ func _nade_marks(font: Font, cam: Camera3D) -> void:
 		draw_arc(s, 17.0, 0, TAU, 28, Color.WHITE, 2.0, true)
 		_text(font, s + Vector2(-17, 7), "!", 20, Color.WHITE, 34.0)
 		_text(font, s + Vector2(-60, 36), "Granada %d m" % roundi(d), 14, Color("ffb08a"), 120.0)
+
+const PING := Color("ffb02e")
+
+## Onde `p` aparece na tela: [posição, true], ou [borda, false] se está fora da vista. Pela luneta, vale a imagem ampliada.
+func ping_px(cam: Camera3D, p: Vector3) -> Array:
+	var v := cam.to_local(p)
+	var s := cam.unproject_position(p) if v.z < -0.1 else Vector2(-9999, -9999)
+	var l := _lens() if cam == player.cam else Vector3.ZERO
+	if l.z > 0.0 and v.z < -0.1:
+		var k := player.lens_cam.to_local(p)
+		var o := Vector2(k.x, -k.y) / maxf(-k.z, 0.1) / tan(deg_to_rad(player.lens_cam.fov) * 0.5) * l.z / 0.97
+		var c := Vector2(l.x, l.y)
+		if o.length() < l.z * 0.92:
+			return [c + o, true]
+		if s.distance_to(c) < l.z:         # atrás do tubo, fora da imagem: na beira da lente, do lado certo
+			return [c + o.normalized() * l.z * 0.92, true]
+	# as bordas têm o placar em cima e os painéis embaixo
+	var room := Rect2(40.0, 150.0, size.x - 80.0, size.y - 260.0)
+	if room.has_point(s):
+		return [s, true]
+	var d := Vector2(v.x, -v.y if v.z < 0.0 else absf(v.z) + absf(v.y)).normalized()
+	return [size * 0.5 + d * minf(size.x, size.y) * 0.34, false]
+
+## Locais indicados pelo esquadrão (botão do meio): a ponta toca o lugar; através de paredes também.
+func _pings(font: Font, cam: Camera3D) -> void:
+	for k: Dictionary in player.squad.pinged(_mates()):
+		var age: float = game.clock - k.t
+		var a := clampf((Squad.PING_TIME - age) / 1.5, 0.0, 1.0)
+		var at := ping_px(cam, k.pos)
+		var s: Vector2 = at[0]
+		var col := Color(PING, a)
+		var dark := Color(0, 0, 0, 0.7 * a)
+		if age < 0.9:                      # recém-indicado: um anel que se abre chama a atenção
+			draw_arc(s, 10.0 + age * 45.0, 0, TAU, 40, Color(PING, 1.0 - age / 0.9), 3.0, true)
+		var y := 20.0
+		if at[1]:
+			var h := s + Vector2(0, -19)
+			draw_colored_polygon(PackedVector2Array([s + Vector2(0, 2), h + Vector2(-12, 0), h + Vector2(0, -12), h + Vector2(12, 0)]), dark)
+			draw_colored_polygon(PackedVector2Array([s, h + Vector2(-9, 0), h + Vector2(0, -9), h + Vector2(9, 0)]), col)
+		else:
+			var d := (s - size * 0.5).normalized()
+			var n := d.orthogonal()
+			draw_colored_polygon(PackedVector2Array([s + d * 19.0, s - d * 9.0 + n * 14.0, s - d * 9.0 - n * 14.0]), dark)
+			draw_colored_polygon(PackedVector2Array([s + d * 15.0, s - d * 6.0 + n * 10.0, s - d * 6.0 - n * 10.0]), col)
+			y = 34.0
+		var t := "%d m" % roundi(player.global_position.distance_to(k.pos))
+		if k.by != player:
+			t = "%s, %s" % [k.by.nick, t]
+		draw_string_outline(font, s + Vector2(-110, y), t, HORIZONTAL_ALIGNMENT_CENTER, 220, 14, 5, dark)
+		draw_string(font, s + Vector2(-110, y), t, HORIZONTAL_ALIGNMENT_CENTER, 220, 14, Color(1, 1, 1, a))
 
 ## Vento em relação a quem joga: a seta aponta para onde ele sopra (cima = em frente).
 func _wind(font: Font) -> void:
@@ -757,6 +816,4 @@ func _minimap(font: Font) -> void:
 		var col := Color(1.0, 0.25, 0.18, clampf(left, 0.25, 1.0))
 		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -8), p + Vector2(7, 0), p + Vector2(0, 8), p + Vector2(-7, 0)]), col)
 		draw_arc(p, 11.0, -PI / 2, -PI / 2 + TAU * clampf(left / Squad.TAG_TIME, 0.0, 1.0), 24, col, 1.5, true)
-	if game.squads[game.my_team()].ping != Vector2.INF and game.clock - game.squads[game.my_team()].ping_t < 12.0:
-		draw_arc(to.call(game.squads[game.my_team()].ping), 8.0, 0, TAU, 20, Color("ff8a2a"), 2.0, true)
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(-5, 6), c + Vector2(5, 6)]), Color.WHITE)
