@@ -327,7 +327,10 @@ func place(p: Vector2) -> void:
 ## Raspão: borra a visão e dá um tranco na mira, para longe do lado em que a BB passou.
 ## k: 0 a 1, maior quanto mais perto; w: arma de quem atirou.
 const RECOIL_MAX := 0.035        ## rad: no automático a mira sobe até 2 graus e para [arbitrado]
-const JOLT_MAX := 0.070          ## rad: rajada não vira a mira sem limite
+const JOLT_MAX := 0.090          ## rad: rajada não vira a mira sem limite
+const JOLT_GAIN := 1.5           ## reforço da parte que volta, só na mira do jogador
+## Tremor sob supressão [arbitrado], em mrad: soma-se ao balanço normal, e deitar ou prender o ar só o reduz.
+const SHAKE := {"em pé": 26.0, "agachado": 20.0, "deitado": 14.0}
 const JOLT_KEEP := 0.3           ## parte do desvio que não volta sozinha
 
 func suppress(k: float, _from: Node3D, at := Vector3.ZERO, w := "") -> void:
@@ -341,7 +344,7 @@ func suppress(k: float, _from: Node3D, at := Vector3.ZERO, w := "") -> void:
 	if away == 0.0:
 		away = 1.0
 	var d := Vector2(randf_range(-0.35, 0.75), away * randf_range(0.6, 1.0)).normalized() * Roster.flinch(k, w)
-	_jolt_to = (_jolt_to + d * (1.0 - JOLT_KEEP)).limit_length(JOLT_MAX)
+	_jolt_to = (_jolt_to + d * (1.0 - JOLT_KEEP) * JOLT_GAIN).limit_length(JOLT_MAX)
 	pitch = clampf(pitch + d.x * JOLT_KEEP, -1.4, 1.4)
 	yaw += d.y * JOLT_KEEP
 	sfx.play("zunido", at)            # no ponto em que a BB passou: dá para ouvir de que lado
@@ -866,6 +869,9 @@ func _aim(dt: float) -> void:
 	_recoil = move_toward(_recoil, 0.0, dt * 0.02)
 	var sx := _noise.get_noise_2d(_t * 0.55, 0.0) * 2.0 * a + sin(_t * 1.6) * a * 0.5
 	var sy := _noise.get_noise_2d(_t * 0.55, 77.0) * 2.0 * a
+	var k: float = SHAKE[stance] * supp * (0.6 if holding else 1.0) * 1e-3
+	sx += _noise.get_noise_2d(_t * 1.8, 150.0) * 2.0 * k
+	sy += _noise.get_noise_2d(_t * 1.8, 230.0) * 2.0 * k
 	# sobe em uns 50 ms e volta em uns 0,4 s
 	_jolt_to *= exp(-dt * 2.8)
 	_jolt = _jolt.lerp(_jolt_to, 1.0 - exp(-dt * 28.0))
