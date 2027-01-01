@@ -11,7 +11,7 @@ signal class_denied                      ## outra pessoa pegou antes a classe es
 signal crate_denied(why: String)          ## quem hospeda recusou a caixa de suprimentos
 signal closed(why: String)
 
-const VERSION := 49
+const VERSION := 50
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -177,6 +177,16 @@ func choose(cls: String, team: int) -> bool:
 	_lobby()
 	return true
 
+## Armas mudadas no meio da partida: os outros as veem a partir da próxima vida de quem mudou.
+func send_looks() -> void:
+	if game == null or game.player == null:
+		return
+	if role == "client":
+		_json("host", {"t": "armas", "pecas": Parts.looks()})
+	elif role == "host":
+		people[me].pecas = Parts.looks()
+		_all({"t": "armas", "a": game.player.id, "pecas": people[me].pecas})
+
 func set_cfg(c: Dictionary) -> void:
 	cfg = c.duplicate()
 	if role == "host":
@@ -209,6 +219,11 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				_lobby()
 				if not ok:
 					_json(peer, {"t": "say", "m": "Já há um Support nesse time."})
+		"armas":
+			if game and game.peers.has(peer) and people.has(peer) and game.peers[peer] is Bot:
+				people[peer].pecas = Parts.clean_looks(d.get("pecas"))
+				game.peers[peer].relook(people[peer].pecas)
+				_all({"t": "armas", "a": game.peers[peer].id, "pecas": people[peer].pecas})
 		"ping": _json(peer, {"t": "pong", "a": d.get("a"), "c": game.clock if game else 0.0})
 		"tag":
 			if game and game.peers.has(peer) and game.peers[peer].alive:
@@ -268,6 +283,11 @@ func _from_host(d: Dictionary) -> void:
 			running = false
 			game = null
 			finished.emit()
+		"armas":
+			if game:
+				var u: Node3D = game.units[int(d.a)]
+				if u is Bot:                     # a própria já tem as suas
+					u.relook(d.get("pecas"))
 		"drop":
 			if game:
 				game.drop(str(d.p))
@@ -478,7 +498,7 @@ func _get_shot(b: StreamPeerBuffer, origin: String) -> void:
 	if u == null or not u.alive or not u is Bot:
 		return
 	var w: String = Roster.WEAPONS[wi]
-	if role == "host" and w != u.cls and (w != "pistol" or not Roster.has_pistol(u.cls)):
+	if role == "host" and not w in Roster.primaries(u.cls) and (w != "pistol" or not Roster.has_pistol(u.cls)):
 		return
 	var m := Vector3(f[0], f[1], f[2])
 	game.bbs.spawn(game.guns[w], w, m, Vector3(f[3], f[4], f[5]), Vector3(f[6], f[7], f[8]), u, u.global_position.y, game.clock - t, leaf, origin)

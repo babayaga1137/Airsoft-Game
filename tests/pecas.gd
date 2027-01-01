@@ -57,7 +57,7 @@ func _ready():
 	# 2. valor estranho do arquivo ou da rede
 	var odd = Parts.clean("assault", {"mira": "canhao", "dist": 900, "alt": -4, "cor": 7, "zero": NAN, "tinta": ["x"]})
 	ok(odd.mira == "holo" and odd.dist == 40 and odd.alt == 0 and odd.cor == "vermelho" and odd.zero == 40 and odd.tinta == "fabrica", "valor inválido volta ao de fábrica ou ao limite")
-	ok(Parts.clean_looks("x").size() == 5 and Parts.clean("support", {"mira": "dot"}).mira == "", "Support segue sem mira")
+	ok(Roster.WEAPONS.all(func(k): return Parts.clean_looks("x").has(k)) and Parts.clean("support", {"mira": "dot"}).mira == "", "Support segue sem mira")
 	var m = load("res://main.tscn").instantiate()
 	add_child(m)
 	await w(5)

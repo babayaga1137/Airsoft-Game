@@ -5,7 +5,7 @@ extends RefCounted
 const KEYS := ["name", "type", "fire_mode", "burst", "burst_gap", "cycle", "mag", "energy", "hold", "mass_g", "diameter_mm",
 	"spin_mode", "hop", "rpm", "axis_tilt", "hop_gain", "sight_height", "zero_dist", "zero_elev", "med",
 	"disp", "sd_speed", "sd_hop", "sd_axis_deg", "sd_bore", "sd_mass", "tol_d", "oval", "cg", "rough",
-	"wake", "cd_fixed", "cd_value", "k_cd", "k_cl", "k_decay"]
+	"drum", "wake", "cd_fixed", "cd_value", "k_cd", "k_cl", "k_decay"]
 
 var name := "Sniper (M24)"
 var type := "Spring"
@@ -14,6 +14,7 @@ var burst := 0               ## BBs por acionamento no modo burst
 var burst_gap := 0.0         ## pausa obrigatória entre bursts, s
 var cycle := 1.25            ## s entre disparos
 var mag := 30
+var drum := false            ## com drum mag (Parts.apply): mag e disp já vêm mudados
 # Saída
 var energy := 2.0            ## J na boca, com a BB em uso
 var hold := "energia"        ## o que fica constante ao trocar o peso: energia ou velocidade

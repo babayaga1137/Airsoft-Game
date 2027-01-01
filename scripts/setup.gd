@@ -9,6 +9,10 @@ signal pick_changed(cls: String, team: int)   ## no saguão
 signal cfg_changed(cfg: Dictionary)
 signal customize(cls: String)     ## abre a tela de peças (Armory)
 
+var _arms := HBoxContainer.new()  ## primária e carregador, para a classe que tem escolha
+var _main := OptionButton.new()
+var _mag := OptionButton.new()
+var _mag_t := Label.new()
 var cfg := {"cls": "assault", "allies": 7, "foes": 8, "skill": "Realista", "mode": "dominio", "ff": false, "minutes": 15, "place": "mata", "map": "", "wood": "", "weather": ""}
 var _cards := {}
 var _name := Label.new()
@@ -106,12 +110,33 @@ func _ready() -> void:
 	var cz := Button.new()
 	cz.text = "Customizar arma"
 	cz.focus_mode = FOCUS_NONE
-	cz.pressed.connect(func() -> void: customize.emit(cfg.cls))
+	cz.pressed.connect(func() -> void: customize.emit(Parts.primary(cfg.cls)))
 	rack.add_child(cz)
 	_vp.add_child(_pivot)
 	_name.add_theme_font_size_override("font_size", 22)
 	_name.add_theme_color_override("font_color", Color("22c3e6"))
 	l.add_child(_name)
+	_arms.add_theme_constant_override("separation", 10)
+	l.add_child(_arms)
+	for q in [[_main, "Arma"], [_mag, "Carregador"]]:
+		var t: Label = _mag_t if q[0] == _mag else Label.new()
+		t.text = q[1]
+		_arms.add_child(t)
+		q[0].focus_mode = FOCUS_NONE
+		q[0].custom_minimum_size.x = 150
+		_arms.add_child(q[0])
+	for k: String in Parts.MAGS:
+		_mag.add_item(Parts.MAGS[k])
+		_mag.set_item_metadata(_mag.item_count - 1, k)
+	_main.item_selected.connect(func(i: int) -> void:
+		Parts.take(_main.get_item_metadata(i))
+		_rearm())
+	_mag.item_selected.connect(func(i: int) -> void:
+		var w := Parts.primary(cfg.cls)
+		var d := Parts.chosen(w)
+		d.pente = _mag.get_item_metadata(i)
+		Parts.keep(w, d)
+		_rearm())
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_child(_text)
 	_stats.bbcode_enabled = true
@@ -283,6 +308,12 @@ func _opts(p: Node, t: String, k: String, list: Array) -> Control:
 	h.add_child(o)
 	return h
 
+## Arma ou carregador trocado aqui: mostra e, na sala, avisa os outros.
+func _rearm() -> void:
+	pick(cfg.cls)
+	if room:
+		pick_changed.emit(cfg.cls, team)
+
 func pick(c: String) -> void:
 	cfg.cls = c
 	for k in _cards:
@@ -297,18 +328,34 @@ func pick(c: String) -> void:
 		if q == on:
 			_fit.select(_fit.item_count - 1)
 	_dress()
-	var g := Kit.gun(c, false, Parts.chosen(c))
-	var mid: float = (Kit.muzzle_z(c) + 0.36) * 0.5
+	var w := Parts.primary(c)
+	var look := Parts.chosen(w)
+	_arms.visible = Roster.primaries(c).size() > 1
+	_main.clear()
+	for q: String in Roster.primaries(c):
+		_main.add_item(Roster.gun_title(q))
+		_main.set_item_metadata(_main.item_count - 1, q)
+		if q == w:
+			_main.select(_main.item_count - 1)
+	_mag.visible = Parts.GUNS[w].has("drum")
+	_mag_t.visible = _mag.visible
+	_mag.select(1 if Parts.has_drum(look) else 0)
+	for q: String in _cards:
+		_cards[q].text = "%s\n%s" % [Roster.CLASSES[q].title, Roster.info(Parts.primary(q)).gun]
+	var pack := Roster.pack(w, Parts.has_drum(look))
+	var g := Kit.gun(w, false, look)
+	var mid: float = (Kit.muzzle_z(w) + 0.36) * 0.5
 	g.position = Vector3(0, 0.03, -mid)
 	_pivot.add_child(g)
 	var i: Dictionary = Roster.CLASSES[c]
-	var p: Dictionary = Roster.PRESETS[i.preset]
-	_name.text = "%s com %s" % [i.title, i.gun]
-	_text.text = i.text
+	var a := Roster.info(w)
+	var p: Dictionary = Roster.PRESETS[a.preset]
+	_name.text = "%s com %s%s" % [i.title, a.gun, " e drum mag" if Parts.has_drum(look) else ""]
+	_text.text = a.text
 	var v := sqrt(2.0 * p.energy / (p.mass_g * 1e-3))
 	var rate := "bursts de %d (%d/s), pausa de %.1f s" % [p.burst, roundi(1.0 / p.cycle), p.burst_gap] if p.fire_mode == "burst" else "%d BBs por segundo" % roundi(1.0 / p.cycle) if p.fire_mode == "auto" else ("semi, até %.0f por segundo" % (1.0 / p.cycle) if p.fire_mode == "semi" else "ferrolho, %.1f s por tiro" % p.cycle)
-	_stats.text = "[table=4]" + "".join([["Energia", "%.1f J" % p.energy], ["Cadência", rate], ["BB", "%.2f g a %d m/s" % [p.mass_g, v]],
-		["Carregador", "%d BBs (%d no total)" % [p.mag, Roster.total(c)]], ["Velocidade", "%.1f m/s andando, %.1f correndo" % [Player.SPEED["em pé"] * i.speed, Player.SPEED["em pé"] * 1.7 * i.speed]], ["Distância de uso", "%d a %d m" % [i.range[0], i.range[1]]], ["Distância mínima", "%d m" % i.med if i.has("med") else "não tem"], ["Grupo (10 tiros)", i.get("group", "")],
+	_stats.text = "[table=4]" + "".join([["Energia", "%s J" % String.num(p.energy, 2)], ["Cadência", rate], ["BB", "%.2f g a %d m/s" % [p.mass_g, v]],
+		["Carregador", "%d BBs (%d no total)" % [pack.mag, Roster.total(w)]], ["Velocidade", "%.1f m/s andando, %.1f correndo" % [Player.SPEED["em pé"] * i.speed, Player.SPEED["em pé"] * 1.7 * i.speed]], ["Distância de uso", "%d a %d m" % [a.range[0], a.range[1]]], ["Distância mínima", "%d m" % i.med if i.has("med") else "não tem"], ["Grupo (10 tiros)", a.get("group", "") + (" (+30% com o drum)" if Parts.has_drum(look) else "")],
 		["Secundária", "pistola de 1.0 J, %d BBs" % Roster.PRESETS[Roster.PISTOL.preset].mag if Roster.has_pistol(c) else "não tem"], ["Granadas", "não tem" if Nade.count(c) == 0 else "%d de %s" % [Nade.count(c), "fumaça" if Nade.is_smoke(c) else "BBs"]]].map(
 		func(r: Array) -> String: return "[cell padding=0,2,12,2][color=#9aa7b2]%s[/color][/cell][cell padding=0,2,26,2]%s[/cell]" % r)) + "[/table]"
 	_teams()

@@ -1833,6 +1833,23 @@ func hit(_by: Node3D) -> void:
 		sfx.play("hit", global_position + Vector3.UP * 1.6)
 	sfx.shout(global_position + Vector3.UP * 1.6)
 
+## Primária na mão: a de fábrica da classe nos bots, a escolhida em quem joga de outra máquina.
+func main_gun() -> String:
+	return Parts.main_gun(cls, looks)
+
+## Quem joga de outra máquina mexeu nas armas no meio da partida: aparecem na próxima vida, como para ele.
+func relook(v: Variant) -> void:
+	_looks_next = Parts.clean_looks(v)
+
+var _looks_next := {}
+
+func _dress() -> void:
+	if not _looks_next.is_empty():
+		looks = _looks_next
+		_looks_next = {}
+	(_body.body as Node3D).queue_free()
+	_body = Kit.soldier(self, cls, Match.COLORS[team], fit, looks)
+
 ## Volta com outra classe: corpo, roupa e arma novos. Quem chama o põe em jogo em seguida (revive).
 func become(c: String, f: String) -> void:
 	_unbend()
@@ -1842,8 +1859,7 @@ func become(c: String, f: String) -> void:
 	fit = Wear.valid(c, f)
 	gun = guns[c]
 	table = tables[c]
-	(_body.body as Node3D).queue_free()
-	_body = Kit.soldier(self, cls, Match.COLORS[team], fit, looks)
+	_dress()
 
 func revive(p: Vector2) -> void:
 	if Match.FALLS_RESET:
@@ -1861,6 +1877,11 @@ func revive(p: Vector2) -> void:
 	_veil.clear()
 	buf.clear()
 	hold_pistol(false)
+	if not _looks_next.is_empty():
+		_unbend()
+		reloading = false
+		fit = Wear.valid(cls, fit)
+		_dress()
 	_ammo2 = guns.pistol.mag
 	ammo = gun.mag
 	spare = Roster.CLASSES[cls].spare
@@ -1940,7 +1961,7 @@ func _room() -> void:
 
 ## Do ombro à ponta do cano, m.
 func reach() -> float:
-	return (0.46 if pist else 0.24) + (0.3 if stance == "deitado" else 0.0) - Kit.muzzle_z("pistol" if pist else cls)
+	return (0.46 if pist else 0.24) + (0.3 if stance == "deitado" else 0.0) - Kit.muzzle_z("pistol" if pist else main_gun())
 
 ## Com a arma erguida, a mão esquerda continua no guarda-mão.
 func _hold_hand(up: float) -> void:
@@ -1957,7 +1978,7 @@ func _hold_hand(up: float) -> void:
 
 ## Recarrega à vista de todos. up: quanto a arma está erguida.
 func _reload_pose(dt: float, up: float) -> void:
-	var c := "pistol" if pist else cls
+	var c := "pistol" if pist else main_gun()
 	var at := 1.0 - reload_t / _reload_d
 	var on := reload_t > 0.0
 	if puppet:                             # só se sabe que está recarregando: o tempo corre aqui

@@ -178,7 +178,7 @@ func _build_menu() -> void:
 			["Partida", _open_setup],
 			["Jogar com amigos (sala com código)", _open_room],
 			["Laboratório de balística", _open_lab],
-			[CUSTOM, func() -> void: _open_armory(player.cls if game else player.wep, "menu")],
+			[CUSTOM, func() -> void: _open_armory(Parts.primary(player.cls) if game else player.wep, "menu")],
 			["Escolher arma, hop e ar do estande", func() -> void: _show_menu(false); _toggle_panel()],
 			["Sair da sala", func() -> void: net.leave(); setup.set_room(false); start("estande"); _show_menu(true)],
 			["Sair", func() -> void: _save(); get_tree().quit()]]:
@@ -316,6 +316,7 @@ func _close_armory() -> void:
 	hud.visible = true
 	_show_menu(not over or net.role == "")
 	if game and not over and Parts.rev != _rack_rev:
+		net.send_looks()
 		hud.say("As peças novas valem na sua próxima vida ou partida", 4)
 
 ## Peça trocada: no estande vale na hora.
@@ -851,7 +852,7 @@ func _input(ev: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 			if mode == "estande" and player.active:
-				panel.apply_preset(Roster.info((Roster.ORDER + ["pistol"])[ev.physical_keycode - KEY_1]).preset)
+				panel.apply_preset(Roster.info("pistol" if ev.physical_keycode == KEY_5 else Parts.primary(Roster.ORDER[ev.physical_keycode - KEY_1])).preset)
 				player.refit()
 				_new_paper(world.paper_dist)
 			elif troca.visible and ev.physical_keycode != KEY_5:

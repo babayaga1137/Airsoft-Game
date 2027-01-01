@@ -176,7 +176,8 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 		squads.append(q)
 	for k in Roster.WEAPONS:
 		guns[k] = Roster.make(k, air)
-		tables[k] = _table(guns[k])
+		if not Roster.EXTRA.has(k):      # só os bots usam, e eles levam as de fábrica
+			tables[k] = _table(guns[k])
 	var me: String = cfg.get("me", "eu")
 	var plan: Array = cfg.get("plan", [])
 	if plan.is_empty():

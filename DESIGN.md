@@ -57,6 +57,23 @@ A M249 serve para suprimir, não para acertar: atira enquanto o gatilho estiver 
 
 Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência são da classe.
 
+### Segunda arma de cada classe (revisão 78)
+Pedido do Lucas. Escolhe-se na tela da partida ou em Customizar armas; no meio da partida vale na próxima vida. Bots levam as de fábrica. O que não está na tabela é igual à arma de fábrica da classe.
+
+| Classe | Arma | Ganha | Perde |
+|---|---|---|---|
+| Assault | MP5 (SMG) | 30% mais stamina: 13 s de corrida, pulo mais barato | 30% menos energia: 1,05 J, 91 m/s, chão a 56 m em vez de 61 |
+| DMR | Dragunov | BB 15% mais longe com a mesma energia: reta até 63 m em vez de 55 | um tiro a cada 0,8 s em vez de 0,5 |
+| Support | PKM | caixa de 300 em vez de 200 | 10,5 BBs/s em vez de 15 |
+| Sniper | SRS | 30% menos inércia e 20% mais stamina | ciclo do ferrolho de 2,6 s em vez de 2,0 |
+| Assault | drum mag, na M4 e na MP5 | 75 BBs no carregador em vez de 50 | 30% mais inércia e 30% mais dispersão, parado e andando |
+
+- As BBs por vida não mudam com nenhuma delas: carregador maior, menos carregadores.
+- Dragunov: no modelo de voo, só perder menos rotação daria 1 a 3% de alcance. Os 15% vêm de arrasto 21% menor e metade da perda de rotação (`aero`). É um valor de jogo, não medido em réplica.
+- Inércia 30% maior ou menor: o atraso máximo, o tempo de assentar e o de levar a arma ao olho mudam nessa proporção.
+- Formas baseadas em fotos e medidas publicadas: MP5A3 (680 mm), SVD (1.219 mm), PKM (1.160 mm) e Desert Tech SRS com cano de 22 pol (cerca de 825 mm).
+- Código: `Roster.EXTRA`, `PRIMARY` e `DRUM_*`; modelos em `kit.gd`; recarga em `recarga.gd`. Teste, com a sala: `tests/armas.tscn` (`ARMAS_IMG=1`, com xvfb, para imagens).
+
 ## Mapa
 Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (260 a 460 m de lado; "Enorme", até 590 m, só se escolhido), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
 Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas na versão 0.6: Azul 26, Amarelo 30. No mapa médio há de 94 a 115 m entre pontos vizinhos e uns 155 m do spawn ao centro.
@@ -252,6 +269,9 @@ Cada arma recarrega segundo a mecânica dela, na primeira pessoa e no boneco, na
 - **M4** (2,4 s): a esquerda tira o carregador, busca o novo no colete, encaixa, dá um tapa na base e bate na trava do ferrolho.
 - **SR-25** (2,8 s): troca o carregador e puxa a alavanca de manejo para trás.
 - **M249** (6,5 s): abre a tampa, troca a caixa, deita a fita na bandeja, fecha a tampa e puxa o ferrolho com a direita.
+- **MP5** (2,4 s): prende a alavanca atrás, troca o carregador e solta a alavanca com um tapa.
+- **Dragunov** (2,8 s): troca o carregador com a esquerda e puxa o ferrolho com a direita.
+- **PKM**: como a M249, com a fita entrando pela direita. **SRS**: como o M24, com a arma à frente, porque o carregador fica atrás do punho.
 - **M24** (3,2 s): a direita abre o ferrolho e o segura atrás, a esquerda troca o carregador, a direita fecha.
 - **Pistola** (1,8 s): o carregador vazio cai sozinho, a esquerda traz o novo e puxa o ferrolho.
 - Quem recarrega mirando sai da mira e volta a ela no fim. Perto da parede, recarrega com a arma erguida. Agachado ou deitado, o cano do boneco não sobe. Interrompida (troca de arma, torniquete, hit), as mãos voltam em 0,15 s.

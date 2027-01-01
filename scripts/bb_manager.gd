@@ -104,7 +104,7 @@ func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool
 	if from and "unrest" in from:        # atirar andando abre o grupo; vale igual para pessoas e bots
 		var w := Roster.of(l.name)
 		from.heat = Roster.cool(from.heat, clock - from.shot_at, l.cycle)      # rajada longa também abre
-		var sd := Vector2(Roster.move_spread(w, from.unrest), Roster.heat_spread(w, from.heat)).length()
+		var sd := Vector2(Roster.move_spread(w, from.unrest), Roster.heat_spread(w, from.heat)).length() * (Roster.DRUM_SPREAD if l.drum else 1.0)
 		from.heat = minf(1.0, from.heat + l.cycle / Roster.HEAT_UP)
 		from.shot_at = clock
 		if sd > 0.0:
@@ -120,6 +120,9 @@ func fire(l: Loadout, muzzle: Vector3, barrel: Basis, from: Node3D, player: bool
 func spawn(l: Loadout, w: String, muzzle: Vector3, vel: Vector3, omega: Vector3, from: Node3D, ground: float, age: float, leaf_seed: int, origin: String) -> Shot:
 	var b := BB.new()
 	b.setup(l.mass(), l.diameter_mm * 1e-3, air)
+	b.k_cd = l.k_cd
+	b.k_cl = l.k_cl
+	b.k_decay = l.k_decay
 	b.pos = muzzle
 	b.vel = vel
 	b.omega = omega

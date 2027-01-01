@@ -41,6 +41,7 @@ func _ready() -> void:
 	_s["baque"] = _make(0.6, func(t: float) -> float: return tanh(sin(TAU * (62.0 * t + 1.4 * (1.0 - exp(-t * 35.0)))) * exp(-t * 9.0) * 1.3 + (randf() * 2 - 1) * (exp(-t * 60.0) * 0.8 + exp(-t * 11.0) * 0.12) + sin(t * 1900.0) * exp(-t * 45.0) * 0.5) * 0.9)
 	_s["bip"] = _make(0.26, func(t: float) -> float: return sin(t * TAU * 2350.0) * (1.0 if fmod(t, 0.15) < 0.09 else 0.0) * minf(1.0, fmod(t, 0.15) * 400.0) * minf(1.0, maxf(0.0, 0.09 - fmod(t, 0.15)) * 400.0) * 0.5)
 	_s["ferrolho"] = load("res://audio/ferrolho.wav")
+	_s["ferrolho_srs"] = load("res://audio/ferrolho_srs.wav")      # o mesmo, com 30% mais tempo entre abrir e fechar
 	_s["vazio_aeg"] = load("res://audio/vazio_aeg.wav")
 	# recarga: um som por gesto de cada arma, montados por tools/recarga.py
 	for w: String in Recarga.SOUND:
@@ -172,10 +173,12 @@ func shot(wep: String, pos: Vector3) -> void:
 	if wep == "pistol":
 		play("pistola", pos)
 		return
+	var long := wep == "srs"
+	wep = Roster.class_of(wep)           # a segunda arma da classe usa as gravações da primeira
 	_take = (_take + 1 + randi() % (TAKES - 1)) % TAKES
 	play("tiro_%s%d" % [wep, _take], pos)
 	if wep == "sniper":
-		play("ferrolho", pos, 0.0, 0.35)
+		play("ferrolho_srs" if long else "ferrolho", pos, 0.0, 0.35)
 
 ## Um gesto da recarga (Recarga.SOUND).
 func reload(k: String, pos: Vector3) -> void:
@@ -230,7 +233,7 @@ const ECHO := -18.0              ## eco da mata contra o som direto, a 2 m
 static func level(id: String) -> float:
 	if id.begins_with("re_"):        # as diferenças entre os gestos já estão nos arquivos
 		return LEVEL.recarga
-	return LEVEL.get(id.trim_suffix("_l").rstrip("0123456789"), -12.0)
+	return LEVEL.get(id.trim_suffix("_l").trim_suffix("_srs").rstrip("0123456789"), -12.0)
 
 ## Queda do som direto: 6 dB a cada dobro da distância, mais a perda na mata.
 static func fall(d: float) -> float:

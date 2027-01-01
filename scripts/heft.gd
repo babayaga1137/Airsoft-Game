@@ -31,17 +31,18 @@ func reset() -> void:
 	_ov = Vector3.ZERO
 
 ## turn: quanto o olhar girou no quadro; push: quanto mudou a velocidade do corpo, na base do olhar, m/s.
-func tick(dt: float, wep: String, turn: Vector2, push: Vector3, aimed: bool) -> void:
+## load: inércia em relação à arma de fábrica da classe (SRS 0.7, drum mag 1.3): 1.3 = atrasa e assenta 30% mais.
+func tick(dt: float, wep: String, turn: Vector2, push: Vector3, aimed: bool, load := 1.0) -> void:
 	_near = move_toward(_near, 1.0 if aimed else 0.0, dt * 6.0)
 	if turn.length() > JUMP:
 		reset()
 		return
 	if dt <= 0.0:
 		return
-	var c: Dictionary = OF[wep]
-	var w: float = c.w
+	var c: Dictionary = OF[Roster.class_of(wep)]
+	var w: float = c.w / load
 	var damp: float = 2.0 * c.z * w
-	var far := deg_to_rad(c.far)
+	var far := deg_to_rad(c.far * load)
 	_v += Vector2(-push.y, push.x) * SWING
 	_ov -= push * SHIFT
 	var n := clampi(ceili(dt / STEP), 1, 60)
@@ -50,7 +51,7 @@ func tick(dt: float, wep: String, turn: Vector2, push: Vector3, aimed: bool) -> 
 		_v -= (lag * w * w + _v * damp) * h
 		lag = (lag + _v * h - turn / n).limit_length(far)
 		_ov -= (off * w * w + _ov * damp) * h
-		off = (off + _ov * h).limit_length(0.012 * c.far)
+		off = (off + _ov * h).limit_length(0.012 * c.far * load)
 
 func pose(raise: float) -> Transform3D:
 	var k := 1.0 - smoothstep(0.0, 1.0, _near)
