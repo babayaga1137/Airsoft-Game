@@ -22,6 +22,11 @@ var pulls := {}
 var near := [0, 0.0, 0, 0, 0.0]        ## amostras, m até o companheiro mais próximo, a até 15 m; e do esquadrão: amostras em grupo, setor vigiado em graus
 var turns := {}                        ## maleta: vezes que cada coisa aconteceu
 var hot_t := [0.0, 0.0]                ## s com a maleta dentro da própria zona
+var zt := [0.0, 0.0, 0.0, 0.0]         ## Zona única: s com cada time pontuando, em empate e vazia
+var zin := [0.0, 0.0]
+var zl := -1
+var zswap := 0
+var zd := [INF, 0.0]
 var first := -1                        ## time que a pegou primeiro
 var own_t := [0.0, 0.0, 0.0]           ## s com cada time e no chão
 var mates := [0, 0, 0.0]               ## do esquadrão: amostras, a até 20 m do centro dele, distância
@@ -66,7 +71,7 @@ func _ready() -> void:
 	var sfx := Sfx.new(); add_child(sfx)
 	var w := World.new(); add_child(w); w0 = w; w.build("mata", bbs, int(a[4]), {"map": a[5] if a.size() > 5 else "", "wood": a[6] if a.size() > 6 else "", "place": a[7] if a.size() > 7 else "", "weather": a[8] if a.size() > 8 else "nublado", "mode": a[0]})
 	g = Match.new(); add_child(g)
-	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": float(a[3]) / 60.0 if a[0] == "posse" else 30.0})
+	g.setup(w, bbs, sfx, air, null, {"mode": a[0], "allies": int(a[1]), "foes": int(a[1]), "skill": a[2], "minutes": float(a[3]) / 60.0 if a[0] in ["posse", "zona"] else 30.0})
 	if g.mode == "dominio": w.add_flags()
 	bbs.units = g.units
 	bbs.impact.connect(func(i):
@@ -111,6 +116,12 @@ func _ready() -> void:
 func _physics_process(_d: float) -> void:
 	frames += 1
 	if g.maleta: own_t[g.case_team()] += _d; first = g.case_team() if first < 0 else first
+	if g.mode == "zona":
+		var zo := g.zone_team()
+		zt[zo if zo >= 0 else (2 if g.inside[0] > 0 else 3)] += _d
+		for t in 2: zin[t] += g.inside[t] * _d
+		if g.hot.lead != zl: zl = g.hot.lead; zswap += 1
+		var zb := g.hot.at[0].distance_to(g.base(0)); zd = [minf(zd[0], zb), maxf(zd[1], zb)]
 	if g.maleta and g.scoring(): hot_t[g.case_team()] += _d
 	var bbs: BBManager = get_meta("bbs")
 	peak = maxi(peak, bbs.shots.size())
@@ -184,6 +195,7 @@ func _physics_process(_d: float) -> void:
 		var h := [0, 0]
 		for u in g.units: h[u.team] += u.kills
 		print("placar %.0f %.0f hits %d %d" % [g.points[0], g.points[1], h[0], h[1]])
+		if g.mode == "zona": print("zona: pontuando %.0f e %.0f s, empate com gente %.0f s, vazia %.0f s; trocas de dono %d; gente dentro em média %.1f e %.1f; andou de %.0f a %.0f m do spawn azul, spawns a %.0f m" % [zt[0], zt[1], zt[2], zt[3], zswap, zin[0] / g.clock, zin[1] / g.clock, zd[0], zd[1], g.base(0).distance_to(g.base(1))])
 		if g.maleta: print("maleta: %s, com Azul %.0f s, com Amarelo %.0f s, no chão %.0f s, na zona %.0f e %.0f s, pegou primeiro %d, pisos %s" % [turns, own_t[0], own_t[1], own_t[2], hot_t[0], hot_t[1], first, g.floors])
 		print("abrigo por nível: construção %d%%, objeto firme %d%%, palete e natureza %d%%" % range(1, 4).map(func(x): return 100 * (tiers[0][x] + tiers[1][x]) / maxi(cov, 1)))
 		if pal[0] > 0: print("atirando sem ver: %d amostras, palpite a até 3 m de um adversário em %d%%, a até 8 m em %d%%, em média a %.1f m" % [pal[0], 100 * pal[1] / pal[0], 100 * pal[2] / pal[0], pal[3] / pal[0]])

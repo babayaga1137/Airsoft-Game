@@ -316,8 +316,9 @@ func _maneuver(live: Array) -> void:
 		if q.focus != Vector2.INF and q.anchor.distance_to(q.focus) < 45.0 and now() - q.sight_t < 4.0 and q.odds < PUSH:
 			continue                          # já atira dali, e sem ele a força não sobra
 		var goal: Vector2 = q.spot if q.flag >= 0 else q.hunt
-		if game.mode == "dominio" and q.flag >= 0 and _owner(q) == id and q.anchor.distance_to(q.spot) < 25.0:
-			continue                          # está guardando uma bandeira nossa
+		if game.mode == "dominio" and q.flag >= 0 and _owner(q) == id and q.anchor.distance_to(q.spot) < 25.0 \
+				or game.mode == "zona" and _owner(q) == id and game.hot.has(0, q.anchor):
+			continue                          # está guardando uma bandeira nossa, ou a zona
 		for o: Cell in live:
 			if o == q or o.standing().is_empty():
 				continue
@@ -569,6 +570,8 @@ func _plan() -> void:
 		_split(live)
 	elif game.maleta:
 		_split_case(live)
+	elif game.mode == "zona":
+		_split_zone(live)
 	else:
 		_split_hunt(live)
 	_maneuver(live)
@@ -656,8 +659,10 @@ func _split(live: Array) -> void:
 		done[best[1]] = true
 		pairs = pairs.filter(func(p: Array) -> bool: return p[1] != best[1])
 
-## Dono do que o esquadrão disputa: bandeira ou maleta.
+## Dono do que o esquadrão disputa: bandeira, zona ou maleta.
 func _owner(q: Cell) -> int:
+	if game.mode == "zona":
+		return game.zone_team()
 	return game.case_team() if game.maleta else game.flags[q.flag].owner
 
 ## Maleta no chão: o bot mais próximo do time vai buscá-la, se não há uma pessoa do time mais perto.
@@ -705,6 +710,32 @@ func _split_case(live: Array) -> void:
 			q.spot = c.p2() if c.holder == null or game.bip_at == Vector2.INF else game.bip_at
 		if q.led_by_human() and q.spot.distance_to(q.anchor) > 25.0:
 			q.flag = -1
+
+## Zona única: conta quem está dentro, então todos os esquadrões entram. Em maioria, abrem-se em arco do lado do adversário e
+## acompanham a zona; sem ela, entram pelo lado de onde vêm e, já dentro, vão para o meio, para tirar quem está lá.
+func _split_zone(live: Array) -> void:
+	var z := game.hot.at[0]
+	var r := game.hot.radius
+	var own := game.zone_team() == id
+	var front := _toward(z)
+	var order := live.duplicate()            # da esquerda para a direita de quem olha para o adversário: não se cruzam
+	order.sort_custom(func(a: Cell, b: Cell) -> bool: return (a.anchor - z).dot(front.orthogonal()) < (b.anchor - z).dot(front.orthogonal()))
+	for i in order.size():
+		var q: Cell = order[i]
+		q.flag = 0
+		if own:
+			q.spot = z + front.rotated((i - (order.size() - 1) * 0.5) * 1.1) * r * 0.5
+		else:
+			q.spot = z + (q.anchor - z).limit_length(r * (0.6 if q.anchor.distance_to(z) > r else 0.25))
+		q.spot = game.nav.free_near(legal(q.spot))
+		if q.led_by_human() and q.spot.distance_to(q.anchor) > 25.0:
+			q.flag = -1
+
+## Zona única: o esquadrão que já está nela luta sem sair.
+func _keep_in(q: Cell, p: Vector2) -> Vector2:
+	if game.mode != "zona" or q.led_by_human() or not game.hot.has(0, q.anchor):
+		return p
+	return game.hot.at[0] + (p - game.hot.at[0]).limit_length(game.hot.radius - 6.0)
 
 ## Rumo de p até o adversário mais próximo que se conhece; sem nenhum, até a base dele.
 func _toward(p: Vector2) -> Vector2:
@@ -858,8 +889,8 @@ func _judge(q: Cell, focus: Vector2, cs: Array) -> void:
 			give *= 0.7
 	else:
 		push -= clampf((now() - q.mood_t - 15.0) / 35.0, 0.0, 1.0) * 0.45 if q.mood == "segurar" else 0.0
-		if game.maleta:
-			push -= 0.3      # ponto se faz com a maleta: ceder terreno custa mais
+		if game.maleta or game.mode == "zona":
+			push -= 0.3      # ponto se faz com a maleta, ou na zona: ceder terreno custa mais
 			give *= 0.75
 	if game.mode == "dominio" and not mine:      # quem está atrás nas bandeiras precisa arriscar mais
 		var lead := 0
@@ -932,7 +963,7 @@ func _hold(q: Cell, bots: Array, focus: Vector2) -> void:
 		var b: Bot = bots[i]
 		b.room = 7.0
 		var off := d.orthogonal() * (i - (bots.size() - 1) * 0.5) * 5.0
-		var at := legal(q.stand + off)
+		var at := legal(_keep_in(q, q.stand + off))
 		if i < maxi(1, ceili(bots.size() * 0.5)):
 			b.order("suprimir", at, focus)
 		else:
@@ -940,7 +971,7 @@ func _hold(q: Cell, bots: Array, focus: Vector2) -> void:
 
 ## Depois de um contato ruim, com o esquadrão desfalcado, espera pelos seus em vez de voltar sozinho para cima do adversário.
 func _regroup(q: Cell) -> bool:
-	if game.holds(q.lead) or game.mode == "dominio":      # no Domínio, esperar custava bandeiras (medido)
+	if game.holds(q.lead) or game.mode in ["dominio", "zona"]:      # no Domínio, esperar custava bandeiras (medido)
 		return false
 	if not game.comes_back():            # na Eliminação ninguém volta: em minoria, deixa o adversário vir
 		return alive().size() * 4 < foe_up() * 3 and now() - q.shy_t < 60.0
@@ -1235,7 +1266,7 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 		if to != Vector2.INF and not (game.maleta and _owner(q) < 0 and c.distance_to(focus) > 25.0):
 			_bounds(q, bots, to, focus)
 			return
-	var by_mid := func(p: Vector2) -> Vector2: return legal(mid + (p - mid).limit_length(LEASH))
+	var by_mid := func(p: Vector2) -> Vector2: return legal(_keep_in(q, mid + (p - mid).limit_length(LEASH)))
 	for b: Bot in bots:
 		b.room = 8.0
 	if q.fallen:

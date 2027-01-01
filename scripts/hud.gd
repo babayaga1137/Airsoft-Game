@@ -165,6 +165,10 @@ func _match_text() -> void:
 		if h:
 			who += ", pontuando" if game.scoring() else ", fora da zona"
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\npiso %d   |   %s   |   piso %d" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1], game.floors[0], who, game.floors[1]]
+	elif game.mode == "zona":
+		var o := game.zone_team()
+		var who := "%s pontuando" % Match.TEAMS[o] if o >= 0 else ("Zona vazia" if game.inside[0] == 0 else "Empate na zona")
+		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo\n%d na zona   |   %s   |   %d na zona" % [game.points[0], int(t) / 60, int(t) % 60, game.points[1], game.inside[0], who, game.inside[1]]
 	else:
 		top.text = "Azul %d   |   %d:%02d   |   %d Amarelo" % [a, int(t) / 60, int(t) % 60, b]
 	if game.player and not game.player.alive and game.respawn.has(game.player):
@@ -249,6 +253,8 @@ func _match_draw() -> void:
 		draw_string(font, Vector2(0, size.y * 0.30 + 41), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, Color.WHITE)
 	if game.maleta:
 		_case(font, cam)
+	elif game.hot:
+		_hot(font, cam)
 	for i in game.flags.size():
 		var f: Dictionary = game.flags[i]
 		_flag_box(font, Vector2(size.x * 0.5 + (i - (game.flags.size() - 1) * 0.5) * 44.0, 62.0), f, 15.0)
@@ -539,9 +545,12 @@ func _layers() -> void:
 	var e := game.hot.shut(me)
 	if game.hot.lead != _lead:
 		_lead = game.hot.lead
-		_note = "Seu time está com a maleta: sua Hot Zone se afasta do spawn" if _lead == me else "A maleta é deles: sua Hot Zone volta para perto do spawn"
+		if game.hot.single:
+			_note = "Seu time domina a zona: ela se afasta do seu spawn" if _lead == me else "Eles dominam a zona: ela vem para o lado do seu spawn"
+		else:
+			_note = "Seu time está com a maleta: sua Hot Zone se afasta do spawn" if _lead == me else "A maleta é deles: sua Hot Zone volta para perto do spawn"
 	elif absi(e) > absi(_shut):
-		_note = "Hot Zone: camada mais %s do spawn excluída" % ("próxima" if e > 0 else "distante")
+		_note = "Zona: camada mais próxima do spawn %s excluída" % Match.TEAMS[game.hot.lead] if game.hot.single else "Hot Zone: camada mais %s do spawn excluída" % ("próxima" if e > 0 else "distante")
 	_shut = e
 	if _note != "" and msg_t <= 0.0 and not game.over:
 		say(_note, 3.0)
@@ -553,9 +562,12 @@ func _hot(font: Font, cam: Camera3D) -> void:
 	if game.holds(player):
 		var off := player.p2().distance_to(game.hot.at[me]) - game.hot.radius
 		_text(font, Vector2(0, size.y * 0.5 + 100), "Na Hot Zone: pontuando" if off < 0.0 else "Fora da Hot Zone, faltam %d m" % ceili(off), 18, GREEN if off < 0.0 else CASE, size.x)
+	elif game.hot.single and player.alive and game.in_zone(player):
+		var o := game.zone_team()
+		_text(font, Vector2(0, size.y * 0.5 + 100), "Na zona: %s" % ("empate, ninguém pontua" if o < 0 else ("pontuando" if o == me else "eles são maioria")), 18, GREEN if o == me else CASE, size.x)
 	if cam == null or player.scoped:
 		return
-	for t in 2:
+	for t in game.hot.count():
 		if game.hot.has(t, player.p2()):
 			continue
 		var p2 := game.hot.at[t]
@@ -566,10 +578,13 @@ func _hot(font: Font, cam: Camera3D) -> void:
 		s.y = maxf(s.y, 170.0)
 		if not Rect2(Vector2.ZERO, size).grow(-30.0).has_point(s):
 			continue
-		var col := Match.COLORS[t]
+		var col := game.hot.tint(t)
 		draw_arc(s, 11.0, 0, TAU, 28, Color(0, 0, 0, 0.6), 6.0, true)
 		draw_arc(s, 11.0, 0, TAU, 28, col, 3.0, true)
 		draw_circle(s, 3.5, col)
+		if game.hot.single:
+			_text(font, s + Vector2(-120, 30), "Zona %d m" % roundi(player.p2().distance_to(p2)), 13, col.lightened(0.45), 240.0)
+			continue
 		_text(font, s + Vector2(-120, 30), "%s %d m%s" % ["Sua zona" if t == me else "Zona adversária", roundi(player.p2().distance_to(p2)), "" if game.hot.lead < 0 or absi(game.hot.shut(t)) == game.hot.layers - 1 and game.hot.excess(t, p2) <= 0.0 else ", afastando-se" if game.hot.lead == t else ", voltando"], 13, col.lightened(0.45), 240.0)
 
 ## Símbolo da maleta na cor de quem está com ela; o anel se abre a cada bip.
@@ -630,20 +645,16 @@ func _minimap(font: Font) -> void:
 		for f in game.flags:
 			_flag_box(font, to.call(f.pos), f, 8.0)
 	if game.hot:
-		var mine := game.my_team()
-		var lim := game.hot.band(mine)
-		var spawn := game.base(mine)
-		for d: float in [lim.x, lim.y]:          # até onde vão as camadas excluídas da minha zona
-			if d > 0.0 and d < INF:
-				for i in 120:
-					var a := c + (spawn + Vector2.from_angle(i * TAU / 120.0) * d - me).rotated(player.yaw) * k
-					var b := c + (spawn + Vector2.from_angle((i + 0.55) * TAU / 120.0) * d - me).rotated(player.yaw) * k
-					if a.distance_to(c) < r and b.distance_to(c) < r:
-						draw_line(a, b, Color(1, 1, 1, 0.75), 2.0, true)
-		for t in 2:
+		for e: Array in game.hot.rims(game.my_team()):      # até onde vão as camadas excluídas da minha zona
+			for i in 120:
+				var a: Vector2 = c + (e[0] + Vector2.from_angle(i * TAU / 120.0) * e[1] - me).rotated(player.yaw) * k
+				var b: Vector2 = c + (e[0] + Vector2.from_angle((i + 0.55) * TAU / 120.0) * e[1] - me).rotated(player.yaw) * k
+				if a.distance_to(c) < r and b.distance_to(c) < r:
+					draw_line(a, b, Color(1, 1, 1, 0.75), 2.0, true)
+		for t in game.hot.count():
 			var z := game.hot.at[t]
 			var zr := game.hot.radius * k
-			var col := Match.COLORS[t]
+			var col := game.hot.tint(t)
 			var zc := c + (z - me).rotated(player.yaw) * k
 			var off := zc.distance_to(c)
 			if off < r + zr - 4.0:               # a parte dela que cabe no mapa

@@ -11,7 +11,7 @@ signal class_denied                      ## outra pessoa pegou antes a classe es
 signal crate_denied(why: String)          ## quem hospeda recusou a caixa de suprimentos
 signal closed(why: String)
 
-const VERSION := 46
+const VERSION := 47
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)
@@ -618,9 +618,11 @@ func _snap(team: int) -> PackedByteArray:
 		b.put_u16(floori(game.points[t] * 10.0 + 1e-3))
 		b.put_u8(game.floors[t] / Match.STEP)
 	if game.hot:
-		for z in game.hot.at:
-			b.put_16(roundi(z.x * PX))
-			b.put_16(roundi(z.y * PX))
+		for i in game.hot.count():
+			b.put_16(roundi(game.hot.at[i].x * PX))
+			b.put_16(roundi(game.hot.at[i].y * PX))
+		if game.hot.single:
+			b.put_u8(game.inside[0] | game.inside[1] << 4)      # até 12 por time
 		b.put_u8(roundi(game.hot.level * 80.0))
 		b.put_8(game.hot.lead)
 	b.put_u8(game.flags.size())
@@ -671,9 +673,12 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		pts.append(b.get_u16() / 10.0)
 		low.append(b.get_u8() * Match.STEP)
 	var hz := []
+	var who := 0
 	if game.hot:
-		for i in 2:
+		for i in game.hot.count():
 			hz.append(Vector2(b.get_16(), b.get_16()) / PX)
+		if game.hot.single:
+			who = b.get_u8()
 		hz.append(b.get_u8() / 80.0)
 		hz.append(b.get_8())
 	var fl := []
@@ -684,10 +689,11 @@ func _read_snap(b: StreamPeerBuffer) -> void:
 		game.points = pts
 		game.floors = low
 		if game.hot:
-			for i in 2:
+			for i in game.hot.count():
 				game.hot.put(i, hz[i])
-			game.hot.level = hz[2]
-			game.hot.lead = hz[3]
+			game.hot.level = hz[-2]
+			game.hot.lead = hz[-1]
+			game.inside = [who & 15, who >> 4]
 		for i in mini(fl.size(), game.flags.size()):
 			game.flags[i].prog = fl[i][1]
 			if fl[i][0] != game.flags[i].owner:
