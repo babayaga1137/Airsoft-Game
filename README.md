@@ -16,7 +16,7 @@ Menu > Customizar armas (ou o botão embaixo da arma, na tela da partida): mira 
 Quando a partida acaba, "Repetir a partida" começa outra no mesmo mapa e com as mesmas regras. Na sala, o botão aparece no saguão para quem hospeda.
 
 ## Jogar com amigos
-Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
+Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras. Quem entra pode colar o código com Ctrl+V (Cmd+V no Mac), mesmo copiado junto com a mensagem.
 Todos abrem o mesmo endereço (servidor próprio, abaixo) ou o mesmo arquivo `servidor/AirsoftSim.html`, no Firefox ou no Chrome. Quem cria deve manter a janela visível.
 No saguão, cada um escolhe o esquadrão (Alfa, Bravo ou Charlie, até 4 pessoas): o mesmo para jogar junto, outro para ir separado. Os bots completam as vagas.
 Se a conexão falhar, uma faixa no alto mostra a etapa e o botão "Copiar detalhes".

@@ -571,6 +571,8 @@ func start(m: String, cfg := {}) -> void:
 func _wire_room() -> void:
 	room.visible = false
 	ui.add_child(room)
+	room.visibility_changed.connect(func() -> void: net.want_paste(room.visible))
+	net.pasted.connect(room.paste)
 	room.back.connect(func() -> void:
 		net.leave()
 		room.visible = false

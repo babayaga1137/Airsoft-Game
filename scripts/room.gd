@@ -71,6 +71,35 @@ func _join() -> void:
 	_keep()
 	enter.emit(_code.text.strip_edges(), _nick.text)
 
+## Texto colado com Ctrl+V. Vai para o código, com qualquer campo em foco; só vai para o nome
+## quando é ele que está em foco e o texto não é um código.
+func paste(t: String) -> void:
+	if _btns[0].disabled:
+		return
+	var c := find_code(t)
+	if _nick.has_focus() and c != t.strip_edges():
+		if _nick.has_selection():
+			_nick.delete_text(_nick.get_selection_from_column(), _nick.get_selection_to_column())
+			_nick.deselect()
+		_nick.insert_text_at_caret(t.strip_edges().replace("\n", " ").left(_nick.max_length - _nick.text.length()))
+		return
+	if c == "":
+		say("O texto copiado não tem um código de sala. O código tem 5 letras ou números.")
+		return
+	_code.text = c
+	_code.grab_focus()
+	_code.caret_column = c.length()
+	say("Código colado. Aperte Enter ou clique em Entrar.")
+
+## Código dentro de um texto ("entra aí: KX7PQ"): o último em maiúsculas; sem ele, o último em minúsculas.
+static func find_code(t: String) -> String:
+	var r := RegEx.create_from_string("(?<![\\p{L}\\p{N}])[%s]{5}(?![\\p{L}\\p{N}])" % Net.LETTERS)
+	for s: String in [t, t.to_upper()]:
+		var m := r.search_all(s)
+		if not m.is_empty():
+			return m[-1].get_string()
+	return ""
+
 func _label(p: Node, t: String, fs := 16, c := Color("d5dde4")) -> Label:
 	var l := Label.new()
 	l.text = t
