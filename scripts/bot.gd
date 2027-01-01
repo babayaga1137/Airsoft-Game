@@ -1438,7 +1438,7 @@ func _aim(dt: float) -> void:
 	_err_t -= dt
 	if _err_t <= 0.0:
 		_err_t = randf_range(0.18, 0.4)
-		var s: float = _s(0) * (1.0 + 2.2 * exp(-_seen_t / 0.9)) * (1.0 + speed * 0.6) * (1.0 + supp * 2.0)
+		var s: float = _s(0) * (1.0 + 2.2 * exp(-_seen_t / 0.9)) * (1.0 + speed * 0.6) * (1.0 + supp * 2.0) * (1.6 if stam.winded else 1.0)
 		if supf and cls == "support":
 			s = 9.0 * (1.0 + supp)               # a arma já espalha: a mira fica no palpite
 		elif supf:

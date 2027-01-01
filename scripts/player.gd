@@ -337,6 +337,11 @@ const JOLT_MAX := 0.090          ## rad: rajada não vira a mira sem limite
 const JOLT_GAIN := 1.5           ## reforço da parte que volta, só na mira do jogador
 ## Tremor sob supressão [arbitrado], em mrad: soma-se ao balanço normal, e deitar ou prender o ar só o reduz.
 const SHAKE := {"em pé": 26.0, "agachado": 20.0, "deitado": 14.0}
+## Ofegante (Stamina.winded) e mirando: o peito leva a mira para cima e para baixo a cada respiração [arbitrado], em mrad de pico.
+const GASP := {"em pé": 16.0, "agachado": 11.0, "deitado": 7.0}
+const GASP_RATE := 0.7           ## respirações por segundo, 42 por minuto
+var _gasp := 0.0                 ## 0..1, entra e sai aos poucos
+var _gasp_t := 0.0               ## respirações desde que começou
 const JOLT_KEEP := 0.3           ## parte do desvio que não volta sozinha
 
 func suppress(k: float, _from: Node3D, at := Vector3.ZERO, w := "") -> void:
@@ -775,7 +780,7 @@ func _physics_process(dt: float) -> void:
 	_agit = move_toward(_agit, clampf(move_speed / 2.5, 0.0, 2.0), dt * (2.0 if move_speed > 0.3 else 0.5))
 	_room_tick(dt)
 	# respiração
-	holding = active and scoped and (Input.is_physical_key_pressed(KEY_SHIFT) or t_breath) and breath > 0.0
+	holding = active and scoped and (Input.is_physical_key_pressed(KEY_SHIFT) or t_breath) and breath > 0.0 and not stam.winded      # ofegante não dá para prender o ar
 	breath = clampf(breath + (-dt if holding else dt * 0.7), 0.0, 5.0)
 	# ciclo de tiro
 	cooldown = maxf(-0.05, cooldown - dt)
@@ -879,6 +884,11 @@ func _aim(dt: float) -> void:
 	var k: float = SHAKE[stance] * supp * (0.6 if holding else 1.0) * 1e-3
 	sx += _noise.get_noise_2d(_t * 1.8, 150.0) * 2.0 * k
 	sy += _noise.get_noise_2d(_t * 1.8, 230.0) * 2.0 * k
+	_gasp_tick(dt)
+	var g: float = GASP[stance] * _gasp * lerpf(1.0, 0.6, minf(1.0, stam.left / Stamina.CALM)) * 1e-3
+	var ph := _gasp_t * TAU
+	sx += (sin(ph) * 0.9 + sin(ph * 2.0 + 0.6) * 0.15 + _noise.get_noise_2d(_t * 1.5, 310.0) * 0.3) * g
+	sy += (sin(ph * 0.5 + 0.8) * 0.3 + _noise.get_noise_2d(_t * 1.5, 390.0) * 0.5) * g
 	# sobe em uns 50 ms e volta em uns 0,4 s
 	_jolt_to *= exp(-dt * 2.8)
 	_jolt = _jolt.lerp(_jolt_to, 1.0 - exp(-dt * 28.0))
@@ -890,6 +900,18 @@ func _aim(dt: float) -> void:
 	if alive:
 		_gun_pose(dt)
 	_scope_view()
+
+## Respiração de quem mira sem fôlego: um sopro por ciclo, no ritmo da mira.
+func _gasp_tick(dt: float) -> void:
+	var on := alive and scoped and stam.winded
+	if on and _gasp <= 0.0:
+		_gasp_t = 0.0
+		sfx.play("ofega", cam.global_position)
+	var n := floorf(_gasp_t)
+	_gasp = move_toward(_gasp, 1.0 if on else 0.0, dt * 2.5)
+	_gasp_t += dt * GASP_RATE
+	if on and floorf(_gasp_t) > n:
+		sfx.play("ofega", cam.global_position)
 
 ## A arma fica para trás quando o olhar gira ou o corpo arranca, para ou cai.
 func _heft_tick(dt: float) -> void:
