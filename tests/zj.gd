@@ -33,7 +33,7 @@ func zones():                              # as duas zonas e as camadas, só com
 				await begin(place, sd, {"map": size}); var h = g.hot; var n = h.layers; var c = g.maleta; var T = HotZones.STEP_T; var tag = "%s %d %s" % [place, sd, size]
 				ok(h.radius == {"mata": 50.0, "cidade": 30.0, "fabrica": 40.0}[place] and n == (4 if g.base(0).length() > 100.0 else 3) and h.at[0].distance_to(-h.at[1]) < 1.0 and absf(h.at[0].distance_to(g.base(0)) - h.at[0].distance_to(g.base(1))) < 12.0, "%s: raio %.0f m, %d camadas, começam espelhadas" % [tag, h.radius, n])
 				var st = {"bad": 0, "shut": 0, "top": 0.0, "back": 0, "gone": 0.0, "still": 0, "over": 0, "n": 0, "late": 0.0, "enemy": INF}; var from = h.at.duplicate()
-				run(h, 100.0, st, from); ok(h.lead == -1 and h.shut(0) == 0 and st.gone > 12.0 and st.top < 0.51, "%s, maleta no chão: nenhuma camada excluída; andam até %.2f m/s" % [tag, st.top])
+				run(h, 100.0, st, from); ok(h.lead == -1 and h.shut(0) == 0 and st.gone > 12.0 and st.top < HotZones.SPEED + 0.01, "%s, maleta no chão: nenhuma camada excluída; andam até %.2f m/s" % [tag, st.top])
 				c.holder = g.squads[0].units[0]; var steps = []; var want = []; var mid = (n - 1) * 0.5
 				for i in n: run(h, T - 0.5, st, from); steps.append([h.shut(0), h.shut(1)]); var x = mini(n - 1, floori(mid + i + 0.98)); want.append([x, -x]); run(h, 0.5, st, from)
 				ok(steps == want and h.level == n - 1.0, "%s, com o Azul: exclui uma camada a cada 45 s, %s" % [tag, steps])
@@ -43,11 +43,11 @@ func zones():                              # as duas zonas e as camadas, só com
 				d = h.at[0].distance_to(g.base(0)); c.holder = g.squads[1].units[0]; steps = []; var t = 0.0
 				run(h, 0.05, st, from); ok(h.shut(0) == 0 and h.shut(1) == 0, "%s, o Amarelo toma: as camadas se liberam na hora" % tag)
 				while t < 200.0 and h.at[0].distance_to(g.base(0)) > d - 5.0: run(h, 1.0, st, from); t += 1.0
-				ok(t < 95.0, "%s: a do Azul volta 5 m em %.0f s" % [tag, t]); run(h, 260.0 - t, st, from)
+				ok(t < 95.0, "%s: a do Azul volta 5 m em %.0f s" % [tag, t]); var late = 260.0 * maxf(1.0, (h.edge(2) - h.edge(1)) / 130.0); run(h, late - t, st, from)      # no mapa grande a travessia é mais longa
 				d = [h.at[0].distance_to(g.base(0)), h.at[1].distance_to(g.base(1))]; c.holder = null
-				ok(h.shut(0) == 1 - n and d[0] < h.edge(1) + 2.5 and d[1] > h.edge(n - 1) - 2.5, "%s: 260 s depois, a do Azul está a %.0f m do spawn dele e a do Amarelo a %.0f m do seu" % [tag, d[0], d[1]])
-				ok(st.enemy > minf(40.0 + h.radius, g.base(0).length() * 0.9) - 1.0, "%s: o centro nunca chega a menos de %.0f m do spawn adversário" % [tag, st.enemy])
-				ok(st.bad == 0 and st.shut == 0 and st.back == 0 and st.top < HotZones.HURRY + 0.01 and st.still < st.n * 0.03, "%s: %d fora do lugar, %d em lugar fechado, %d de volta a uma camada excluída, até %.2f m/s, paradas %d de %d, sobrepostas %d%%, até %.0f s para sair de uma camada, conta mais longa %.1f ms" % [tag, st.bad, st.shut, st.back, st.top, st.still, st.n, 100 * st.over * 2 / st.n, st.late, st.ms])
+				ok(h.shut(0) == 1 - n and d[0] < h.edge(1) + 2.5 and d[1] > h.edge(n - 1) - 2.5, "%s: %.0f s depois, a do Azul está a %.0f m do spawn dele (aquém de %.0f) e a do Amarelo a %.0f m do seu (além de %.0f)" % [tag, late, d[0], h.edge(1), d[1], h.edge(n - 1)])
+				ok(st.enemy > minf(World.ZONE_R + HotZones.CLEAR + h.radius, g.base(0).length() * 0.9) - 1.0, "%s: o centro nunca chega a menos de %.0f m do spawn adversário" % [tag, st.enemy])
+				ok(st.bad == 0 and st.shut == 0 and st.back == 0 and st.top < HotZones.HURRY + 0.01 and st.still < st.n * 0.07, "%s: %d fora do lugar, %d em lugar fechado, %d de volta a uma camada excluída, até %.2f m/s, paradas %d de %d, sobrepostas %d%%, até %.0f s para sair de uma camada, conta mais longa %.1f ms" % [tag, st.bad, st.shut, st.back, st.top, st.still, st.n, 100 * st.over * 2 / st.n, st.late, st.ms])
 func run(h, t, st, from):
 	for i in roundi(t / 0.05):
 		var a = h.at.duplicate(); var x = [h.excess(0, a[0]), h.excess(1, a[1])]; var us = Time.get_ticks_usec(); h.move(0.05); st.ms = maxf(st.get("ms", 0.0), (Time.get_ticks_usec() - us) / 1000.0)

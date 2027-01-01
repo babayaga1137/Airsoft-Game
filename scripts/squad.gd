@@ -280,6 +280,8 @@ func _detour(q: Cell, goal: Vector2) -> Vector2:
 	var way := game.nav.path(q.anchor, goal)
 	var hot := killzone(way)
 	if hot.is_empty():
+		if q.anchor.distance_to(goal) > 150.0:      # caminho longo custa a calcular: volta a conferir em 3 s
+			q.route_t = now() - 3.0
 		return goal
 	q.route_t = now()
 	var axis: Vector2 = (hot.pos - hot.from).normalized()

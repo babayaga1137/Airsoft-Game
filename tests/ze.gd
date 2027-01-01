@@ -30,7 +30,7 @@ func _ready():
 		ok(g.squads[0].cells.map(func(c): return c.men.size()) == [4, 4] and g.squads[1].cells.map(func(c): return c.men.size()) == [4, 4], "  8 x 8: dois esquadrões de 4 em cada time")
 		await w(90); ok(q.lead == p and g.squads[0].cells[1].lead is Bot, "  você conduz o seu; o outro tem um bot à frente")
 		var d = []; var see = []; var each = func(): if Engine.get_physics_frames() % 15 == 0: d.append(grp(q).map(func(u): return u.p2().distance_to(p.p2())).max()); see.append(spread(q))
-		await walk(g.nav.free_near(p.p2() * 0.2), 2.6, each); d = d.slice(12); d.sort(); see.sort()
+		await walk(g.nav.free_near(p.p2() - p.p2().limit_length(125.0)), 2.6, each); d = d.slice(12); d.sort(); see.sort()
 		ok(d[int(d.size() * 0.9)] < 15.0, "  andando a 2,6 m/s, o bot mais distante fica a %.1f m (mediana), 90%% do tempo a até %.1f m" % [d[d.size() / 2], d[int(d.size() * 0.9)]])
 		print("         vigiado em marcha: mediana %d graus" % see[see.size() / 2])
 		if img: await shot(place + "_marcha")
@@ -52,8 +52,8 @@ func _ready():
 		ok(v.alive and who in other.men, "  bot cai: um dos dele socorre em %.1f s" % t)
 		# um membro longe corre para se juntar
 		v = grp(q)[0]; v._leave_cover(); v.global_position = Vector3(g.base(0).x, m.world.height(g.base(0).x, g.base(0).y), g.base(0).y); var l0 = v.p2().distance_to(p.p2()); t = 0.0
-		while v.p2().distance_to(p.p2()) > 12.0 and t < 60.0: await w(1); t += 1 / 60.0
-		ok(t < 60.0, "  quem volta do spawn alcança o esquadrão: %.0f m em %.0f s" % [l0, t])
+		while v.p2().distance_to(p.p2()) > 12.0 and t < 30.0 + l0 / 2.2: await w(1); t += 1 / 60.0
+		ok(t < 30.0 + l0 / 2.2, "  quem volta do spawn alcança o esquadrão: %.0f m em %.0f s" % [l0, t])
 	if not img: await room()
 	get_tree().quit()
 func shot(n):                             # de trás e do alto, com o esquadrão à vista

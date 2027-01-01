@@ -13,7 +13,7 @@ func _ready():
 	for d in [0.4, 2, 5, 10, 20, 40, 80]:
 		var h: Array = x.path("tiro_assault0", up, up + Vector3(0, 0, -d))
 		print("a %5.1f m: direto %6.1f dB, eco %6.1f dB, corte %5.0f Hz, atraso %.3f s" % [d, h[0], h[1], h[2], h[3]]); if d >= 2: assert(h[0] < last); last = h[0]
-	var f: Dictionary = m.world._forts.filter(func(o): return not o.low)[0]
+	var f: Dictionary = m.world.obstacles.filter(func(q): return q.has("half") and q.has("tier")).filter(func(o): return not o.low)[0]
 	var n: Vector2 = f.n; var c2: Vector2 = f.c; var y: float = m.world.height(c2.x, c2.y) + 1.2
 	var a := Vector3(c2.x + n.x * 3, y, c2.y + n.y * 3); var b := Vector3(c2.x - n.x * 3, y, c2.y - n.y * 3)
 	print("barricada entre os dois: ", x.blocked(a, b), "  tudo por cima: ", x.blocked(a + up, b + up)); assert(x.blocked(a, b) == 1 and x.blocked(a + up, b + up) == 0)

@@ -45,7 +45,7 @@ func _ready():
 		key(k, false); await w(40)
 	print("volta ao centro %.3f" % (p.cam.global_position.x - x0))
 	# parede à direita
-	var o = g.world._forts.filter(func(q): return not q.low and q.half.x > 1.2 and absf(q.n.y) > 0.9)[0]
+	var o = g.world.obstacles.filter(func(q): return q.has("half") and q.has("tier")).filter(func(q): return not q.low and q.half.x > 1.2 and absf(q.n.y) > 0.9)[0]
 	var e = o.n.orthogonal() * (o.half.x + 0.5)
 	p.place(o.c + e); await w(20)
 	for k in [KEY_E, KEY_Q]:

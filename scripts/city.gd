@@ -4,7 +4,7 @@ extends RefCounted
 ## Ruas nos dois sentidos formam quadras; a metade z < 0 é a outra girada 180 graus.
 ## Um cenário novo segue o mesmo contrato: plan() preenche half, bases, flags (World.set_flags) e builds do World; raise() desenha o resto.
 
-const BLOCKS := {"pequeno": 3, "medio": 4, "grande": 5, "enorme": 6}      ## faixas de casas entre o centro e o spawn
+const BLOCKS := {"pequeno": 9, "medio": 11, "grande": 13, "enorme": 15}      ## faixas de casas entre o centro e o spawn
 const WIDTHS := [4, 4, 4, 3]         ## larguras de rua, m: na de 4 estaciona um carro; a de 3 é viela, só com objetos pequenos
 const ROW := 10                  ## profundidade da quadra, m
 const MID := 9                   ## meia largura da faixa do meio, m
@@ -17,6 +17,7 @@ const PAVE := {"mercado": "terra", "praca": "concreto", "oficina": "brita"}
 const RUST := Color("6b3f2a")
 const SAND := Color("b9a678")
 const CELL := 30.0
+const BIN := 10.0                ## maior que o alcance de qualquer objeto em volta do próprio centro, m
 const PAINT: Array[Color] = [Color("d8d5cc"), Color("7f8d94"), Color("a8483a"), Color("3f6078"), Color("c2a65a"), Color("5d6b55"), Color("36393b")]
 const CLOTHS: Array[Color] = [Color("b5402f"), Color("2f6f8c"), Color("d29a3c"), Color("e2d8c0"), Color("5b7f4b"), Color("7c3f63")]
 ## Meio comprimento, meia largura, alto (tapa a visão de quem está em pé) e tipo de material.
@@ -47,6 +48,9 @@ var road_low := ["sedan", "sedan", "sedan", "picape", "queimado", "jersey", "jer
 var lane_tall := ["mureta"]
 var road_tall := ["muro", "muro", "van", "caminhao"]
 var _props: Array = []           ## {kind, p, yaw, col, n}
+var _bins := {}                  ## rects, portas e objetos por célula de BIN m
+var _door_bins := {}
+var _prop_bins := {}
 var _solid := {}                 ## pontos da malha tomados por objetos
 var _kits := {}
 var _bodies := {}
@@ -142,7 +146,7 @@ func plan(opt: Dictionary) -> void:
 			for z0: int in [0] + range(n).map(func(i: int) -> int: return rows[i] + ROW / 2):
 				if q != 0 or z0 != 0:
 					five.append_array([Vector2(q, z0), Vector2(-q, z0)] if q != 0 else [Vector2(q, z0)])
-		five = world.chain(five, 34.0)
+		five = world.chain(five, 68.0)
 	if five.is_empty():
 		world.set_flags(spots, [SITES[kinds[0]], SITES[kinds[1]]], kinds)
 	else:
@@ -184,7 +188,7 @@ func _triangle(xs: Array, zs: Array, base: Vector2, old: Array) -> Array:
 		for x: int in xs:
 			for z: int in zs:
 				var p := Vector2(x, z)
-				if x != t and p.distance_to(base) >= ZONE + Match.FLAG_R + 3.0 and p.distance_to(m) >= 32.0 and p.distance_to(base) < p.distance_to(-base) * 0.8 and p.distance_to(base) < m.distance_to(base) - 3.0:
+				if x != t and p.distance_to(base) >= ZONE + Match.FLAG_R + 3.0 and p.distance_to(m) >= 64.0 and p.distance_to(base) < p.distance_to(-base) * 0.8 and p.distance_to(base) < m.distance_to(base) - 3.0:
 					by[m] = by.get(m, []) + [p]
 	if by.is_empty():
 		return old
@@ -331,6 +335,9 @@ func _spawn(b: Vector2) -> void:
 	_put("palmeira", b + Vector2(6.0, 6.6), 0.0)
 
 func _streets() -> void:
+	_bins = bins(rects)
+	for d in _doors:
+		_door_bins.get_or_add(Vector2i((d / BIN).floor()), []).append(d)
 	for q: Array in streets:
 		_line(q, cross, false)
 	for q: Array in cross:
@@ -389,16 +396,35 @@ func _line(s: Array, others: Array, down: bool) -> void:
 ## Longe de portas, casas e outros objetos?
 func _clear(kind: String, p: Vector2, yaw: float) -> bool:
 	var o := _shape(kind, p, yaw)
-	for d in _doors:
-		if Nav._inside(o, d, 0.9):
-			return false
-	for r in rects:
+	for r: Rect2 in _bins.get(Vector2i((p / BIN).floor()), []):
 		if r.grow(-0.05).intersects(Rect2(p - Vector2.ONE * 0.2, Vector2.ONE * 0.4)):
 			return false
-	for q in _props:
-		if q.p.distance_to(p) < PROPS[kind][0] + PROPS[q.kind][0] + 1.2:
-			return false
+	var c := Vector2i((p / BIN).floor())
+	for i in range(-1, 2):
+		for j in range(-1, 2):
+			for d: Vector2 in _door_bins.get(c + Vector2i(i, j), []):
+				if Nav._inside(o, d, 0.9):
+					return false
+			for q: Dictionary in _prop_bins.get(c + Vector2i(i, j), []):
+				if q.p.distance_to(p) < PROPS[kind][0] + PROPS[q.kind][0] + 1.2:
+					return false
 	return true
+
+## Retângulos por célula de BIN m, com folga, para não percorrer o mapa inteiro a cada consulta.
+static func bins(list: Array) -> Dictionary:
+	var o := {}
+	for r: Rect2 in list:
+		var g := r.grow(0.5)
+		for i in range(floori(g.position.x / BIN), floori(g.end.x / BIN) + 1):
+			for j in range(floori(g.position.y / BIN), floori(g.end.y / BIN) + 1):
+				o.get_or_add(Vector2i(i, j), []).append(r)
+	return o
+
+static func in_bins(b: Dictionary, p: Vector2, more := 0.0) -> bool:
+	for r: Rect2 in b.get(Vector2i((p / BIN).floor()), []):
+		if r.grow(more).has_point(p):
+			return true
+	return false
 
 ## Cabe na rua deixando passagem de pelo menos um ponto da malha (1,3 m ou mais) em toda a sua extensão?
 func _fits(kind: String, p: Vector2, yaw: float, za: int, zb: int, down: bool) -> bool:
@@ -428,6 +454,7 @@ func _put(kind: String, p: Vector2, yaw: float) -> void:
 	for s: float in ([1.0, -1.0] if p != Vector2.ZERO else [1.0]):
 		var q := {"kind": kind, "p": p * s, "yaw": yaw + (0.0 if s > 0.0 else PI), "col": col, "n": n}
 		_props.append(q)
+		_prop_bins.get_or_add(Vector2i((q.p / BIN).floor()), []).append(q)
 		var o := _shape(kind, q.p, q.yaw)
 		var r: float = o.half.length() + 0.4
 		for i in range(floori(q.p.x - r), ceili(q.p.x + r) + 1):
@@ -494,8 +521,7 @@ func raise() -> void:
 	for k: Vector2i in _kits:
 		var mi: MeshInstance3D = _kits[k].node(world)
 		mi.material_override = mat()
-		if World.light:
-			mi.visibility_range_end = 95.0
+		mi.visibility_range_end = 95.0 if World.light else World.SIGHT[world.place]
 
 func _ground() -> void:
 	var k := Kit.new()
@@ -533,7 +559,8 @@ func _ground() -> void:
 			if xs[j + 1] - xs[j] > 0.01:
 				put.call(xs[j], xs[j + 1], za, zb, kind_at(Vector2((xs[j] + xs[j + 1]) * 0.5, m)))
 	# deserto em volta
-	for q: Array in [[-300.0, 300.0, -300.0, -l], [-300.0, 300.0, l, 300.0], [-300.0, -l, -l, l], [l, 300.0, -l, l]]:
+	var out := l + 200.0
+	for q: Array in [[-out, out, -out, -l], [-out, out, l, out], [-out, -l, -l, l], [l, out, -l, l]]:
 		put.call(q[0], q[1], q[2], q[3], "terra")
 	var mi := k.node(world, "", false)
 	mi.material_override = mat()
@@ -568,8 +595,8 @@ func _border() -> void:
 func _above() -> void:
 	var g := RandomNumberGenerator.new()
 	g.seed = world.map_seed + 9
-	var built := func(p: Vector2) -> bool:
-		return rects.any(func(r: Rect2) -> bool: return r.grow(0.1).has_point(p))
+	var by := bins(rects)
+	var built := func(p: Vector2) -> bool: return in_bins(by, p, 0.1)
 	for s: Array in streets:
 		for m: float in [1.0, -1.0]:
 			var x := -lim + 4.0

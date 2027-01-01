@@ -115,7 +115,7 @@ func pick(p: Vector2) -> void:
 
 # ---------- terreno ----------
 func _paint() -> void:
-	const N := 150
+	const N := 220
 	var w := game.world
 	var img := Image.create(N, N, false, Image.FORMAT_RGB8)
 	var st := w.half * 2.0 / N

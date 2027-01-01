@@ -334,8 +334,7 @@ func raise() -> void:
 		"clareira": return
 		_: _trench()
 	var mi := _kit.node(_root)
-	if World.light:
-		mi.visibility_range_end = 150.0
+	mi.visibility_range_end = 150.0 if World.light else World.SIGHT[world.place]
 
 ## Casarão de dois andares: 10 x 8 m, quatro cômodos ligados, duas escadas, seis janelas em cima.
 ## Igual a si mesmo girado 180 graus, para poder ficar no centro do mapa.

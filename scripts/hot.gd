@@ -13,9 +13,9 @@ extends Node3D
 const R := 50.0                  ## raio, m
 ## Raio nos mapas bem menores, onde 50 m cobririam quase tudo.
 const R_IN := {"cidade": 30.0, "fabrica": 40.0}
-const SPEED := 0.5               ## m/s
-const HURRY := 1.5               ## m/s, ao sair de uma camada excluída; quem leva a maleta anda a mais de 2
-const TURN := 1.0                ## m/s, no primeiro trecho depois que a posse troca
+const SPEED := 1.0               ## m/s
+const HURRY := 3.0               ## m/s, ao sair de uma camada excluída; quem leva a maleta anda de 2,2 a 3,8
+const TURN := 2.0                ## m/s, no primeiro trecho depois que a posse troca
 const STEP_T := 45.0             ## s de posse para excluir uma camada
 const SPAWN := 14.0              ## a que distância da área do próprio spawn chega o centro da zona, m
 const CLEAR := 10.0              ## folga entre a borda da zona e a área do spawn adversário, m

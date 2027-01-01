@@ -12,6 +12,7 @@ var covers: Array = []            ## {id, c, r, half, n, low, tier}
 ## O valor é quantos metros a mais vale a pena andar por um abrigo do nível 1.
 const TIERS := [0.0, 0.0, 6.0, 11.0]
 var _hash := {}
+var _by := {}                     ## o que ocupa lugar, por célula (add_corners)
 var walls: Array = []             ## paredes das construções: fecham o caminho, mas não servem de abrigo solto
 var claims := {}                  ## id do abrigo -> quem ocupa
 
@@ -54,12 +55,10 @@ func build(obst: Array, posts: Array = [], shut: Array = [], boxes: Array = []) 
 
 ## Quinas das construções, se há chão livre dos dois lados dela para se esconder e espiar.
 func add_corners(list: Array) -> void:
-	var by := {}                           # tudo o que ocupa lugar, por célula
-	for o in walls + covers.filter(func(k: Dictionary) -> bool: return not k.has("post")):
-		var h := Vector2i(floori(o.c.x / HASH), floori(o.c.y / HASH))
-		if not by.has(h):
-			by[h] = []
-		by[h].append(o)
+	if _by.is_empty():
+		for o in walls + covers.filter(func(k: Dictionary) -> bool: return not k.has("post")):
+			_by.get_or_add(Vector2i(floori(o.c.x / HASH), floori(o.c.y / HASH)), []).append(o)
+	var done: Array = []                  # as quinas de uma mesma construção não se excluem
 	for q in list:
 		for i in 2:
 			var u: Vector2 = q[1 + i]          # fica rente à face que olha para u e espia para o lado v
@@ -69,13 +68,16 @@ func add_corners(list: Array) -> void:
 			var k := {"id": covers.size(), "c": q[0], "r": 0.0, "low": false, "tier": 1, "corner": true, "u": u, "v": v}
 			var s := spot(k, q[0] - u * 20.0 + v * 10.0)
 			var far := LIM - 6.0             # junto ao limite do mapa ninguém fica (Squad.legal)
-			if maxf(absf(s.hide.x), absf(s.hide.y)) < far and maxf(absf(s.peeks[0].x), absf(s.peeks[0].y)) < far and not _taken(by, s.hide) and not _taken(by, s.peeks[0]):
+			if maxf(absf(s.hide.x), absf(s.hide.y)) < far and maxf(absf(s.peeks[0].x), absf(s.peeks[0].y)) < far and not _taken(s.hide) and not _taken(s.peeks[0]):
 				_keep(k)
+				done.append(k)
+	for k in done:
+		_by.get_or_add(Vector2i(floori(k.c.x / HASH), floori(k.c.y / HASH)), []).append(k)
 
-func _taken(by: Dictionary, p: Vector2) -> bool:
+func _taken(p: Vector2) -> bool:
 	for i in range(-1, 2):
 		for j in range(-1, 2):
-			for o in by.get(Vector2i(floori(p.x / HASH) + i, floori(p.y / HASH) + j), []):
+			for o in _by.get(Vector2i(floori(p.x / HASH) + i, floori(p.y / HASH) + j), []):
 				if _inside(o, p, 0.2):
 					return true
 	return false
@@ -112,19 +114,36 @@ func _seal(b: Rect2i) -> void:
 ## Fecha tudo o que não se alcança a pé a partir de p.
 func only_from(p: Vector2) -> void:
 	var a := Vector2i(free_near(p))
-	var seen := {a: true}
-	var open: Array[Vector2i] = [a]
-	while not open.is_empty():
-		var c: Vector2i = open.pop_back()
-		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-			var q := c + d
-			if not seen.has(q) and grid.is_in_boundsv(q) and not grid.is_point_solid(q):
-				seen[q] = true
-				open.append(q)
-	for i in range(-LIM, LIM + 1):
-		for j in range(-LIM, LIM + 1):
-			if not seen.has(Vector2i(i, j)):
-				grid.set_point_solid(Vector2i(i, j))
+	var w := LIM * 2 + 3                # com uma borda fechada em volta: não precisa conferir os limites
+	var left := PackedByteArray()       # 1: livre e ainda não alcançado
+	left.resize(w * w)
+	for j in range(-LIM, LIM + 1):
+		for i in range(-LIM, LIM + 1):
+			if not grid.is_point_solid(Vector2i(i, j)):
+				left[(j + LIM + 1) * w + i + LIM + 1] = 1
+	var s := (a.y + LIM + 1) * w + a.x + LIM + 1
+	left[s] = 0
+	var open := PackedInt32Array([s])
+	var at := 0
+	while at < open.size():
+		var c := open[at]
+		at += 1
+		if left[c - 1]:
+			left[c - 1] = 0
+			open.append(c - 1)
+		if left[c + 1]:
+			left[c + 1] = 0
+			open.append(c + 1)
+		if left[c - w]:
+			left[c - w] = 0
+			open.append(c - w)
+		if left[c + w]:
+			left[c + w] = 0
+			open.append(c + w)
+	var k := left.find(1)
+	while k >= 0:
+		grid.set_point_solid(Vector2i(k % w - LIM - 1, k / w - LIM - 1))
+		k = left.find(1, k + 1)
 
 static func _inside(o: Dictionary, p: Vector2, m: float) -> bool:
 	var d: Vector2 = p - o.c

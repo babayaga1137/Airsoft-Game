@@ -52,7 +52,7 @@ func pick():
 ## Partida de bots: perto do adversário só corre uma dupla de cada vez, para um abrigo, e chega nele.
 func rushes(place):
 	await open(3, place, 8); var g = m.game; var both = 0; var tot = 0; var far = []; var last = {}
-	for i in 60 * 170:
+	for i in 60 * 260:      # mapas grandes: o primeiro contato demora mais
 		await w(1)
 		if i % 15 or g.over: continue
 		for q in g.squads:

@@ -68,7 +68,9 @@ func _ready():
 		await w(1);
 		for s in left.duplicate():
 			if s not in m.bbs.shots: left.erase(s); var sp0 = get_viewport().world_3d.direct_space_state; var low = sp0.intersect_ray(PhysicsRayQueryParameters3D.create(s.bb.pos + Vector3.UP * 0.02, s.bb.pos + Vector3.DOWN * 0.15, 3)); ends.append([not low.is_empty(), s.bb.vel.length(), s.bounces, g.clock - t1, s.bb.pos])
-	ok(left.is_empty() and ends.size() == 50 and ends.all(func(x): return x[0] and x[1] < 1.0), "as 50 BBs só somem paradas numa superfície: última aos %.1f s, até %d quiques; fora da regra: %s" % [ends.map(func(x): return x[3]).max(), ends.map(func(x): return x[2]).max(), ends.filter(func(x): return not x[0] or x[1] >= 1.0)])
+	var over_wall = func(x): return x[2] == 0 and maxf(absf(x[4].x), absf(x[4].z)) > m.world.half - 1.5      # passou por cima da barreira de 30 m e caiu fora do mapa
+	print("       por cima da barreira: %d; explosão em %s, meia largura %.1f" % [ends.filter(over_wall).size(), bs[0][1], m.world.half])
+	ok(left.is_empty() and ends.size() == 50 and ends.all(func(x): return over_wall.call(x) or x[0] and x[1] < 1.0), "as 50 BBs só somem paradas numa superfície: última aos %.1f s, até %d quiques; fora da regra: %s" % [ends.map(func(x): return x[3]).max(), ends.map(func(x): return x[2]).max(), ends.filter(func(x): return not x[0] or x[1] >= 1.0)])
 	var oct = {}; for v in dirs: oct[[v.x > 0, v.z > 0]] = oct.get([v.x > 0, v.z > 0], 0) + 1
 	ok(oct.size() == 4 and oct.values().min() >= 4, "espalhadas pelos quatro lados: %s" % [oct.values()])
 	var sp1 = get_viewport().world_3d.direct_space_state; var d1 = Nade.rays(sp1, bs[0][1], 1); ok(d1 != Nade.rays(sp1, bs[0][1], 2) and d1 == Nade.rays(sp1, bs[0][1], 1), "sorteio muda a cada granada, e a mesma semente repete")

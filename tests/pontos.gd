@@ -41,7 +41,7 @@ func _ready():
 		ok(shut == 0 and foot[foot.size() / 2] < 8.0, "  a pé, diferença mediana de %.1f%%, 90%% até %.1f%%, máxima de %.1f%%" % [foot[foot.size() / 2], foot[int(foot.size() * 0.9)], foot[-1]])
 		ok(asym == 0, "  malha espelhada (%d diferenças); no mínimo %d construções" % [asym, few])
 		for mode in ["posse", "eliminacao"]:
-			await open(place, "medio", 3, mode); var f = m.world.flags; ok(f[1].pos == Vector2.ZERO and f[2].pos == -f[0].pos and m.world.sites.size() == 3, "  %s: lugares como antes" % mode)
+			await open(place, "medio", 3, mode); var f = m.world.flags; ok(f[1].pos == Vector2.ZERO and f[2].pos == -f[0].pos and m.world.sites.filter(func(q): return not q.has("lone")).size() == 3, "  %s: lugares como antes" % mode)
 	print("FIM, falhas: ", bad); get_tree().quit()
 func images():
 	for place in ["mata", "cidade", "fabrica"]: for s in [1, 2]:

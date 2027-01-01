@@ -12,13 +12,15 @@ const TAN := Color("8a7752")
 const TIP := Color("ff6a13")          ## ponta laranja, exigida em réplicas no Brasil
 static var _mat: StandardMaterial3D
 
-var st := SurfaceTool.new()
+## Vértices, normais e cores. SurfaceTool gastava umas 5 vezes mais memória, e num mapa grande faltaria no navegador.
+var _v := PackedVector3Array()
+var _n := PackedVector3Array()
+var _c := PackedColorArray()
 static var _paint := {}               ## cor de fábrica -> pintura, enquanto uma arma é montada
 var paint := {}
 
 func _init() -> void:
 	paint = _paint
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 static func mat() -> StandardMaterial3D:
 	if _mat == null:
@@ -31,10 +33,13 @@ func tri(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
 	var n := (c - a).cross(b - a).normalized()
 	if not paint.is_empty():
 		col = paint.get(col, col)
-	st.set_color(Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a))
-	for v in [a, b, c]:
-		st.set_normal(n)
-		st.add_vertex(v)
+	col = Color(pow(col.r, 1.4), pow(col.g, 1.4), pow(col.b, 1.4), col.a)
+	_v.push_back(a)
+	_v.push_back(b)
+	_v.push_back(c)
+	for i in 3:
+		_n.push_back(n)
+		_c.push_back(col)
 
 func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
 	tri(a, b, c, col)
@@ -98,7 +103,18 @@ func prof(pts: Array, w: float, col: Color, x := 0.0) -> Kit:
 
 func node(parent: Node3D = null, nm := "", shadow := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	var mesh := ArrayMesh.new()
+	if not _v.is_empty():
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = _v
+		a[Mesh.ARRAY_NORMAL] = _n
+		a[Mesh.ARRAY_COLOR] = _c
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	mi.mesh = mesh
+	_v = PackedVector3Array()            # já estão na malha: cada Kit vira uma só vez
+	_n = PackedVector3Array()
+	_c = PackedColorArray()
 	mi.material_override = mat()
 	if not shadow:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

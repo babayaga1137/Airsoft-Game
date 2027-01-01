@@ -68,8 +68,7 @@ func raise() -> void:
 		_: _home()
 	var mi := _kit.node(_root)
 	mi.material_override = City.mat()
-	if World.light:
-		mi.visibility_range_end = 95.0
+	mi.visibility_range_end = 95.0 if World.light else World.SIGHT[world.place]
 
 ## Quatro paredes. As aberturas vêm em coordenadas locais: [centro, largura, peitoril, topo].
 func _shell(y: float, h: float, front: Array, back: Array, left: Array, right: Array) -> void:

@@ -78,7 +78,7 @@ func _ready() -> void:
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = _mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-200, -50, -200), Vector3(400, 200, 400))
+	mi.custom_aabb = AABB(Vector3(-650, -50, -650), Vector3(1300, 200, 1300))
 	add_child(mi)
 
 func clear() -> void:

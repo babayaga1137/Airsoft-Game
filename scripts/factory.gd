@@ -3,7 +3,7 @@ extends City
 ## Cenário "fabrica": fábrica abandonada. O grande galpão fica sempre no centro; em volta, ruas nos dois sentidos separam lotes.
 ## Todo sorteio tem mata, construções e entulho (NEED); o resto dos lotes varia (MORE). A metade z < 0 é a outra girada 180 graus.
 
-const LIMS := {"pequeno": 68, "medio": 82, "grande": 96, "enorme": 112}      ## do centro ao muro, m
+const LIMS := {"pequeno": 140, "medio": 168, "grande": 196, "enorme": 228}      ## do centro ao muro, m
 const HALL := {"pequeno": [18, 21, 11, 12], "medio": [22, 26, 12, 14], "grande": [26, 30, 14, 16], "enorme": [30, 34, 16, 18]}   ## meio comprimento e meia largura do galpão: mínimo e máximo de cada, m
 const STRIP := 16                ## faixa do spawn, m
 const NEED := ["mata", "predio", "entulho", "mata", "predio"]      ## lotes de cada metade que nunca faltam
@@ -35,6 +35,7 @@ var trees: Array = []            ## [lugar, raio, altura, grande]
 var bushes: Array = []           ## [lugar, raio, altura do centro]
 var _boxes: Array[Rect2] = []
 var _noise := FastNoiseLite.new()
+var _lot_bins := {}
 
 func _init(w: World, b: BBManager) -> void:
 	super(w)
@@ -91,7 +92,7 @@ func plan(opt: Dictionary) -> void:
 		var free := lots.filter(func(q: Array) -> bool:
 			var m: Vector2 = q[0].get_center()
 			return q[1] == "" and m.y > 1.0 and absf(m.x) > lim * 0.2 and minf(q[0].size.x, q[0].size.y) > 12.0 \
-				and m.distance_to(base) >= ZONE + Match.FLAG_R + 3.0 and m.length() >= 32.0 and m.distance_to(base) < m.distance_to(-base) * 0.8 and m.distance_to(base) < base.length() - 1.0)
+				and m.distance_to(base) >= ZONE + Match.FLAG_R + 3.0 and m.length() >= 64.0 and m.distance_to(base) < m.distance_to(-base) * 0.8 and m.distance_to(base) < base.length() - 1.0)
 		if not free.is_empty():
 			site = free.pick_random()
 			at = site[0].get_center().round()
@@ -108,7 +109,7 @@ func plan(opt: Dictionary) -> void:
 			var m: Vector2 = q[0].get_center().round()
 			if q[1] == "" and minf(q[0].size.x, q[0].size.y) > 11.0:
 				open[m] = q
-		five = world.chain(open.keys(), 34.0)
+		five = world.chain(open.keys(), 68.0)
 		if not five.is_empty():
 			site = open[five[0]]
 			at = five[0]
@@ -333,8 +334,17 @@ func _spawn(b: Vector2) -> void:
 ## Árvores e arbustos: fechados nos lotes de mata, soltos no resto da fábrica.
 func _wild() -> void:
 	var solid := _boxes.map(func(r: Rect2) -> Rect2: return r.grow(1.0)) + rects.map(func(r: Rect2) -> Rect2: return r.grow(1.3)) + plazas.map(func(q: Array) -> Rect2: return q[0])
-	var free := func(p: Vector2) -> bool:
-		return not solid.any(func(r: Rect2) -> bool: return r.has_point(p)) and not _doors.any(func(d: Vector2) -> bool: return d.distance_squared_to(p) < 3.2)
+	var by := bins(solid + _doors.map(func(d: Vector2) -> Rect2: return Rect2(d, Vector2.ZERO).grow(1.79)))
+	var free := func(p: Vector2) -> bool: return not in_bins(by, p)
+	var grown := {}                      # troncos por célula de 3 m, também os da cópia girada
+	var tight := func(p: Vector2) -> bool:
+		var c := Vector2i((p / 3.0).floor())
+		for a in range(-1, 2):
+			for b in range(-1, 2):
+				for t: Vector2 in grown.get(c + Vector2i(a, b), []):
+					if t.distance_squared_to(p) < 5.0:
+						return true
+		return false
 	for q in lots:
 		var r: Rect2 = q[0].grow(-0.4)
 		var wood: bool = q[1] == "mata"
@@ -343,8 +353,10 @@ func _wild() -> void:
 			var big := randf() < 0.4
 			var rad := randf_range(0.2, 0.36) if big else randf_range(0.08, 0.17)
 			var h := randf_range(12, 18) if big else randf_range(5, 9)
-			if p.length() > 3.0 and free.call(p) and not trees.any(func(t: Array) -> bool: return t[0].distance_squared_to(p) < 5.0 or t[0].distance_squared_to(-p) < 5.0):
+			if p.length() > 3.0 and free.call(p) and not tight.call(p):
 				trees.append([p, rad, h, big])
+				for t: Vector2 in [p, -p]:
+					grown.get_or_add(Vector2i((t / 3.0).floor()), []).append(t)
 		for i in roundi(r.get_area() * (BUSH if wood else 0.012)):
 			var p := r.position + Vector2(randf(), randf()) * r.size
 			var tall := wood and randf() < 0.34
@@ -359,7 +371,12 @@ func kind_at(p: Vector2) -> String:
 	for q in plazas:
 		if q[0].has_point(p):
 			return "brita"
-	for q in lots:
+	if _lot_bins.is_empty():             # só se consulta depois do traçado pronto
+		for q in lots:
+			for i in range(floori(q[0].position.x / BIN), floori(q[0].end.x / BIN) + 1):
+				for j in range(floori(q[0].position.y / BIN), floori(q[0].end.y / BIN) + 1):
+					_lot_bins.get_or_add(Vector2i(i, j), []).append(q)
+	for q: Array in _lot_bins.get(Vector2i((p / BIN).floor()), []):
 		if q[0].has_point(p):
 			var k: String = FLOOR[q[1]]
 			return "grama" if k == "folhas" and _noise.get_noise_2d(p.x, p.y) + _noise.get_noise_2d(-p.x, -p.y) > 0.12 else k
@@ -370,8 +387,8 @@ func _ground() -> void:
 	var l := lim + 4
 	var step := 2.0 if World.light else 1.0
 	var n := int(l * 2 / step) + 1
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := PackedColorArray()
+	cols.resize(n * n)
 	var box := hall.rect().grow(0.5)
 	for j in n:
 		for i in n:
@@ -387,22 +404,29 @@ func _ground() -> void:
 				var moss := _noise.get_noise_2d(p.x * 1.7 + 40.0, p.y * 1.7)
 				if k != "folhas" and k != "grama" and moss > 0.18:
 					c = c.lerp(TONE.grama, minf(0.75, (moss - 0.18) * 3.5))
-			st.set_color(Color(pow(c.r, 1.4), pow(c.g, 1.4), pow(c.b, 1.4)))
-			st.set_normal(Vector3.UP)
-			st.add_vertex(Vector3(p.x, 0, p.y))
-	for j in n - 1:
-		for i in n - 1:
-			var a := j * n + i
-			for k: int in [a, a + 1, a + n, a + 1, a + n + 1, a + n]:
-				st.add_index(k)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = mat()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
+			cols[j * n + i] = Color(pow(c.r, 1.4), pow(c.g, 1.4), pow(c.b, 1.4))
+	for pj in range(0, n - 1, World.PATCH):   # em blocos: o que está fora da tela não é desenhado
+		for pi in range(0, n - 1, World.PATCH):
+			var wi := mini(World.PATCH, n - 1 - pi) + 1
+			var wj := mini(World.PATCH, n - 1 - pj) + 1
+			var pv := PackedVector3Array()
+			var pc := PackedColorArray()
+			var ix := PackedInt32Array()
+			for j in wj:
+				pc.append_array(cols.slice((pj + j) * n + pi, (pj + j) * n + pi + wi))
+				for i in wi:
+					pv.append(Vector3(-l + (pi + i) * step, 0, -l + (pj + j) * step))
+					if i < wi - 1 and j < wj - 1:
+						var a := j * wi + i
+						ix.append_array([a, a + 1, a + wi, a + 1, a + wi + 1, a + wi])
+			var pn := PackedVector3Array()
+			pn.resize(pv.size())
+			pn.fill(Vector3.UP)
+			world._patch(pv, pn, pc, ix, mat(), null).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var k := Kit.new()                     # campo em volta
 	var f := float(l)
-	for q: Array in [[-300.0, 300.0, -300.0, -f], [-300.0, 300.0, f, 300.0], [-300.0, -f, -f, f], [f, 300.0, -f, f]]:
+	var out := f + 200.0
+	for q: Array in [[-out, out, -out, -f], [-out, out, f, out], [-out, -f, -f, f], [f, out, -f, f]]:
 		k.quad(Vector3(q[0], 0, q[2]), Vector3(q[1], 0, q[2]), Vector3(q[1], 0, q[3]), Vector3(q[0], 0, q[3]), TONE.grama.darkened(0.1))
 	k.node(world, "", false).material_override = mat()
 	_solid_box(Vector3(f * 2.0, 2.0, f * 2.0), Transform3D(Basis(), Vector3(0, -1, 0)), "chao")
@@ -459,15 +483,16 @@ func _above() -> void:
 			var p := Vector3(q[0].x * m, q[2], q[0].y * m)
 			bush.append(Transform3D(Basis(Vector3.UP, g.randf() * TAU).scaled(Vector3.ONE * q[1]), p))
 			bbs.add_leaf(p, q[1])
-	for i in 120 if World.light else 340:      # fora do muro, só cenário
+	for i in 240 if World.light else 680:      # fora do muro, só cenário
 		var a := g.randf() * TAU
 		var p := Vector2.from_angle(a) * (lim * 1.05 + g.randf() * 45.0) / maxf(absf(cos(a)), absf(sin(a)))
 		var big := g.randf() < 0.55
 		grow.call(Vector3(p.x, 0, p.y), g.randf_range(0.2, 0.36) if big else 0.14, g.randf_range(12, 18) if big else g.randf_range(6, 9), big)
+	var by := bins(rects)
 	if not World.light:                        # capim nas rachaduras: rasteiro, não desvia BB nem esconde ninguém
 		for i in int(lim * lim * 0.14):
 			var p := Vector2(g.randf_range(-lim, lim), g.randf_range(-lim, lim))
-			if not hall.rect().grow(0.3).has_point(p) and not rects.any(func(r: Rect2) -> bool: return r.has_point(p)):
+			if not hall.rect().grow(0.3).has_point(p) and not in_bins(by, p):
 				bush.append(Transform3D(Basis(Vector3.UP, g.randf() * TAU).scaled(Vector3(0.45, 0.22, 0.45) * g.randf_range(0.6, 1.2)), Vector3(p.x, 0.06, p.y)))
 	world.draw_trees(t, c, small, bush, world._leaf_cluster())
 	for s in 2:                                # linha do spawn
@@ -475,7 +500,7 @@ func _above() -> void:
 			var a: Vector2 = world.bases[s] + Vector2.from_angle(i * TAU / 80) * ZONE
 			var b: Vector2 = world.bases[s] + Vector2.from_angle((i + 1) * TAU / 80) * ZONE
 			var m := (a + b) * 0.5
-			if absf(m.x) < lim and absf(m.y) < lim and not rects.any(func(r: Rect2) -> bool: return r.has_point(a) or r.has_point(b)):
+			if absf(m.x) < lim and absf(m.y) < lim and not in_bins(by, a) and not in_bins(by, b):
 				_kit(m).box(Vector3(a.distance_to(b), 0.04, 0.16), Vector3(m.x, 0.02, m.y), Color("e0241c") if i % 2 else Color("f2f2ee"), Basis(Vector3.UP, -(b - a).angle()))
 
 const CONCRETE := Color("96958c")

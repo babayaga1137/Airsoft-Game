@@ -26,7 +26,7 @@ func zone():
 				await begin(place, sd, {"map": size}); var h = g.hot; var n = h.layers; var tag = "%s %d %s" % [place, sd, size]; var D = g.base(0).distance_to(g.base(1))
 				ok(h.single and g.maleta == null and h.get_child_count() == 1 and near(h.at[0].distance_to(g.base(0)), h.at[0].distance_to(g.base(1)), 12.0), "%s: uma zona de %.0f m, à mesma distância dos dois spawns (%.0f e %.0f m)" % [tag, h.radius, h.at[0].distance_to(g.base(0)), h.at[0].distance_to(g.base(1))])
 				var st = {"bad": 0, "shut": 0, "top": 0.0, "near": INF, "ms": 0.0, "still": 0, "n": 0}; var o = h.at[0]
-				run(h, 60.0, st); ok(h.lead == -1 and h.shut(0) == 0 and h.at[0] != o and st.top < 0.51, "%s, sem dono: nenhuma camada excluída e ela anda" % tag)
+				run(h, 60.0, st); ok(h.lead == -1 and h.shut(0) == 0 and h.at[0] != o and st.top < HotZones.SPEED + 0.01, "%s, sem dono: nenhuma camada excluída e ela anda" % tag)
 				g.inside = [2, 1]; run(h, 4.8, st); ok(h.lead == -1, "%s: maioria de menos de 5 s não muda o rumo" % tag); run(h, 0.3, st); ok(h.lead == 0, "%s: com 5 s, muda" % tag)
 				run(h, 45.0 * n + 100.0, st); var d = [h.at[0].distance_to(g.base(0)), h.at[0].distance_to(g.base(1))]
 				ok(h.shut(0) == n - 1 and d[0] > h.edge(n - 1) - 2.5 and d[1] < h.edge(1) + 2.5 and d[1] < d[0], "%s, Azul domina: foi a %.0f m do spawn azul e a %.0f do amarelo" % [tag, d[0], d[1]])

@@ -5,7 +5,7 @@ extends Node3D
 
 ## Parâmetros do gerador. Cada partida sorteia um mapa a partir da semente; tudo é
 ## espelhado em relação ao centro, então os dois times jogam no mesmo terreno.
-const SIZES := {"pequeno": [130.0, 142.0], "medio": [165.0, 182.0], "grande": [210.0, 230.0], "enorme": [280.0, 296.0]}   ## meia largura, m
+const SIZES := {"pequeno": [260.0, 284.0], "medio": [330.0, 364.0], "grande": [420.0, 460.0], "enorme": [560.0, 592.0]}   ## meia largura, m
 const DRAWN := ["pequeno", "medio", "grande"]      ## entram no sorteio; "enorme" só se escolhido
 const WOODS := {"aberta": 0.6, "media": 1.0, "fechada": 1.4}      ## densidade relativa da mata
 const TREES := 0.0125           ## árvores por m²
@@ -13,8 +13,8 @@ const BUSHES := 0.0385          ## moitas por m²
 const BASE_IN := 24.0           ## do spawn até o limite do mapa, m
 const BASE_TURN := 0.45         ## quanto a linha entre os spawns pode girar, rad
 const SITE_SIDE := [0.54, 0.70] ## afastamento lateral de A e C, fração da meia largura
-const SITE_SHIFT := 26.0        ## A e C podem ficar até isto mais perto de um dos times, m
-const SITE_GAP := 48.0          ## distância mínima entre dois lugares montados, m
+const SITE_SHIFT := 52.0        ## A e C podem ficar até isto mais perto de um dos times, m
+const SITE_GAP := 96.0          ## distância mínima entre dois lugares montados, m
 const RELIEF := [5.0, 11.0]      ## amplitude do relevo, m
 const SITES := {"cabana": "Casarão", "serraria": "Serraria", "clareira": "Torres", "trincheira": "Trincheira", "ruina": "Ruína"}
 const COVER := 1.10              ## altura mínima de um cover, m: quem se agacha atrás (Player.LOW) some
@@ -31,8 +31,10 @@ const GROUND := {"folhas": Color(0.31, 0.24, 0.13), "grama": Color(0.20, 0.31, 0
 ## Pisos de cada tipo de ponto: [dx, dz, meia largura, meio comprimento, piso].
 const FLOORS := {"cabana": [[0.0, 0.0, 4.9, 3.9, "madeira"]], "serraria": [[0.0, 0.0, 5.8, 3.8, "concreto"], [0.0, 0.0, 1.2, 2.6, "metal"]],
 	"clareira": [], "trincheira": [], "ruina": [[0.0, 0.0, 5.9, 4.9, "concreto"]]}
-## Construções fora dos pontos, sempre aos pares: tipo e quantos pares por tamanho de mapa (até 150, até 200 e mais de 200 m de meia largura).
-const EXTRAS := {"torre": [1, 1, 2], "vala": [1, 1, 2], "casebre": [1, 2, 2]}
+## Construções fora dos pontos, sempre aos pares: tipo e quantos pares por tamanho de mapa (até 300, até 400 e mais de 400 m de meia largura).
+const EXTRAS := {"torre": [3, 4, 7], "vala": [3, 4, 7], "casebre": [4, 7, 8]}
+## Lugares iguais aos dos pontos, sem bandeira, também aos pares e por tamanho: preenchem a mata entre um ponto e outro.
+const LONE := [2, 3, 4]
 const SITE_GROUND := {"cabana": "terra", "serraria": "terra", "clareira": "grama", "trincheira": "terra", "ruina": "brita"}
 
 static var light := false       ## celular e tablet: menos geometria e sem sombras; o mapa é o mesmo
@@ -58,7 +60,7 @@ var obstacles: Array = []       ## para a navegação e os abrigos dos bots
 var builds: Array = []          ## [Build]
 var _zone := {}                 ## célula de 24 m -> construções que mexem no terreno ou no piso dali
 var posts: Array = []           ## postos de tiro nas construções, para os bots
-var _forts: Array = []          ## só barricadas
+var _forts := {}                ## barricadas, por célula de 8 m e vizinhas
 var _cloth: Array = []
 var _floors: Array = []           ## [{c, half, yaw, kind}]
 var _cover := FastNoiseLite.new() ## onde o chão é grama, folha seca ou terra
@@ -168,8 +170,7 @@ func _floor(c: Vector2, half: Vector2, yaw: float, kind: String) -> void:
 		var mi := k.node(self, "", false)
 		mi.position = Vector3(f.c.x, height(f.c.x, f.c.y), f.c.y)
 		mi.rotation.y = yaw
-		if light:
-			mi.visibility_range_end = 90.0
+		mi.visibility_range_end = 90.0 if light else SIGHT[place]
 
 ## Ruído igual em p e -p.
 func _n(x: float, z: float) -> float:
@@ -258,9 +259,22 @@ func _plan(opt: Dictionary) -> void:
 	else:
 		_three(at, kinds, opt.get("mode", "") == "dominio")
 	# pares fora dos pontos
+	var step := 0 if half < 300.0 else (1 if half < 400.0 else 2)
+	for n in LONE[step]:
+		for i in 60:
+			var p := (Vector2(randf_range(-1, 1), randf_range(-1, 1)) * (half - 30.0)).round()
+			if p.length() < 60.0 or bases.any(func(q: Vector2) -> bool: return p.distance_to(q) < ZONE_R + 24.0) or sites.any(func(f: Dictionary) -> bool: return p.distance_to(f.pos) < 75.0):
+				continue
+			var kind: String = kinds[(n + 3) % kinds.size()]
+			turn = randi() % 4
+			for m: int in [0, 1]:
+				var f := {"name": SITES[kind], "kind": kind, "pos": p * (1 - 2 * m), "turn": 0.0, "pole": p * (1 - 2 * m), "lone": m == 0}
+				sites.append(f)
+				_raise(kind, f.pos, turn + 2 * m, f)
+			break
 	var list := []
 	for k: String in EXTRAS:
-		for i in EXTRAS[k][0 if half < 150.0 else (1 if half < 200.0 else 2)]:
+		for i in EXTRAS[k][step]:
 			list.append(k)
 	for k: String in list:
 		for i in 60:
@@ -359,12 +373,13 @@ func twin(f: Dictionary) -> Dictionary:
 
 ## O que precisa ser montado uma vez só: a cópia girada sai sozinha.
 func prime() -> Array:
+	var lone := sites.filter(func(f: Dictionary) -> bool: return f.get("lone", false))
 	if flags.size() == 5:
-		return [flags[2], flags[0], flags[1]]
+		return [flags[2], flags[0], flags[1]] + lone
 	var o := [flags[1], flags[0]]
 	if flags[2].pos != -flags[0].pos:
 		o.append(flags[2])
-	return o
+	return o + lone
 
 ## Domínio: pontos sorteados em triângulo. A fica do lado do Azul e C é o reflexo dele do lado do Amarelo; B, o do meio,
 ## fica à mesma distância das duas bases. Assim, em linha reta, cada time tem as mesmas três distâncias.
@@ -414,72 +429,118 @@ func register(b: Build) -> void:
 		for j in range(floori((at.y - r) / 24.0), floori((at.y + r) / 24.0) + 1):
 			_zone[Vector2i(i, j)] = _zone.get(Vector2i(i, j), []) + [b]
 
+## No computador, construções e abrigos só são desenhados até aqui, m. Na cidade e na fábrica as ruas não deixam ver mais que uns 35 m.
+const SIGHT := {"mata": 245.0, "cidade": 160.0, "fabrica": 160.0}
+const PATCH := 40                ## o chão é dividido em blocos de tantas células de lado, para não desenhar o que está fora da tela
+
 func _ground() -> void:
 	var n := 2 if mode == "estande" else int(half * 0.85)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half := self.half
 	var step := half * 2.0 / (n - 1)
 	var base := Color(0.17, 0.23, 0.10) if mode == "estande" else Color.BLACK
+	var v := PackedVector3Array()
+	var c := PackedColorArray()
+	v.resize(n * n)
+	c.resize(n * n)
 	for j in n:
 		for i in n:
 			var x := -half + i * step
 			var z := -half + j * step
 			if mode == "mata":
 				base = GROUND[ground_kind(Vector2(x, z))]
-			st.set_color(base.lightened(randf() * 0.10).lerp(Color(0.22, 0.31, 0.15), randf() * 0.2 if mode == "mata" else 0.0))
-			st.add_vertex(Vector3(x, land(x, z), z))
+			c[j * n + i] = base.lightened(randf() * 0.10).lerp(Color(0.22, 0.31, 0.15), randf() * 0.2 if mode == "mata" else 0.0)
+			v[j * n + i] = Vector3(x, land(x, z), z)
 	# a malha do chão é recortada no contorno das trincheiras e continua pelas paredes e pelo fundo
-	var pits := builds.filter(func(b: Build) -> bool: return not b.path.is_empty())
-	var edges := pits.map(func(b: Build) -> PackedVector2Array: return b.outline())
+	var near := {}                       # célula -> contorno da trincheira que pode passar por ela
 	var cut: Array = []
-	for j in n - 1:
-		for i in n - 1:
-			var a := j * n + i
-			var o := Vector2(-half + i * step, -half + j * step)
-			var pit := -1
-			for q in pits.size():
-				if o.distance_to(pits[q].c) < 18.0:
-					pit = q
-			for t: Array in [[0, 1, 2], [1, 3, 2]]:
-				if pit >= 0:
-					var tri := PackedVector2Array()
-					for k: int in t:
-						tri.append(o + Vector2(k & 1, k >> 1) * step)
-					if not Geometry2D.intersect_polygons(tri, edges[pit]).is_empty():
-						for r: PackedVector2Array in Geometry2D.clip_polygons(tri, edges[pit]):
-							var ix := Geometry2D.triangulate_polygon(r)
-							for k in range(0, ix.size(), 3):
-								cut.append(Build._up([_at(r[ix[k]]), _at(r[ix[k + 1]]), _at(r[ix[k + 2]])], Vector3.UP))
-						continue
-				for k: int in t:
-					st.add_index(a + (k & 1) + (k >> 1) * n)
-	var grass := cut.size()
-	for q in pits.size():
-		cut.append_array(pits[q].dig(edges[q]))
-	var next := n * n
-	for i in cut.size():
-		for v: Vector3 in cut[i]:
-			st.set_color(GROUND[ground_kind(Vector2(v.x, v.z))].lightened(0.05).lerp(Color(0.22, 0.31, 0.15), 0.1) if i < grass else GROUND["terra"].darkened(0.15))
-			st.add_vertex(v)
-			st.add_index(next)
-			next += 1
-	st.generate_normals()
-	var mesh := st.commit()
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
+	var dug: Array = []
+	for b: Build in builds:
+		if b.path.is_empty():
+			continue
+		var e: PackedVector2Array = b.outline()
+		dug.append_array(b.dig(e))
+		for i in range(maxi(0, floori((b.c.x - 18.0 + half) / step)), mini(n - 2, ceili((b.c.x + 18.0 + half) / step)) + 1):
+			for j in range(maxi(0, floori((b.c.y - 18.0 + half) / step)), mini(n - 2, ceili((b.c.y + 18.0 + half) / step)) + 1):
+				near[j * n + i] = e
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.vertex_color_is_srgb = true
 	m.roughness = 1.0
-	mi.material_override = m
-	add_child(mi)
 	var body := StaticBody3D.new()
 	body.set_meta("kind", "chao")
-	var cs := CollisionShape3D.new()
-	cs.shape = mesh.create_trimesh_shape()
-	body.add_child(cs)
+	for pj in range(0, n - 1, PATCH):
+		for pi in range(0, n - 1, PATCH):
+			var wi := mini(PATCH, n - 1 - pi) + 1
+			var wj := mini(PATCH, n - 1 - pj) + 1
+			var pv := PackedVector3Array()
+			var pn := PackedVector3Array()
+			var pc := PackedColorArray()
+			var ix := PackedInt32Array()
+			for j in range(pj, pj + wj):
+				var a := j * n + pi
+				pv.append_array(v.slice(a, a + wi))
+				pc.append_array(c.slice(a, a + wi))
+				var up := maxi(j - 1, 0)
+				var down := mini(j + 1, n - 1)
+				for i in range(pi, pi + wi):
+					var l := maxi(i - 1, 0)
+					var r := mini(i + 1, n - 1)
+					pn.append(Vector3((v[j * n + l].y - v[j * n + r].y) / ((r - l) * step), 1.0, (v[up * n + i].y - v[down * n + i].y) / ((down - up) * step)).normalized())
+			for j in wj - 1:
+				for i in wi - 1:
+					var a := j * wi + i
+					var cell := (pj + j) * n + pi + i
+					if near.has(cell):
+						var o := Vector2(v[cell].x, v[cell].z)
+						for t: Array in [[0, 1, 2], [1, 3, 2]]:
+							var tri := PackedVector2Array()
+							for k: int in t:
+								tri.append(o + Vector2(k & 1, k >> 1) * step)
+							if Geometry2D.intersect_polygons(tri, near[cell]).is_empty():
+								for k: int in t:
+									ix.append(a + (k & 1) + (k >> 1) * wi)
+								continue
+							for q: PackedVector2Array in Geometry2D.clip_polygons(tri, near[cell]):
+								var it := Geometry2D.triangulate_polygon(q)
+								for k in range(0, it.size(), 3):
+									cut.append(Build._up([_at(q[it[k]]), _at(q[it[k + 1]]), _at(q[it[k + 2]])], Vector3.UP))
+						continue
+					ix.append_array([a, a + 1, a + wi, a + 1, a + wi + 1, a + wi])
+			if not ix.is_empty():
+				_patch(pv, pn, pc, ix, m, body)
+	# bordas e interior das trincheiras, à parte
+	if not cut.is_empty() or not dug.is_empty():
+		var grass := cut.size()
+		cut.append_array(dug)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in cut.size():
+			for q: Vector3 in cut[i]:
+				st.set_color(GROUND[ground_kind(Vector2(q.x, q.z))].lightened(0.05).lerp(Color(0.22, 0.31, 0.15), 0.1) if i < grass else GROUND["terra"].darkened(0.15))
+				st.add_vertex(q)
+		st.generate_normals()
+		var a := st.commit_to_arrays()
+		var ix := PackedInt32Array(range(cut.size() * 3))
+		_patch(a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_NORMAL], a[Mesh.ARRAY_COLOR], ix, m, body)
 	add_child(body)
+
+func _patch(v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, ix: PackedInt32Array, m: Material, body: StaticBody3D) -> MeshInstance3D:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_NORMAL] = n
+	a[Mesh.ARRAY_COLOR] = c
+	a[Mesh.ARRAY_INDEX] = ix
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	add_child(mi)
+	if body:
+		var cs := CollisionShape3D.new()
+		cs.shape = mesh.create_trimesh_shape()
+		body.add_child(cs)
+	return mi
 
 func _at(p: Vector2) -> Vector3:
 	return Vector3(p.x, land(p.x, p.y), p.y)
@@ -793,10 +854,10 @@ func _reserved(x: float, z: float, m: float) -> bool:
 	for f in sites:
 		if p.distance_to(f.pos) < 7.0 + m:
 			return true
-	for b: Build in builds:
+	for b: Build in _zone.get(Vector2i(floori(x / 24.0), floori(z / 24.0)), []):      # PAD + 10 m cobre o que near() alcança
 		if b.near(p) and b.holds(p, 1.2 + m):
 			return true
-	for o in _forts:
+	for o in _forts.get(Vector2i(floori(x / 8.0), floori(z / 8.0)), []):
 		var d: float = o.half.x + 0.9 + m
 		if p.distance_squared_to(o.c) < d * d:
 			return true
@@ -882,15 +943,17 @@ func _place(x: float, z: float, half: float, tall: float, yaw: float, kind: int)
 				for q in 4:
 					k.box(Vector3(half * 2.0 + 0.04, 0.05, thick + 0.05), Vector3(0, top - 0.3 - q * 0.55, 0), w.darkened(0.3))
 			var mi := k.node(b)
-			if light:
-				mi.visibility_range_end = 110.0
+			mi.visibility_range_end = 110.0 if light else SIGHT[place]
 			b.position = Vector3(c.x, y + h * 0.5 - 0.4, c.y)
 			add_child(b)
 		b.rotation.y = yaw
 		b.set_meta("tapa", true)          # segura o som (Sfx)
 		var o := {"c": c, "half": Vector2(half, (h * 0.5 if kind == 1 else thick * 0.5)), "n": Vector2(sin(yaw), cos(yaw)), "low": low, "tier": 2 if kind >= 2 else 3}
 		obstacles.append(o)
-		_forts.append(o)
+		var cell := Vector2i(floori(c.x / 8.0), floori(c.y / 8.0))
+		for i in range(-1, 2):
+			for j in range(-1, 2):
+				_forts.get_or_add(cell + Vector2i(i, j), []).append(o)
 
 ## Barricadas soltas em volta de cada ponto: [dx, dz, meia largura, altura, giro, tipo]. As construções estão em build.gd.
 const PIECES := {
@@ -939,9 +1002,10 @@ func _fort() -> void:
 			for q in sites:
 				if p.distance_to(q.pos) < 15.0:
 					free = false
-			for b: Build in builds:
-				if b.near(p) and b.holds(p, 3.0) or b.near(-p) and b.holds(-p, 3.0):
-					free = false
+			for m2: float in [1.0, -1.0]:
+				for b: Build in _zone.get(Vector2i(floori(p.x * m2 / 24.0), floori(p.y * m2 / 24.0)), []):
+					if b.near(p * m2) and b.holds(p * m2, 3.0):
+						free = false
 			if free:
 				var k := randi() % 3
 				_place(p.x, p.y, randf_range(1.1, 1.9), [2.1, 0.9, 1.1][k], face + randf_range(-0.6, 0.6), k)

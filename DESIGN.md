@@ -58,8 +58,9 @@ A M249 serve para suprimir, não para acertar: atira enquanto o gatilho estiver 
 Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência são da classe.
 
 ## Mapa
-Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (260 a 460 m de lado; "Enorme", até 590 m, só se escolhido), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
-Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas na versão 0.6: Azul 26, Amarelo 30. No mapa médio há de 94 a 115 m entre pontos vizinhos e uns 155 m do spawn ao centro.
+Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (520 a 920 m de lado; "Enorme", até 1.180 m, só se escolhido), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
+Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas na versão 0.6: Azul 26, Amarelo 30. No mapa médio há uns 310 a 350 m do spawn ao centro.
+Desde a revisão 76 os três cenários têm o dobro da largura e do comprimento (4 vezes a área). Os objetos não mudaram de tamanho: o espaço novo tem mais ruas, quadras, lotes, construções e abrigos, e na mata há lugares iguais aos dos pontos, sem bandeira (`World.LONE`). Distâncias e partidas medidas antes dela, citadas neste documento, são dos mapas menores.
 
 ### Construções (`build.gd`)
 | Tipo | O que tem | Onde |
@@ -67,9 +68,9 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 | Casarão | dois andares, duas portas para fora, duas escadas, dez janelas | ponto |
 | Serraria | galpão aberto, meias paredes de metal, pilhas de tábuas | ponto |
 | Ruína | paredes quebradas, dois trechos de laje com escada | ponto |
-| Torres | duas torres de vigia de 3,6 m, uma de cada lado do círculo | ponto; mais um ou dois pares soltos |
-| Trincheira | vala de 1,3 m com rampas nas pontas e abrigo coberto no meio | ponto; versão curta em um ou dois pares soltos |
-| Casebre | um cômodo, duas portas, quatro janelas | um ou dois pares soltos |
+| Torres | duas torres de vigia de 3,6 m, uma de cada lado do círculo | ponto; mais três a sete pares soltos |
+| Trincheira | vala de 1,3 m com rampas nas pontas e abrigo coberto no meio | ponto; versão curta em três a sete pares soltos |
+| Casebre | um cômodo, duas portas, quatro janelas | quatro a oito pares soltos |
 
 - BBs e pessoas colidem com paredes, lajes, telhados e parapeitos; passam por portas e janelas. O cano não atravessa parede fina.
 - Passos soam conforme o piso em que se está (assoalho, concreto, estrado). Parede, laje e telhado abafam; pela janela o som passa livre.
@@ -79,22 +80,22 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 
 ## Cenário "Cidade do Oriente Médio" (`city.gd`, `casa.gd`)
 - Escolhido em Partida ou na sala, na opção Cenário. Cada partida sorteia um bairro novo, igual a si mesmo girado 180 graus.
-- Ruas nos dois sentidos formam quadras de 20 a 26 m de frente, com cruzamentos livres de objetos; num mapa médio são 10 ruas num sentido e 6 no outro. Ruas de 4 m, com vielas de 3 m (cerca de uma em quatro), e becos de 3 a 4 m. Nas ruas estacionam carros; nas vielas, só banca, caixotes, tambores e meio muro. Sobra sempre passagem de pelo menos 1,3 m, e a boca dos becos fica livre. Muros atravessados, vans e caminhões, em lados alternados, cortam a rua: num mapa médio medido, a linha de visão ao longo dela tem mediana de 9 a 11 m, 90% até 21 m e máximo de 34 m.
+- Ruas nos dois sentidos formam quadras de 20 a 26 m de frente, com cruzamentos livres de objetos; num mapa médio são 24 ruas num sentido e umas 14 no outro. Ruas de 4 m, com vielas de 3 m (cerca de uma em quatro), e becos de 3 a 4 m. Nas ruas estacionam carros; nas vielas, só banca, caixotes, tambores e meio muro. Sobra sempre passagem de pelo menos 1,3 m, e a boca dos becos fica livre. Muros atravessados, vans e caminhões, em lados alternados, cortam a rua: num mapa médio medido, a linha de visão ao longo dela tem mediana de 9 a 11 m, 90% até 21 m e máximo de 34 m.
 - Casas de um ou dois andares, nunca mais. Casa térrea e loja têm terraço com escada; sobrado tem janelas nos dois andares; pátio murado; prédio em ruína. Têm porta na frente e nos fundos. Cerca de 1 em 5 é trancada.
 - Abrigos: sedãs, picapes, carros queimados, vans, caminhões, barreiras de concreto, sacos de areia, tambores, caixotes, pneus, entulho e bancas. Passa BB por baixo dos carros.
 - Pontos: Mercado, Praça e Oficina, sorteados (lugares: ver Domínio). Área do spawn de 26 m, com a linha pintada no chão.
-- Tamanhos (meia largura): pequeno cerca de 80 m, médio 95, grande 110, enorme 125.
-- Peso: até cerca de 370 mil triângulos por vista, contra 440 a 780 mil na mata.
+- Tamanhos (meia largura): pequeno cerca de 155 m, médio 180, grande 205, enorme 235.
+- Peso: até cerca de 650 mil triângulos por vista. Casas e objetos só são desenhados até 160 m (`World.SIGHT`).
 - Conferência em 24 partidas simuladas de 8 x 8, já com esquadrões: Azul 14, Amarelo 10. Quem toma os três pontos costuma manter (mediana de pontos do perdedor: 21% dos do vencedor; na mata, 66% em 8 partidas).
 - Cenário novo: seguir o contrato de `City` (plan() e raise()), como faz `Factory`, e entrar em `World.PLACES`.
 
 ## Cenário "Fábrica abandonada" (`factory.gd`, `galpao.gd`, `predio.gd`)
 - Cada partida sorteia uma fábrica nova, igual a si mesma girada 180 graus. Nunca faltam: um grande galpão, lotes de mata, construções e lotes de entulho (`Factory.NEED`). O resto dos lotes é sorteado (`MORE`).
-- Galpão no centro (sempre o ponto B): de 36 x 22 m no mapa pequeno a 52 x 28 m no médio, 60 x 32 no grande e 68 x 36 no enorme, atravessado ou apontado para os spawns. Seis portões, portas, janelas, pilares que servem de abrigo, telhado em dentes de serra com telhas faltando e, em dois cantos opostos, uma sala com mezanino e escada. Por dentro, um de três temas: produção, depósito ou desmonte.
+- Galpão no centro (sempre o ponto B): de 36 x 22 m no mapa pequeno a 52 x 28 m no médio, 60 x 32 no grande e 68 x 36 no enorme (não dobrou com o mapa), atravessado ou apontado para os spawns. Seis portões, portas, janelas, pilares que servem de abrigo, telhado em dentes de serra com telhas faltando e, em dois cantos opostos, uma sala com mezanino e escada. Por dentro, um de três temas: produção, depósito ou desmonte.
 - Em volta, ruas de 4 m nos dois sentidos separam os lotes: mata, prédios (almoxarifado, escritório, subestação, ruína, telheiro, casebre, torre), entulho, pátio de carga e tanques. Muros quebrados e caminhões cortam as ruas: num mapa médio medido, a vista ao longo delas tem mediana de 9 a 10 m, 90% até 20 m e máximo de 27 m.
 - Pontos A e C: Silos, Pátio de Carga, Ferro-velho ou Caldeiras, sorteado e igual dos dois lados.
 - Todo cover baixo tem de 1,10 a 1,42 m. As faces dos objetos encostam na malha dos caminhos (`Factory._settle`), senão os bots atravessariam as quinas.
-- Meia largura: pequeno cerca de 72 m, médio 86, grande 100, enorme 116. Peso: até cerca de 960 mil triângulos por vista (mata, 440 a 780 mil).
+- Meia largura: pequeno cerca de 144 m, médio 172, grande 200, enorme 232. Peso: até cerca de 1,4 milhão de triângulos por vista (mata, 810 mil).
 - Partidas simuladas de 8 x 8: no Domínio, 24 (8 por tamanho), 12 vitórias para cada time, o perdedor com mediana de 55% dos pontos do vencedor; na Posse, já com zonas de 50 m, 36 de 10 min, Azul 15 e Amarelo 21 (compatível com acaso), mas quem domina costuma ganhar de muito: o perdedor fica com mediana de uns 15% dos pontos do vencedor. Nenhum bot preso nessas 60 partidas.
 
 ## Clima (`clima.gd`, `glare.gd`)
@@ -132,8 +133,8 @@ Tudo é espelhado em relação ao centro, então os spawns são equidistantes e 
 - **Posse da maleta** (`maleta.gd`, `Match._possess`): uma maleta no centro do mapa. Ao fim do tempo, vence o time com mais pontos; pontos inteiros iguais são empate.
   - Pontos: o time que está com a maleta ganha 0,5 por segundo, só enquanto quem a carrega está dentro da Hot Zone do próprio time; fora dela, não ganha nem perde. Quem está sem ela perde 0,25 por segundo, também quando ela está no chão. Cada adversário eliminado (sem socorro a tempo) vale 2 pontos; o hit sozinho não vale.
   - Piso: a cada dezena alcançada (10, 20, 30...), esse valor vira o novo limite inferior do time.
-  - Hot Zones (`hot.gd`): uma por time, círculo de 50 m de raio (40 m na fábrica e 30 m na cidade, que são bem menores) na cor dele, que anda a 0,5 m/s por onde dá para passar. Começam espelhadas, aos lados do centro do mapa. Aparecem no terreno, na tela com a distância e no mapa com o rumo. Quem hospeda as move, e a posição e as camadas vão a todos.
-  - Camadas: para cada time, o mapa é dividido em anéis a partir do spawn dele, 4 se os spawns ficam a mais de 200 m um do outro (toda mata e a fábrica enorme) e 3 nos outros. A cada 45 s com a maleta, a zona do time perde a camada mais próxima do próprio spawn e se afasta; a cada 45 s sem ela, perde a mais distante e volta. Quando a posse troca, as duas zonas invertem o rumo na hora, a 1 m/s no primeiro trecho, e a exclusão recomeça do outro lado, de onde estava: quem foi até a última camada perde primeiro a última. A partida começa no meio da escala. Com a maleta no chão, a contagem para. Uma zona pega numa camada recém-excluída sai dela a 1,5 m/s, pelo lado liberado. A camada vale para o centro da zona. O limite aparece tracejado no mapa; avisos na tela dizem quando a zona inverte o rumo e quando perde uma camada.
+  - Hot Zones (`hot.gd`): uma por time, círculo de 50 m de raio (40 m na fábrica e 30 m na cidade) na cor dele, que anda a 1 m/s por onde dá para passar (0,5 antes de os mapas dobrarem). Começam espelhadas, aos lados do centro do mapa. Aparecem no terreno, na tela com a distância e no mapa com o rumo. Quem hospeda as move, e a posição e as camadas vão a todos.
+  - Camadas: para cada time, o mapa é dividido em anéis a partir do spawn dele, 4 se os spawns ficam a mais de 200 m um do outro (todos os mapas atuais) e 3 nos outros. A cada 45 s com a maleta, a zona do time perde a camada mais próxima do próprio spawn e se afasta; a cada 45 s sem ela, perde a mais distante e volta. Quando a posse troca, as duas zonas invertem o rumo na hora, a 2 m/s no primeiro trecho, e a exclusão recomeça do outro lado, de onde estava: quem foi até a última camada perde primeiro a última. A partida começa no meio da escala. Com a maleta no chão, a contagem para. Uma zona pega numa camada recém-excluída sai dela a 3 m/s, pelo lado liberado. A camada vale para o centro da zona. O limite aparece tracejado no mapa; avisos na tela dizem quando a zona inverte o rumo e quando perde uma camada.
   - Spawn adversário: a borda da zona fica a pelo menos 10 m da área dele. Nos mapas em que isso não cabe (cidade e fábrica pequenas, principalmente), o centro fica a pelo menos 45% da distância entre os spawns.
   - Pegar: passar a até 1,5 m. Soltar: B, ou SOLTAR no toque; quem soltou só pega de novo depois de se afastar 2,5 m. Quem é atingido a larga onde caiu.
   - Quem a carrega não corre, mas atira, arremessa e socorre.
