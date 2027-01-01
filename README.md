@@ -16,7 +16,7 @@ Menu > Customizar armas (ou o botão embaixo da arma, na tela da partida): mira 
 Quando a partida acaba, "Repetir a partida" começa outra no mesmo mapa e com as mesmas regras. Na sala, o botão aparece no saguão para quem hospeda.
 
 ## Jogar com amigos
-Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
+Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras. Quem entra pode colar o código com Ctrl+V (Cmd+V no Mac), mesmo copiado junto com a mensagem.
 Todos abrem o mesmo endereço (servidor próprio, abaixo) ou o mesmo arquivo `servidor/AirsoftSim.html`, no Firefox ou no Chrome. Quem cria deve manter a janela visível.
 Se a conexão falhar, uma faixa no alto mostra a etapa e o botão "Copiar detalhes".
 O microfone é opcional: sem ele, a pessoa joga e ouve os outros. Com ele, fica aberto no saguão e na partida. Na partida, a voz perde volume com a distância e some a 45 m, para os dois times.

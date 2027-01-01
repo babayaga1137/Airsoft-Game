@@ -10,6 +10,7 @@ signal finished                          ## partida acabou, de volta ao saguão
 signal class_denied                      ## outra pessoa pegou antes a classe escolhida para a volta
 signal crate_denied(why: String)          ## quem hospeda recusou a caixa de suprimentos
 signal closed(why: String)
+signal pasted(text: String)              ## Ctrl+V na tela da sala
 
 const VERSION := 53
 const MAX_PEOPLE := 12
@@ -48,6 +49,11 @@ func _ready() -> void:
 
 static func available() -> bool:
 	return OS.has_feature("web") and JavaScriptBridge.get_interface("airsoftNet") != null
+
+## Liga o Ctrl+V do navegador, só enquanto a tela da sala está aberta.
+func want_paste(on: bool) -> void:
+	if _js:
+		_js.paste = on
 
 # ---------- sala ----------
 func create(n: String, c: Dictionary) -> void:
@@ -103,6 +109,7 @@ func _event(a: Array) -> void:
 	var data := str(a[2])
 	match kind:
 		"ready": lobby_changed.emit()
+		"paste": pasted.emit(data)
 		"error": _fail(data)
 		"open":
 			if role == "client":
