@@ -70,7 +70,7 @@ func _ready() -> void:
 func set_help(in_match: bool) -> void:
 	help.visible = not touch
 	_help_t = 14.0 if in_match else 1e9
-	help.text = """WASD mover   Shift correr (10 s de stamina)
+	help.text = """WASD mover   Shift + W correr, só para a frente (10 s de stamina)
 C agachar   Z deitar   Espaço pular (1/4 da stamina)
 %s
 Roda zoom da luneta

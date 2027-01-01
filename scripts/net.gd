@@ -12,8 +12,9 @@ signal crate_denied(why: String)          ## quem hospeda recusou a caixa de sup
 signal closed(why: String)
 signal pasted(text: String)              ## Ctrl+V na tela da sala
 
-const VERSION := 54
+const VERSION := 55
 const MAX_PEOPLE := 12
+const FULL := "Esse esquadrão já tem 4 pessoas."
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 54.0                         ## posição em 1/54 m (cabe até 606 m)
 const LETTERS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -21,7 +22,7 @@ const LETTERS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 var role := ""                           ## "", "host", "client"
 var code := ""
 var me := ""
-var people := {}                         ## id -> {nick, cls, team}
+var people := {}                         ## id -> {nick, cls, team, squad (em Squad.NAMES)}
 var cfg := {}
 var running := false
 var game: Match
@@ -64,7 +65,7 @@ func create(n: String, c: Dictionary) -> void:
 	code = ""
 	for i in 5:
 		code += LETTERS[randi() % LETTERS.length()]
-	people = {me: {"nick": nick, "cls": c.cls, "team": 0, "fit": Wear.chosen(c.cls), "pecas": Parts.looks()}}
+	people = {me: {"nick": nick, "cls": c.cls, "team": 0, "squad": 0, "fit": Wear.chosen(c.cls), "pecas": Parts.looks()}}
 	_js.host(code)
 
 func enter(c: String, n: String) -> void:
@@ -178,11 +179,48 @@ func choose(cls: String, team: int) -> bool:
 	if not _allowed(me, cls, team):
 		return false
 	people[me].cls = cls
-	people[me].team = team
+	_move(me, team)
 	people[me].fit = fit
 	people[me].pecas = Parts.looks()
 	_lobby()
 	return true
+
+## Pessoas em cada esquadrão de um time, sem contar `but`: [n, n, n].
+func crews(team: int, but := "") -> Array:
+	var n := Squad.NAMES.map(func(_s: String) -> int: return 0)
+	for p in people:
+		if p != but and int(people[p].team) == team:
+			n[int(people[p].get("squad", 0))] += 1
+	return n
+
+## O esquadrão `want` nesse time ou, se está cheio, o primeiro com vaga. Cabem todos: a sala tem 12 pessoas, e o time, 3 x 4.
+func _vacancy(id: String, team: int, want: int) -> int:
+	var n := crews(team, id)
+	if n[want] < Squad.SIZE:
+		return want
+	for i in n.size():
+		if n[i] < Squad.SIZE:
+			return i
+	return want
+
+## Troca de time: fica no esquadrão de mesmo nome, se há vaga.
+func _move(id: String, team: int) -> void:
+	people[id].squad = _vacancy(id, team, int(people[id].get("squad", 0)))
+	people[id].team = team
+
+func _join_squad(id: String, i: int) -> bool:
+	if i < 0 or i >= Squad.NAMES.size() or crews(int(people[id].team), id)[i] >= Squad.SIZE:
+		return false
+	people[id].squad = i
+	_lobby()
+	return true
+
+## Escolha do esquadrão de quem está nesta máquina. Vale a partir da próxima partida.
+func choose_squad(i: int) -> bool:
+	if role == "client":
+		_json("host", {"t": "esq", "i": i})
+		return true
+	return _join_squad(me, i)
 
 ## Armas mudadas no meio da partida: os outros as veem a partir da próxima vida de quem mudou.
 func send_looks() -> void:
@@ -210,7 +248,7 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				return
 			var team := 0 if _count(0) <= _count(1) else 1
 			var cls := str(d.get("cls", "assault"))
-			people[peer] = {"nick": clean(str(d.get("nick", ""))), "cls": cls if _allowed(peer, cls, team) else "assault", "team": team, "fit": str(d.get("fit", "")).left(24), "pecas": Parts.clean_looks(d.get("pecas"))}
+			people[peer] = {"nick": clean(str(d.get("nick", ""))), "cls": cls if _allowed(peer, cls, team) else "assault", "team": team, "squad": _vacancy(peer, team, 0), "fit": str(d.get("fit", "")).left(24), "pecas": Parts.clean_looks(d.get("pecas"))}
 			_json(peer, {"t": "you", "id": peer})
 			_lobby()
 		"pick":
@@ -220,12 +258,15 @@ func _from_client(peer: String, d: Dictionary) -> void:
 				var ok := _allowed(peer, c, t)
 				if ok:
 					people[peer].cls = c
-					people[peer].team = t
+					_move(peer, t)
 					people[peer].fit = str(d.get("fit", "")).left(24)
 					people[peer].pecas = Parts.clean_looks(d.get("pecas"))
 				_lobby()
 				if not ok:
 					_json(peer, {"t": "say", "m": "Já há um Support nesse time."})
+		"esq":
+			if people.has(peer) and not _join_squad(peer, int(d.get("i", -1))):
+				_json(peer, {"t": "say", "m": FULL})
 		"armas":
 			if game and game.peers.has(peer) and people.has(peer) and game.peers[peer] is Bot:
 				people[peer].pecas = Parts.clean_looks(d.get("pecas"))

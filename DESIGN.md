@@ -190,7 +190,7 @@ Desde a revisão 79 os três cenários têm o dobro da largura e do comprimento 
 Ricochete não conta como hit. Fogo amigo é opcional.
 
 - **Tiro em movimento**: cada BB ganha um desvio extra proporcional à velocidade (4,5 mrad por m/s em cada eixo; 1,3x no DMR e no Support, 1,8x no Sniper; `Roster.move_spread`). Mirar reduz a velocidade à metade e, com ela, o desvio. Depois de parar, a arma leva até 0,8 s para firmar. Não há cruz na tela: para precisão, a mira da própria arma. Vale para pessoas e bots. Valores arbitrados.
-- **Stamina** (`stamina.gd`; barra embaixo, no centro): correr gasta a barra inteira em 10 s. Depois de 3 s sem correr ela começa a voltar, e leva 10 s de vazia a cheia. Cada raspão recomeça os 3 s de espera. Cada pulo gasta 1/4. Vale para pessoas e bots, em todos os modos e no estande.
+- **Stamina** (`stamina.gd`; barra embaixo, no centro): correr gasta a barra inteira em 10 s. Depois de 3 s sem correr ela começa a voltar, e leva 10 s de vazia a cheia. Cada raspão recomeça os 3 s de espera. Cada pulo gasta 1/4. Vale para pessoas e bots, em todos os modos e no estande. A pessoa só corre para a frente (Shift + W): de lado, de costas ou na diagonal, Shift não muda nada, e ela anda sem gastar. No toque, o direcional corre até uns 25 graus do reto (`Player.RUN_CONE`).
   - Regras arbitradas: com menos de 1/4 não se pula; transpor um obstáculo sem pular não custa; depois de zerar, só se corre de novo com 10% da barra (4 s depois). Quem volta do spawn vem com ela cheia; o abatido descansa; quem assume um bot recebe a dele.
   - Bots: longe do contato correm até sobrar 40% e andam até encher; em contato, socorrendo, fugindo de granada ou buscando a maleta, usam tudo. Com pressa e sem fôlego, andam no passo de uma pessoa (3,2 m/s vezes a classe). Uma dupla com menos de 30% espera até 5 s antes do próximo lance.
   - Ofegante: com 25% da barra ou menos, mirar faz a mira subir e descer no ritmo da respiração (42 por minuto), até a barra voltar a 30%. Oscila até 0,9 grau em pé, 0,6 agachado e 0,4 deitado com a barra vazia, e 60% disso perto dos 30%. Não dá para prender o ar nesse estado, e ouve-se a respiração. Bots ofegantes erram 1,6 vez mais a mira. Valores arbitrados em `Player.GASP`.
@@ -222,7 +222,7 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 - Na sala, todos voltam ao saguão e quem hospeda vê o botão ao lado de "Começar". Vale a classe e o time que cada um tiver escolhido ali; as regras são as da última partida. "Começar" sorteia outro mapa.
 
 ## IA
-**Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e as pessoas da sala ficam juntas no Alfa. A divisão sai da lista de jogadores, então é igual em todas as máquinas.
+**Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e na sala cada pessoa escolhe o seu (abaixo). A divisão sai da lista de jogadores, então é igual em todas as máquinas.
 - Quem conduz: a pessoa do esquadrão, se está de pé; senão, um bot. O esquadrão de uma pessoa vai aonde ela vai; o de bots escolhe um ponto, de preferência sem outro esquadrão do time.
 - Em marcha: dois aos lados, a uns 4 m, e um na retaguarda; em rua estreita, em fila por onde passou quem conduz. Cada um olha para um lado. Bot que conduz anda ou espera quando alguém fica para trás.
 - Parado: fecham um círculo de 4 a 5 m, cada um com um setor, e usam o abrigo mais próximo.
@@ -296,7 +296,14 @@ A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um 
 - Vale para o jogador. Os bots têm tempos de reação e de mira próprios, que não mudaram. Os outros não veem o atraso no boneco.
 - Teste: `tests/peso.tscn`.
 
-## FOB, base avançada (revisões 83 e 85)
+## Escolher o esquadrão na sala (revisão 85)
+- No saguão, cada pessoa escolhe Alfa, Bravo ou Charlie: no mesmo, jogam juntas; em esquadrões diferentes, cada uma conduz os seus bots. A lista mostra quem está em cada um e quantos bots o completam.
+- Até 4 pessoas por esquadrão. Quem entra vai para o Alfa; cheio, para o seguinte. Ao trocar de time, fica no de mesmo nome, se há vaga.
+- A escolha das pessoas vem antes da divisão em 4: dois separados sem bots ficam um em cada; três separados com 5 bots, 3 + 3 + 2. Só existem os esquadrões usados.
+- Muda no saguão, não no meio da partida, e continua valendo nas seguintes.
+- Na rede: `squad` em cada pessoa e no plano da partida; quem hospeda confere a vaga. Teste: `tests/escolha.tscn`.
+
+## FOB, base avançada (revisões 83 e 87)
 - Montada pelo mapa (M), na hora, a até 100 m da última zona que o time tomou e ainda é dele. Sem nenhuma, ou nos modos sem zonas a tomar (Posse e Zona única), conta do próprio spawn. Não existe na Eliminação, em que ninguém volta.
 - Uma por time a cada 4 min, a primeira já no começo. Só há uma no campo: a nova substitui a anterior. Só no chão, a céu aberto e com passagem de um lado; se o ponto não serve, vai para o mais próximo, a até 14 m.
 - 100 tiros do adversário a destroem. Não contam granada, ricochete nem tiro do próprio time. Destruir não adianta a próxima. O dono é avisado do ataque; quem mira nela vê quanto resta.

@@ -14,6 +14,7 @@ const HIP := Vector3(0.16, -0.17, -0.40)
 const RAISED := Vector3(0.19, -0.23, -0.17)      ## arma erguida, junto do peito
 const UP_TURN := Vector2(1.45, -0.6)              ## erguida: cano para cima e carregador virado para dentro, rad
 const HIP_FAR := 100.0      ## m: distância usada sem mirar quando não há nada no centro da tela
+const RUN_CONE := 0.9        ## direcional do toque: corre até uns 25 graus para cada lado do reto [arbitrado]
 const AIR_UNREST := 5.0     ## atirar no ar dispersa como correr, m/s
 
 var load_: Loadout
@@ -750,8 +751,12 @@ func _physics_process(dt: float) -> void:
 		var f := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
 		var s := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		dir = (Basis(Vector3.UP, yaw) * Vector3(s + t_move.x, 0, -f + t_move.y)).limit_length(1.0)
-		run = (Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -0.5) and not scoped and stance == "em pé" and act == 0 and not (squad and squad.game.holds(self))      # com a maleta não se corre
+		# só se corre para a frente: W sem A nem D, ou o direcional do toque no fim e quase reto
+		var ahead := f > 0.0 and s == 0.0 and Input.is_physical_key_pressed(KEY_SHIFT) or t_move.length() > 0.96 and t_move.y < -RUN_CONE
+		run = ahead and not scoped and stance == "em pé" and act == 0 and not (squad and squad.game.holds(self))      # com a maleta não se corre
 		run = run and dir != Vector3.ZERO and stam.can()
+		if run:
+			dir = Basis(Vector3.UP, yaw) * Vector3.FORWARD      # o polegar torto não faz correr de lado
 	stam.tick(dt, run)
 	var sp: float = SPEED[stance] * (1.7 if run else 1.0) * (0.5 if scoped else 1.0) * Roster.CLASSES[cls].speed
 	_lean_tick(dt, run)

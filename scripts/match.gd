@@ -121,7 +121,7 @@ const BLED_BACK := 5.0           ## s entre a eliminação por falta de socorro 
 const BACK_MIN := 10.0           ## volta: s na própria base
 const BACK_MAX := 25.0           ## volta: s na base adversária ou além
 
-## Lista de unidades da partida. humans: [{peer, nick, cls, team}]; o resto são bots.
+## Lista de unidades da partida. humans: [{peer, nick, cls, team, squad}]; o resto são bots.
 static func make_plan(cfg: Dictionary, humans: Array) -> Array:
 	var o := []
 	var names := Roster.NAMES.duplicate()
@@ -131,7 +131,7 @@ static func make_plan(cfg: Dictionary, humans: Array) -> Array:
 		for h in humans:
 			if int(h.team) == t:
 				taken.append(h.cls)
-				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer, "fit": h.get("fit", ""), "pecas": h.get("pecas", {})})
+				o.append({"team": t, "cls": h.cls, "nick": h.nick, "peer": h.peer, "fit": h.get("fit", ""), "pecas": h.get("pecas", {}), "squad": int(h.get("squad", 0))})
 		var bots := mini(int(cfg.allies if t == 0 else cfg.foes), 12 - taken.size())
 		var skill := str(cfg.get("skill", ""))
 		var hard := range(bots)
@@ -194,8 +194,7 @@ func setup(w: World, b: BBManager, s: Sfx, a: Air, p: Player, c: Dictionary) -> 
 	for t in 2:
 		var side := plan.filter(func(d: Dictionary) -> bool: return int(d.team) == t)
 		var which := Squad.assign(side)
-		var count: Array = Squad.sizes(side.size())
-		for i in count.size():
+		for i: int in Squad.used(side):
 			var q := Squad.Cell.new()
 			q.name = Squad.NAMES[i]
 			q.dir = -base(t).normalized()
