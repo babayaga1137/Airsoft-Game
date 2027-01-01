@@ -195,7 +195,7 @@ func _draw() -> void:
 	if not player.active or not player.alive:
 		return
 	_stamina()
-	var c := size * 0.5
+	var c := player.aim_px()             # a arma tem peso: no giro, a mira sai do centro da tela
 	if not player.scoped:                # sem cruz na tela: quem quer precisão usa a mira da arma
 		return
 	if player.optic == "holo":
@@ -208,7 +208,7 @@ func _draw() -> void:
 		return                       # mira de ferro: quem manda é a arma na tela
 	# retículo gravado na lente, em miliradianos reais
 	c = player.cam.unproject_position(player.lens.global_position)
-	if c.distance_to(size * 0.5) > size.y * 0.1:
+	if c.distance_to(player.aim_px()) > size.y * 0.1:
 		return
 	var away := -player.cam.to_local(player.lens.global_position).z
 	var r: float = size.y * 0.5 * player.lens_r / away / tan(deg_to_rad(player.cam.fov) * 0.5) * 0.97
@@ -236,7 +236,7 @@ func _match_draw() -> void:
 	# distância mínima: avisa quando a mira está num adversário perto demais
 	if player.active and player.alive and player.load_.med > 0.0:
 		var a := player.cam.global_position
-		var h := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, a - player.cam.global_basis.z * player.load_.med, 3, [player.get_rid()]))
+		var h := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, a + player.aim_dir() * player.load_.med, 3, [player.get_rid()]))
 		if not h.is_empty() and h.collider is Bot and h.collider.team != player.team:
 			var t := "Perto demais. Use a pistola (botão ARMA)" if touch else "Perto demais. Pistola na tecla 2"
 			draw_string_outline(font, Vector2(0, size.y * 0.5 + 46), t, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 6, Color(0, 0, 0, 0.85))

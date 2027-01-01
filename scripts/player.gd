@@ -65,7 +65,11 @@ var bbs: BBManager
 var world: World
 var sfx: Sfx
 var cam := Camera3D.new()
+var hold := Node3D.new()          ## segura a arma e gira em torno do olho: é onde o peso aparece (Heft)
 var gun := Node3D.new()
+var heft := Heft.new()
+var _look := Vector2.ZERO           ## pitch e yaw do quadro anterior
+var _vel := Vector3.ZERO
 var shape := CapsuleShape3D.new()
 var col := CollisionShape3D.new()
 var stance := "em pé"
@@ -132,7 +136,8 @@ func _ready() -> void:
 	cam.near = 0.03
 	cam.far = 400.0
 	add_child(cam)
-	cam.add_child(gun)
+	cam.add_child(hold)
+	hold.add_child(gun)
 	lens_vp.size = Vector2i(320, 320) if World.light else Vector2i(512, 512)
 	lens_vp.msaa_3d = Viewport.MSAA_DISABLED if World.light else Viewport.MSAA_2X
 	lens_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -172,6 +177,7 @@ func _build_gun() -> void:
 	scoped = false
 	raised = false
 	_raise = 0.0
+	heft.reset()
 	gun.position = HIP
 
 const LENS_SHADER := """shader_type spatial;
@@ -209,7 +215,7 @@ func _scope_view() -> void:
 	if lens:
 		(lens.material_override as ShaderMaterial).set_shader_parameter("on", 1.0 if on else 0.0)
 	if on:
-		lens_cam.global_transform = cam.global_transform
+		lens_cam.global_transform = Transform3D((cam.global_basis * hold.basis).orthonormalized(), cam.global_position)
 		lens_cam.fov = rad_to_deg(2.0 * atan(lens_tan() / zoom))
 
 ## Tangente do meio-ângulo que a lente ocupa na visão.
@@ -347,6 +353,7 @@ func suppress(k: float, _from: Node3D, at := Vector3.ZERO, w := "") -> void:
 	_jolt_to = (_jolt_to + d * (1.0 - JOLT_KEEP) * JOLT_GAIN).limit_length(JOLT_MAX)
 	pitch = clampf(pitch + d.x * JOLT_KEEP, -1.4, 1.4)
 	yaw += d.y * JOLT_KEEP
+	_look += d * JOLT_KEEP               # o tranco leva a arma junto
 	sfx.play("zunido", at)            # no ponto em que a BB passou: dá para ouvir de que lado
 
 func calm_down() -> void:
@@ -879,9 +886,28 @@ func _aim(dt: float) -> void:
 	# mirar aproxima só um pouco a visão geral; a ampliação da luneta fica dentro da lente
 	var z := (1.1 if optic == "scope" else zoom) if scoped and reload_t <= 0.0 else 1.0
 	cam.fov = lerpf(cam.fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(BASE_FOV) * 0.5) / z)), minf(1.0, dt * 14.0))
+	_heft_tick(dt)
 	if alive:
 		_gun_pose(dt)
 	_scope_view()
+
+## A arma fica para trás quando o olhar gira ou o corpo arranca, para ou cai.
+func _heft_tick(dt: float) -> void:
+	var now := Vector2(pitch, yaw)
+	var turn := Vector2(now.x - _look.x, angle_difference(_look.y, now.y))
+	_look = now
+	var push := Basis.from_euler(Vector3(pitch, yaw, 0.0)).inverse() * (velocity - _vel) if _vault.is_empty() else Vector3.ZERO
+	_vel = velocity
+	heft.tick(dt, wep, turn, push, scoped and reload_t <= 0.0)
+	hold.transform = heft.pose(_raise)
+
+## Para onde a arma aponta; parada, é o centro da tela.
+func aim_dir() -> Vector3:
+	return -(cam.global_basis * hold.basis).z.normalized()
+
+## O mesmo ponto na tela.
+func aim_px() -> Vector2:
+	return cam.unproject_position(cam.global_position + aim_dir())
 
 ## Posição da arma com a linha de mira no centro da tela.
 func aim_pos() -> Vector3:
@@ -906,7 +932,8 @@ func _gun_pose(dt: float) -> void:
 	to = (to + Vector3(0, 0, _pull)).lerp(RAISED, smoothstep(0.0, 1.0, _raise))
 	var add := _re.pose()
 	to += add[0] * (1.0 - _raise)
-	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if aiming else 0.004) * _agit, 0), minf(1.0, dt * (14.0 if _raise == 0.0 else 24.0)))
+	var pace: float = 24.0 if _raise > 0.0 else 14.0 * (1.0 if _re.active() else Heft.OF[wep].bring)
+	gun.position = gun.position.lerp(to + Vector3(0, sin(_t * 9.0) * (0.0006 if aiming else 0.004) * _agit, 0), minf(1.0, dt * pace))
 	if _throw_t > 0.0:                   # a arma baixa enquanto a outra mão arremessa
 		gun.position.y -= 0.9 * dt * smoothstep(0.2, 0.6, _throw_t)
 	gun.rotation = gun.rotation.lerp(add[1] * (1.0 - 0.8 * _raise) + Vector3(UP_TURN.x, 0.0, UP_TURN.y) * _raise, minf(1.0, dt * (14.0 if _raise == 0.0 else 24.0)))
@@ -938,7 +965,7 @@ func _reload_pose() -> void:
 
 ## Boca do cano como aparece na tela, na base da câmera.
 func _tip() -> Vector3:
-	return gun.transform * Vector3(0.0, Kit.BORE[wep], Kit.muzzle_z(wep))
+	return hold.transform * gun.transform * Vector3(0.0, Kit.BORE[wep], Kit.muzzle_z(wep))
 
 ## 0: arma no quadril; 1: na linha de mira.
 func _aimed() -> float:
@@ -985,13 +1012,15 @@ func _drop_angle(d: float) -> float:
 	var y := lerpf(_drop.y[i], _drop.y[i + 1], minf(d - i, 1.0)) + load_.sight_height
 	return load_.zero_elev * 1e-3 - atan(y / d)
 
+## Base da linha de mira, com a arma nivelada.
 func _level() -> Basis:
-	return (cam.global_basis * Basis(Vector3.BACK, -cam.rotation.z)).orthonormalized()
+	var d := aim_dir()
+	return Basis.from_euler(Vector3(asin(clampf(d.y, -1.0, 1.0)), atan2(-d.x, -d.z), 0.0))
 
 ## De onde sai a BB: sem mirar, da ponta visível do cano; mirando, logo abaixo da linha de mira, que é onde o zero foi calculado.
 func muzzle() -> Vector3:
 	var o := cam.global_position
-	var m := (cam.global_transform * _tip()).lerp(o - cam.global_basis.z * 0.45 - _level().y * load_.sight_height, _aimed())
+	var m := (cam.global_transform * _tip()).lerp(o + aim_dir() * 0.45 - _level().y * load_.sight_height, _aimed())
 	# encostado numa parede fina ou em alguém, o cano não passa para o outro lado
 	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, m, 3, [get_rid()]))
 	return m if h.is_empty() else o.lerp(h.position, 0.8)

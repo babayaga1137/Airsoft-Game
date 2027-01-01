@@ -889,7 +889,7 @@ func _new_paper(d: float) -> void:
 ## Tag: marca o adversário que está na mira e à vista. Tronco, parede ou mato fechado impedem.
 func _tag() -> void:
 	var a := player.cam.global_position
-	var f := -player.cam.global_basis.z
+	var f := player.aim_dir() if player.scoped else -player.cam.global_basis.z
 	var best: Node3D = null
 	var by := INF
 	for u in game.enemies_of(game.my_team()):

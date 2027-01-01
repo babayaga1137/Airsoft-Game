@@ -88,6 +88,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - `lab.gd` interface do laboratório; `lab_view.gd` vista 3D; `chart.gd` gráficos; `params.gd` controles e explicações
 - `scenario.gd` cenário e JSON; `track.gd` telemetria; `monte_carlo.gd` séries; `fit.gd` calibração; `validation.gd` testes
 - Partida: `roster.gd` classes; `match.gd` regras; `squad.gd` IA do time; `bot.gd` IA individual; `nav.gd` caminhos e abrigos; `kit.gd` modelos 3D; `setup.gd` tela de preparação
+- Peso e inércia da arma: `heft.gd` (valores por classe) e `player.gd` (`_heft_tick`, `aim_dir`). Teste: `godot --headless --path . --fixed-fps 60 tests/peso.tscn` (`PESO_IMG=1`, com xvfb, para imagens)
 - Recarga de cada arma: `recarga.gd` (tempos e caminho das mãos). Teste: `godot --headless --path . --fixed-fps 60 tests/zd.tscn`
 - Roupas: `wear.gd`, estampas em `camo/` geradas por `tools/camos.py`. Gritos em `audio/`, gerados com o modelo de voz Chatterbox (Resemble AI, licença MIT) por `tools/gritos.py` e `tools/abafa.py` (versão distante): para usar gravações próprias, troque os WAV mantendo os nomes.
 - Sons das réplicas: `tools/tiros.py`, a partir de `tools/fontes/`. Autores e licenças em `CREDITOS.md`

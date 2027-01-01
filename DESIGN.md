@@ -258,6 +258,21 @@ Cada arma recarrega segundo a mecânica dela, na primeira pessoa e no boneco, na
 - Na sala vai só um bit, "está recarregando"; cada máquina faz o movimento.
 - Teste: `tests/zd.tscn` (`ZD_SALA=1`, sem `--fixed-fps`, para a sala; `ZD_IMG=1` para imagens).
 
+## Peso das armas (`heft.gd`)
+A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um pouco do ponto e assenta. Também fica para trás quando o corpo arranca, para, pula ou cai. Da mais leve à mais pesada: Assault, DMR, Sniper, Support (a pistola é a mais leve de todas). [arbitrado]
+
+| Giro de 40 graus em 0,15 s | Assault | DMR | Sniper | Support |
+|---|---|---|---|---|
+| Maior atraso | 2,5° | 3,5° | 4,5° | 6,5° |
+| Passa do ponto | 0,03° | 0,17° | 0,39° | 0,96° |
+| Assenta (menos de 0,1°) em | 0,10 s | 0,23 s | 0,33 s | 0,47 s |
+| Levar ao olho | 0,20 s | 0,25 s | 0,28 s | não mira |
+
+- O olhar não tem atraso: só a arma. A BB sai para onde o cano aponta, e a mira, o retículo e a imagem da luneta acompanham a arma.
+- Com luneta o mouse já gira menos (dividido pelo aumento), e o atraso diminui junto.
+- Vale para o jogador. Os bots têm tempos de reação e de mira próprios, que não mudaram. Os outros não veem o atraso no boneco.
+- Teste: `tests/peso.tscn`.
+
 ## Distância mínima
 DMR 20 m, Sniper 30 m, do cano ao impacto. Hit de mais perto não vale e o jogo avisa. Todas as classes, menos o Support, levam pistola GBB: 1,0 J, BB de 0,25 g, 24 tiros, grupo de cerca de 45 cm a 20 m (arbitrado). Teclas 1 e 2. Os bots trocam sozinhos: DMR e Sniper dentro da distância mínima; o Assault, quando o carregador da M4 acaba com o adversário visto a menos de 16 m (arbitrado).
 
