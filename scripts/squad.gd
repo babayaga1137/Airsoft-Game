@@ -794,17 +794,17 @@ func _advance(q: Cell, bots: Array) -> void:
 					b.order("seguir", q.lead.p2(), q.lead.p2())
 		return
 	var obj: Vector2 = q.spot if dom else q.hunt
-	if q.wait and (not dom or q.anchor.distance_to(obj) > Match.FLAG_R):
+	if q.wait and (not dom or q.anchor.distance_to(obj) > game.world.flag_r):
 		_ring(bots, q.anchor, (obj - q.anchor).normalized(), 3.5)
 		return
 	if dom and q.lead.p2().distance_to(obj) < 12.0:
-		var here := bots.filter(func(b: Bot) -> bool: return b.p2().distance_to(obj) < 22.0)
+		var here := bots.filter(func(b: Bot) -> bool: return b.p2().distance_to(obj) < game.world.flag_r + 13.0)
 		if game.flagged() and _owner(q) != id:
 			for b: Bot in here:
 				b.keep = obj
-		_ring(here, obj, (game.base(1 - id) - obj).normalized(), 5.0)
+		_ring(here, obj, (game.base(1 - id) - obj).normalized(), maxf(5.0, game.world.flag_r * 0.6))
 		bots = bots.filter(func(b: Bot) -> bool: return not b in here)
-	if bots.size() > 0 and q.anchor.distance_to(obj) > Match.FLAG_R and _regroup(q):
+	if bots.size() > 0 and q.anchor.distance_to(obj) > game.world.flag_r and _regroup(q):
 		_ring(bots, q.anchor, (obj - q.anchor).normalized(), 3.5)
 		return
 	if bots.size() > 0:
@@ -1305,10 +1305,10 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 			if game.flagged() and _owner(q) != id:
 				b.keep = flag
 			var off := b.p2() - flag
-			if off.length() > Match.FLAG_R - 1.0:
+			if off.length() > game.world.flag_r - 1.0:
 				b.order("avançar", flag - (focus - flag).normalized().rotated((bots.size() % 3 - 1) * 0.6) * 4.0, focus)
 			else:
-				b.order("segurar", flag + off.limit_length(6.0), focus)
+				b.order("segurar", flag + off.limit_length(game.world.flag_r - 3.0), focus)
 		n = bots.size()
 		if n == 0:
 			return

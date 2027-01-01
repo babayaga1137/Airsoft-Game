@@ -223,7 +223,7 @@ func _draw() -> void:
 		elif dfd >= 0 and f == game.flags[dfd] and f.owner == me:
 			_center(s - Vector2(0, 25), "Defenda", 13)
 		var c: Color = Match.COLORS[f.owner] if f.owner >= 0 else Color("5b6168")
-		draw_arc(s, Match.FLAG_R * k, 0, TAU, 40, Color(c.lightened(0.3), 0.9), 2.0, true)
+		draw_arc(s, game.world.flag_r * k, 0, TAU, 40, Color(c.lightened(0.3), 0.9), 2.0, true)
 		draw_rect(Rect2(s - Vector2(11, 11), Vector2(22, 22)), c)
 		draw_rect(Rect2(s - Vector2(11, 11), Vector2(22, 22)), Color(0, 0, 0, 0.6), false, 1.5)
 		_center(s + Vector2(0, 6), f.id, 16)

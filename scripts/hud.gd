@@ -262,7 +262,7 @@ func _match_draw() -> void:
 	for i in (0 if game.mode == "sequencia" else game.flags.size()):
 		var f: Dictionary = game.flags[i]
 		_flag_box(font, Vector2(size.x * 0.5 + (i - (game.flags.size() - 1) * 0.5) * 44.0, 62.0), f, 15.0)
-		if player.alive and player.p2().distance_to(f.pos) < Match.FLAG_R:
+		if player.alive and player.p2().distance_to(f.pos) < game.world.flag_r:
 			var s := "%s, %s" % [f.id, f.name]
 			draw_string_outline(font, Vector2(0, 142), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, 6, Color(0, 0, 0, 0.8))
 			draw_string(font, Vector2(0, 142), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, Color.WHITE)
@@ -533,6 +533,11 @@ func _chain(font: Font, cam: Camera3D) -> void:
 	if dfd >= 0:
 		t += "      Defenda %s, %s" % [game.flags[dfd].id, game.flags[dfd].name]
 	_text(font, Vector2(0, 104), t, 16, Color.WHITE, size.x)
+	if atk >= 0 and player.alive and player.p2().distance_to(game.flags[atk].pos) < game.world.flag_r:
+		var f: Dictionary = game.flags[atk]
+		var n := game.at_flag(f.pos)
+		var s := "Há adversário dentro: a captura parou" if n[1 - me] > 0 else "Tomando %s: %d s" % [f.id, ceili(game.chain_left(atk, me, n[me]))]
+		_text(font, Vector2(0, 148), s, 17, CASE if n[1 - me] == 0 else RED.lightened(0.4), size.x)
 	# o que os outros esquadrões do time estão fazendo
 	var who := []
 	for q in game.squads[me].cells:

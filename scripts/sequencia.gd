@@ -67,14 +67,13 @@ func _first(atk: int, dfd: int) -> bool:
 	var us := INF
 	for q: Squad.Cell in squad.cells:
 		if is_instance_valid(q.lead) and q.lead.alive and q.near > 1:
-			us = minf(us, maxf(0.0, q.anchor.distance_to(a.pos) - Match.FLAG_R) / RUN)
+			us = minf(us, maxf(0.0, q.anchor.distance_to(a.pos) - game.world.flag_r) / RUN)
 	var them := INF
 	for k: Dictionary in squad.recent(15.0):
-		them = minf(them, maxf(0.0, k.pos.distance_to(d.pos) - Match.FLAG_R) / RUN)
+		them = minf(them, maxf(0.0, k.pos.distance_to(d.pos) - game.world.flag_r) / RUN)
 	if them == INF or us == INF:
 		return false
-	var one := Match.CHAIN_TIME / 3.0
-	return us + maxf(0.0, -a.prog * sg) * one < them + maxf(0.0, d.prog * sg) * one
+	return us + maxf(0.0, -a.prog * sg) * game.chain_time(atk, squad.id) / 3.0 < them + maxf(0.0, d.prog * sg) * game.chain_time(dfd, 1 - squad.id) / 3.0
 
 func split(live: Array) -> void:
 	var id := squad.id
@@ -147,7 +146,7 @@ func _pace(men: Array, at: Vector2) -> void:
 		return
 	var f := float(up) / all
 	var strong := squad.alive().size() >= squad.foe_up() * 1.5
-	if go and f < SPENT and not strong and first > Match.FLAG_R * 2.0:
+	if go and f < SPENT and not strong and first > game.world.flag_r * 2.0:
 		go = false
 		go_t = game.clock
 	elif not go and (strong or f >= READY and lag - first < PACE or game.clock - go_t > WAIT):

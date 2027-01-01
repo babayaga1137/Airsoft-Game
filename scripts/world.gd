@@ -20,6 +20,9 @@ const SITES := {"cabana": "Casarão", "serraria": "Serraria", "clareira": "Torre
 const COVER := 1.10              ## altura mínima de um cover, m: quem se agacha atrás (Player.LOW) some
 const OVER := 1.42               ## de pé, ainda se atira por cima, m
 const PLACES := {"mata": "Mata", "cidade": "Cidade do Oriente Médio", "fabrica": "Fábrica abandonada"}
+## Raio das zonas da Dominação em sequência, m. Na cidade e na fábrica elas ficam mais perto umas das outras, e maiores se encostariam.
+const CHAIN_R := {"mata": 18.0, "cidade": 13.0, "fabrica": 13.0}
+var flag_r: float = Match.FLAG_R       ## raio de captura desta partida, m
 static var ZONE_R := 30.0       ## área do spawn onde o adversário não pode ficar, m
 
 ## Pisos com som próprio (Sfx). Os quatro primeiros também são chão da mata; os outros, só construídos.
@@ -71,8 +74,8 @@ func land(x: float, z: float) -> float:
 	var p := Vector2(x, z)
 	for f in sites:
 		var d: float = p.distance_squared_to(f.pos)
-		if d < 900.0:
-			k *= smoothstep(14.0, 30.0, sqrt(d))
+		if d < pow(flag_r + 21.0, 2):
+			k *= smoothstep(flag_r + 5.0, flag_r + 21.0, sqrt(d))
 	for b: Vector2 in bases:
 		var d := p.distance_squared_to(b)
 		if d < 1225.0:
@@ -189,6 +192,8 @@ func build(which: String, bbs: BBManager, rng_seed: int, opt := {}) -> void:
 	_cover.seed = rng_seed + 1
 	_cover.frequency = 0.022
 	ZONE_R = 30.0
+	if opt.get("mode", "") == "sequencia":
+		flag_r = CHAIN_R.get(opt.get("place", ""), CHAIN_R.mata)
 	if mode == "mata":
 		if opt.get("place", "") in ["cidade", "fabrica"]:
 			place = opt.place
@@ -314,7 +319,7 @@ func _anywhere() -> Array:
 ## gap: distância mínima entre duas zonas, m. Devolve [A, B], ou [] se nada serve.
 func chain(from: Array, gap: float) -> Array:
 	var base: Vector2 = bases[0]
-	var near: float = ZONE_R + Match.FLAG_R + 1.0
+	var near: float = ZONE_R + flag_r + 1.0
 	for ease: float in [0.0, 0.5, 1.0]:      # mapas pequenos: as zonas ficam mais juntas e o caminho pode ser menos regular
 		var g := gap * (1.0 - 0.18 * ease)
 		var long := half * (0.72 + 0.2 * ease)
@@ -978,8 +983,8 @@ func add_flags() -> void:
 		_cloth.append(c)
 		var ring := MeshInstance3D.new()
 		var t := TorusMesh.new()
-		t.inner_radius = Match.FLAG_R - 0.06
-		t.outer_radius = Match.FLAG_R + 0.06
+		t.inner_radius = flag_r - 0.06
+		t.outer_radius = flag_r + 0.06
 		t.rings = 60
 		t.ring_segments = 4
 		t.material = mat(Color("e8e4d0"))

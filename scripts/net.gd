@@ -11,7 +11,7 @@ signal class_denied                      ## outra pessoa pegou antes a classe es
 signal crate_denied(why: String)          ## quem hospeda recusou a caixa de suprimentos
 signal closed(why: String)
 
-const VERSION := 48
+const VERSION := 49
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 108.0                        ## posição em 1/108 m (cabe até 303 m)

@@ -1151,7 +1151,7 @@ func _seek(around: Vector2, t: Vector2, radius: float, urgent: bool) -> bool:
 		var h: Vector2 = s.hide
 		if h.distance_to(game.base(1 - team)) < World.ZONE_R + 4.1:      # o mesmo limite de Squad.legal
 			continue
-		if keep != Vector2.INF and h.distance_to(keep) > Match.FLAG_R - 0.7:
+		if keep != Vector2.INF and h.distance_to(keep) > world.flag_r - 0.7:
 			continue
 		if hold and ((h - cell.stand).length() > 14.0 or (h - cell.stand).dot(fwd) > 6.0):
 			continue

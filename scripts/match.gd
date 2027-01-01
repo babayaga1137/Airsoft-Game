@@ -88,7 +88,8 @@ const BIP := 3.0                 ## s entre os bips da maleta
 const GRAB_R := 1.5              ## m: quem passa a essa distância pega a maleta do chão
 const CASE_BACK := 45.0          ## s esquecida no chão até voltar ao centro
 const RATE := 0.5                ## pontos por segundo, por bandeira
-const CHAIN_TIME := 14.0         ## Dominação em sequência: s para uma pessoa levar uma zona de neutra a sua; com três ou mais, um terço
+const CHAIN_TIME := 14.0         ## Dominação em sequência: s para uma pessoa levar a primeira zona do time de neutra a sua; com três ou mais, um terço
+const CHAIN_MORE := 8.0          ## s a mais por zona adiante na ordem do time
 const CHAIN_BACK := 40.0         ## s para se desfazer sozinha uma captura incompleta
 const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
 const WIND_TIME := 300.0         ## o vento muda a cada 5 min
@@ -1033,21 +1034,34 @@ func front(t: int) -> int:
 			return i
 	return -1
 
+## s para uma pessoa do time levar a zona de neutra a sua: quanto mais adiante na ordem dele, mais demora.
+func chain_time(i: int, t: int) -> float:
+	return CHAIN_TIME + CHAIN_MORE * (i if t == 0 else flags.size() - 1 - i)
+
+## s até n pessoas do time terminarem de tomar a zona, sem ninguém atrapalhando.
+func chain_left(i: int, t: int, n: int) -> float:
+	return (1.0 - flags[i].prog * (1.0 if t == 0 else -1.0)) * chain_time(i, t) / clampi(n, 1, 3)
+
+## Gente de pé de cada time no círculo de uma zona.
+func at_flag(p: Vector2) -> Array:
+	var n := [0, 0]
+	for u in units:
+		if u.alive and u.p2().distance_to(p) < world.flag_r:
+			n[u.team] += 1
+	return n
+
 ## Uma zona por vez para cada time. Tomar a do adversário passa por neutralizá-la; enquanto está neutra, ele também precisa dela
 ## para voltar a avançar. Com gente dos dois times dentro, nada muda. Sem ninguém disputando, o que foi feito pela metade se desfaz aos poucos.
 func _chain(dt: float) -> void:
 	for i in flags.size():
 		var f: Dictionary = flags[i]
-		var n := [0, 0]
-		for u in units:
-			if u.alive and u.p2().distance_to(f.pos) < FLAG_R:
-				n[u.team] += 1
+		var n := at_flag(f.pos)
 		if n[0] > 0 and n[1] > 0:        # um defensor dentro segura a zona, como no Domínio
 			continue
 		var o: int = f.owner
 		var t := 0 if n[0] > 0 else 1
 		if n[t] > 0 and (o == t or front(t) == i):
-			f.prog = clampf(f.prog + dt * mini(n[t], 3) / CHAIN_TIME * (1.0 if t == 0 else -1.0), -1.0, 1.0)
+			f.prog = clampf(f.prog + dt * mini(n[t], 3) / chain_time(i, t) * (1.0 if t == 0 else -1.0), -1.0, 1.0)
 		else:
 			f.prog = move_toward(f.prog, [0.0, 1.0, -1.0][o + 1], dt / CHAIN_BACK)
 		if f.prog >= 1.0:
