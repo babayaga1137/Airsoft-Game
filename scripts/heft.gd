@@ -6,11 +6,11 @@ extends RefCounted
 ## Ordem pedida: Assault < DMR < Sniper < Support. Valores arbitrados.
 
 const OF := {
-	"pistol": {"w": 34.0, "z": 0.85, "far": 1.5, "bring": 1.15},
-	"assault": {"w": 26.0, "z": 0.80, "far": 2.5, "bring": 1.0},
-	"dmr": {"w": 19.0, "z": 0.72, "far": 3.5, "bring": 0.85},
-	"sniper": {"w": 15.0, "z": 0.66, "far": 4.5, "bring": 0.72},
-	"support": {"w": 11.0, "z": 0.58, "far": 6.5, "bring": 0.6},
+	"pistol": {"w": 27.0, "z": 0.80, "far": 2.0, "bring": 1.15},
+	"assault": {"w": 22.0, "z": 0.76, "far": 3.0, "bring": 1.0},
+	"dmr": {"w": 14.5, "z": 0.66, "far": 4.7, "bring": 0.85},
+	"sniper": {"w": 10.5, "z": 0.57, "far": 6.8, "bring": 0.72},
+	"support": {"w": 7.5, "z": 0.49, "far": 10.0, "bring": 0.6},
 }
 const STEP := 0.004              ## s: passo da conta, para dar igual em qualquer taxa de quadros
 const JUMP := 1.0                ## rad num quadro só: não é giro, é a pessoa posta em outro lugar

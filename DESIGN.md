@@ -60,7 +60,7 @@ Fora do laboratório, só o hop-up é ajustável (F3). Energia, BB e cadência s
 ## Mapa
 Sorteado a cada partida a partir de uma semente (`world.gd`, parâmetros no topo): tamanho (520 a 920 m de lado; "Enorme", até 1.180 m, só se escolhido), densidade da mata, relevo, direção dos spawns, tipo e posição dos pontos, abrigos.
 Tudo é espelhado em relação ao centro, então os spawns são equidistantes e os dois times têm o mesmo terreno. Em 56 partidas simuladas na versão 0.6: Azul 26, Amarelo 30. No mapa médio há uns 310 a 350 m do spawn ao centro.
-Desde a revisão 76 os três cenários têm o dobro da largura e do comprimento (4 vezes a área). Os objetos não mudaram de tamanho: o espaço novo tem mais ruas, quadras, lotes, construções e abrigos, e na mata há lugares iguais aos dos pontos, sem bandeira (`World.LONE`). Distâncias e partidas medidas antes dela, citadas neste documento, são dos mapas menores.
+Desde a revisão 78 os três cenários têm o dobro da largura e do comprimento (4 vezes a área). Os objetos não mudaram de tamanho: o espaço novo tem mais ruas, quadras, lotes, construções e abrigos, e na mata há lugares iguais aos dos pontos, sem bandeira (`World.LONE`). Distâncias e partidas medidas antes dela, citadas neste documento, são dos mapas menores.
 
 ### Construções (`build.gd`)
 | Tipo | O que tem | Onde |
@@ -175,6 +175,7 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 - **Stamina** (`stamina.gd`; barra embaixo, no centro): correr gasta a barra inteira em 10 s. Depois de 3 s sem correr ela começa a voltar, e leva 10 s de vazia a cheia. Cada raspão recomeça os 3 s de espera. Cada pulo gasta 1/4. Vale para pessoas e bots, em todos os modos e no estande.
   - Regras arbitradas: com menos de 1/4 não se pula; transpor um obstáculo sem pular não custa; depois de zerar, só se corre de novo com 10% da barra (4 s depois). Quem volta do spawn vem com ela cheia; o abatido descansa; quem assume um bot recebe a dele.
   - Bots: longe do contato correm até sobrar 40% e andam até encher; em contato, socorrendo, fugindo de granada ou buscando a maleta, usam tudo. Com pressa e sem fôlego, andam no passo de uma pessoa (3,2 m/s vezes a classe). Uma dupla com menos de 30% espera até 5 s antes do próximo lance.
+  - Ofegante: com 25% da barra ou menos, mirar faz a mira subir e descer no ritmo da respiração (42 por minuto), até a barra voltar a 30%. Oscila até 0,9 grau em pé, 0,6 agachado e 0,4 deitado com a barra vazia, e 60% disso perto dos 30%. Não dá para prender o ar nesse estado, e ouve-se a respiração. Bots ofegantes erram 1,6 vez mais a mira. Valores arbitrados em `Player.GASP`.
 - **Pulo e transposição** (`vault.gd`, Espaço; PULAR no toque): o pulo sobe uns 45 cm. Com um obstáculo de 0,45 a 1,25 m de altura e até 1,5 m de espessura logo à frente (tora, sacos de areia, mureta, barreira, caixote), a pessoa passa por cima em 0,5 a 0,8 s. Quem pula correndo um pouco antes ainda o agarra.
   - Precisa caber do outro lado, que pode ficar até 1 m mais baixo. Não passa por janelas nem por cima de carros.
   - Na transposição a arma baixa: não atira, não mira nem arremessa. No ar dá para atirar, com a dispersão de quem corre. A queda faz barulho.
@@ -264,9 +265,9 @@ A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um 
 
 | Giro de 40 graus em 0,15 s | Assault | DMR | Sniper | Support |
 |---|---|---|---|---|
-| Maior atraso | 2,5° | 3,5° | 4,5° | 6,5° |
-| Passa do ponto | 0,03° | 0,17° | 0,39° | 0,96° |
-| Assenta (menos de 0,1°) em | 0,10 s | 0,23 s | 0,33 s | 0,47 s |
+| Maior atraso | 3,0° | 4,7° | 6,8° | 10,0° |
+| Passa do ponto | 0,08° | 0,41° | 1,06° | 2,17° |
+| Assenta (menos de 0,1°) em | 0,10 s | 0,35 s | 0,68 s | 1,07 s |
 | Levar ao olho | 0,20 s | 0,25 s | 0,28 s | não mira |
 
 - O olhar não tem atraso: só a arma. A BB sai para onde o cano aponta, e a mira, o retículo e a imagem da luneta acompanham a arma.

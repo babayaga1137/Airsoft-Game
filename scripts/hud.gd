@@ -138,7 +138,7 @@ func _process(dt: float) -> void:
 		if range_m > 0:
 			s += "   Telêmetro %.1f m" % range_m
 	if player.scoped and player.optic == "scope":
-		s += "\nZoom %.1fx   Fôlego %s" % [player.zoom, "|".repeat(int(player.breath * 4))]
+		s += "\nZoom %.1fx   Fôlego %s" % [player.zoom, "ofegante" if player.stam.winded else "|".repeat(int(player.breath * 4))]
 	if player.no_room() and player.act == 0:
 		s += "\nSem espaço para apontar: arma erguida"
 	info.text = s if player.alive else ""
@@ -225,9 +225,9 @@ func _stamina() -> void:
 	draw_rect(r.grow(2.0), Color(0, 0, 0, 0.6 * a))
 	draw_rect(Rect2(r.position, Vector2(w * k.left, r.size.y)), Color(col, a))
 	var font := get_theme_default_font()
-	var t := "Sem fôlego" if k.tired or k.lack > 0.0 else "Stamina"
+	var t := "Sem fôlego" if k.tired or k.lack > 0.0 else ("Ofegante" if k.winded else "Stamina")
 	draw_string_outline(font, r.position + Vector2(0, -7), t, HORIZONTAL_ALIGNMENT_CENTER, w, 13, 4, Color(0, 0, 0, 0.8 * a))
-	draw_string(font, r.position + Vector2(0, -7), t, HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(Color.WHITE if t == "Stamina" else RED.lightened(0.4), a))
+	draw_string(font, r.position + Vector2(0, -7), t, HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(Color.WHITE if t != "Sem fôlego" else RED.lightened(0.4), a))
 
 # ---------- partida ----------
 func _match_draw() -> void:

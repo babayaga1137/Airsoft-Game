@@ -43,6 +43,21 @@ func _ready():
 	p.jump(); await w(2); ok(not p.airborne() and st.lack > 0.0, "sem stamina não pula, e a barra avisa"); await w(70); st.fill(0.2); p.jump(); await w(2); ok(not p.airborne() and near(st.left, 0.2, 0.01), "com menos de 1/4 também não")
 	st.fill(0.0); var bx = m.world.box(Vector3(3, 0.8, 0.4), p.global_position - Basis(Vector3.UP, p.yaw).z * 0.8 + Vector3.UP * 0.4, Color.WHITE, "madeira"); bx.rotation.y = p.yaw; await w(3)
 	p.jump(); await w(2); ok(not p._vault.is_empty(), "passar por cima de um obstáculo não custa"); await w(80); bx.free(); p.global_position = Vector3(0, 58.2, 0); await w(20); key(KEY_W, true)
+	# ofegante: de 25% para baixo até voltar a 30%
+	key(KEY_W, false); await w(30); var amp = func(): 
+		var lo = 9.0; var hi = -9.0
+		for i in 200: p._recoil = 0.0; st.wait = 99.0; await get_tree().process_frame; lo = minf(lo, p.cam.rotation.x - p.pitch); hi = maxf(hi, p.cam.rotation.x - p.pitch)
+		return rad_to_deg(hi - lo) * 0.5
+	st.fill(0.26); ok(not st.winded, "26%: normal"); st.fill(0.25); ok(st.winded, "25%: ofegante")
+	st.left = 0.29; st.tick(1.0 / 60, false); ok(st.winded, "29% na volta: ainda ofegante"); st.left = 0.3; st.tick(1.0 / 60, false); ok(not st.winded, "30%: passou")
+	st.left = 0.29; st.tick(1.0 / 60, false); ok(not st.winded, "29% de novo, sem ter chegado a 25%: normal")
+	p.calm_down(); p.scoped = false; st.fill(0.0); await w(30); var idle = await amp.call(); p.scoped = true; var am = {}
+	for s in ["em pé", "agachado", "deitado"]:
+		if p.stance != s: p.set_stance(s)
+		st.fill(1.0); await w(60); var c0 = await amp.call(); st.fill(0.0); await w(60); am[s] = [snappedf(c0, .01), snappedf(await amp.call(), .01)]
+		ok(am[s][1] > am[s][0] + 0.2, "mirando %s, oscila ±%.2f grau com fôlego e ±%.2f ofegante" % [s, am[s][0], am[s][1]])
+	ok(am["em pé"][1] > idle + 0.4, "sem mirar não oscila: ±%.2f" % idle); key(KEY_SHIFT, true); await w(5); ok(not p.holding, "ofegante não prende o ar"); st.fill(); await w(5); ok(p.holding, "com fôlego prende"); key(KEY_SHIFT, false)
+	await w(60); ok(p._gasp == 0.0, "recuperado, a mira firma"); p.set_stance("em pé"); p.scoped = false; await w(5); key(KEY_W, true)
 	# maleta, mira, agachado: não correm, não gastam
 	st.fill(); key(KEY_SHIFT, true); p.scoped = true; await w(60); ok(st.left == 1.0, "Shift na mira só prende o ar"); p.scoped = false
 	p.set_stance("agachado"); await w(60); ok(st.left == 1.0, "agachado não gasta"); p.set_stance("agachado"); await w(5)
