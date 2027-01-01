@@ -277,12 +277,16 @@ const RAZE_AT := 38.0            ## m de onde atira na FOB [arbitrado]
 const RAZE_SEE := 70.0           ## m de onde a nota e vai até ela
 const RAZE_MEN := 3              ## bots por vez; o resto segue com o esquadrão
 
-## FOB adversária à vista e ninguém por perto: chega mais e atira nela até acabar. Qualquer contato vem antes.
 ## O Sniper não entra: com ferrolho, 100 tiros não valem a exposição.
+func can_raze() -> bool:
+	return cls != "sniper" and spare >= 2
+
+## FOB adversária à vista: chega mais e atira nela até acabar. Quem está só de passagem deixa qualquer contato vir antes.
 func _siege(t: Vector2) -> bool:
 	raze = Vector3.INF
 	var f: Fob = game.fobs[1 - team]
-	if f == null or seen or t != Vector2.INF and p2().distance_to(t) < 50.0 or supp > 0.3 or pist or cls == "sniper" or spare < 2 or game.holds(self):
+	var sent := cell.camp == 1 - team    # é a tarefa do esquadrão: atira mesmo com contato, se não vê ninguém
+	if f == null or seen or t != Vector2.INF and p2().distance_to(t) < (18.0 if sent else 50.0) or supp > (0.5 if sent else 0.3) or pist or not can_raze() or game.holds(self):
 		return false
 	var d := p2().distance_to(f.p2())
 	if d > RAZE_SEE:
@@ -291,7 +295,7 @@ func _siege(t: Vector2) -> bool:
 	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, f.heart(), 1))
 	if h.is_empty() or h.collider != f.body or bbs.view(a, f.heart()) * world.clima.clear(d) * game.veil(a, f.heart()) < 0.2:
 		return false
-	if squad.units.filter(func(u: Node3D) -> bool: return u is Bot and u != self and u.alive and u.raze != Vector3.INF).size() >= RAZE_MEN:
+	if not sent and squad.units.filter(func(u: Node3D) -> bool: return u is Bot and u != self and u.alive and u.raze != Vector3.INF).size() >= RAZE_MEN:
 		return false
 	_leave_cover()
 	raze = f.heart()

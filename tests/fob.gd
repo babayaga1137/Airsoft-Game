@@ -75,10 +75,11 @@ func _ready():
 		RenderingServer.render_loop_enabled = false
 		await images(m)
 	else:
-		var part = OS.get_environment("FOB_PARTE")      # solo, lugares, bots ou sala; vazio: tudo
+		var part = OS.get_environment("FOB_PARTE")      # solo, lugares, bots, decide ou sala; vazio: tudo
 		if part in ["", "solo"]: await solo(m)
 		if part in ["", "lugares"]: await places(m)
 		if part in ["", "bots"]: await bots(m)
+		if part in ["", "decide"]: await decide(m)
 		m.queue_free()
 		await w(2)
 		if part in ["", "sala"]: await room()
@@ -234,6 +235,67 @@ func bots(m):
 				if u is Bot and u.is_physics_processing(): print(u.cls, " ", u.task, " d ", near(u, f), " raze ", u.raze != Vector3.INF, " hp ", f.hp, " bb ", u.ammo, "/", u.spare, " v ", u.speed, " supp ", u.supp, " ", u.stance, " raised ", u.raised, " cool ", u._cool, " yaw ", angle_difference(u.yaw, atan2(u.p2().x - f.p2().x, u.p2().y - f.p2().y)))
 	ok(n == 2 and g.fobs[1] == null, "dois bots a destroem em %.0f s" % (g.clock - t0))
 
+## A FOB na escolha dos esquadrões: descobrir, ir destruir a deles, voltar para defender a nossa, e quando não vale a pena.
+func decide(m):
+	for mode in ["dominio", "sequencia", "zona", "posse"]:
+		await begin(m, "mata", mode, {"allies": 11, "foes": 12})
+		var g = m.game
+		var s = g.squads[1]                 # time só de bots
+		g.squads[0].units.all(func(u): u.global_position = Vector3(g.base(0).x, u.global_position.y, g.base(0).y); return true)
+		var at = g.fob_spot(0, g.base(0) * 0.75)
+		g.call_fob(m.player, Vector2(at.p.x, at.p.z)); await w(2)
+		var f = g.fobs[0]
+		var cs = s.cells
+		var put = func(q, c):
+			for u in q.men:
+				var k = q.men.find(u)
+				var z = g.nav.free_near(c + Vector2.from_angle(k * 1.6) * 3.0)
+				u.global_position = Vector3(z.x, g.world.height(z.x, z.y), z.y)
+		var raiders = func(): return cs.filter(func(q): return q.camp == 0).size()
+		var guards = func(): return cs.filter(func(q): return q.camp == 1).size()
+		for q in cs: put.call(q, g.base(1))
+		s._plan()
+		ok(cs.size() == 3 and not f.known and raiders.call() == 0, "%s: sem saber onde ela fica, ninguém vai" % mode)
+		if mode == "dominio":
+			for i in 3: f.born.append(g.clock)
+			g.clock += 1.0; await w(70)
+			ok(f.known and not g.fobs[0].hit_t > 0, "três voltas nela a denunciam")
+		else:
+			var u = cs[0].men[0]
+			for i in 72:
+				var q = f.p2() + Vector2.from_angle(i * TAU / 24) * [20.0, 30.0, 12.0][i / 24]
+				if g.nav.is_shut(q): continue
+				u.global_position = Vector3(q.x, g.world.height(q.x, q.y), q.y)
+				u.yaw = atan2(q.x - f.p2().x, q.y - f.p2().y) + PI
+				await w(1)
+				if g._sees_fob(u, f): bad += 1; print("FALHA   de costas não vê")
+				u.yaw += PI
+				if g._sees_fob(u, f): break
+			await w(70)
+			ok(f.known, "%s: quem olha para ela de perto a descobre" % mode)
+		s._plan()
+		ok(raiders.call() == 0, "  longe dela, seguem no objetivo")
+		put.call(cs[0], g.nav.free_near(f.p2() + Vector2(24, 0)))
+		for i in 4: f.born.append(g.clock)
+		if mode == "dominio":              # com bandeira livre ao lado, ela vem antes
+			s._plan(); ok(raiders.call() == 0 and cs[0].flag >= 0, "  com zona neutra para tomar, a zona vem antes")
+			for i in 3: g.flags[i].owner = 1; g.flags[i].prog = -1.0
+		f.hp = 70
+		s._plan()
+		ok(cs[0].camp == 0 and raiders.call() <= (2 if mode == "dominio" else 1) and cs[0].spot.distance_to(f.p2()) < 8.0, "  o esquadrão que está perto vai destruí-la; %d de 3 vão" % raiders.call())
+		g.clock += s.RAID_TIME + 20.0; s._plan()
+		ok(raiders.call() == 0, "  sem conseguir atirar nela, desiste e volta ao objetivo")
+		# a própria
+		put.call(cs[0], g.base(1))
+		g.call_fob(cs[0].men[0], g.base(1) * 0.8); await w(2)
+		var own = g.fobs[1]
+		s._plan()
+		ok(own != null and guards.call() == 0, "  a própria, sem ataque: ninguém fica de guarda")
+		for i in 4: own.born.append(g.clock)
+		for i in 70: g.fob_shot(own, m.player, "assault")
+		s._plan()
+		ok(guards.call() >= 1 and guards.call() < 3, "  sob tiros: %d de 3 esquadrões a defendem" % guards.call())
+
 func make():
 	var v = SubViewport.new()
 	v.own_world_3d = true
@@ -291,6 +353,12 @@ func room():
 	for i in 70: ga.fob_shot(ga.fobs[1], ga.player, "assault")
 	await w(8)
 	ok(ga.fobs[1] == null and gb.fobs[1] == null and not gb.nav.is_shut(gb.base(1) * 0.7), "destruída nas duas")
+	ga.fob_at[0] = -999.0
+	ok(ga.call_fob(ga.player, ga.base(0) * 0.7) == "", "a de quem hospeda"); await w(8)
+	ok(not gb.fobs[0].known, "o amigo, adversário, ainda não sabe onde ela fica")
+	for i in 3: ga.fobs[0].born.append(ga.clock)
+	await w(80)
+	ok(ga.fobs[0].known and gb.fobs[0].known and b.hud.feed.any(func(x): return "localizada" in x[0]), "descoberta: aparece para o amigo, com aviso")
 	pair = []
 	a.queue_free()
 	b.queue_free()

@@ -654,14 +654,14 @@ func _fobs(font: Font, cam: Camera3D) -> void:
 		if f == null:
 			continue
 		var own: bool = f.team == game.my_team()
-		if own and not player.scoped:
+		if (own or f.known) and not player.scoped:
 			var p: Vector3 = f.spot + Vector3.UP * 5.0
 			if not cam.is_position_behind(p):
 				var s := cam.unproject_position(p)
 				s.y = maxf(s.y, 170.0)
 				if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(s):
 					Fob.icon(self, s, 7.0, Match.COLORS[f.team])
-					_text(font, s + Vector2(-60, 24), "FOB %d m" % roundi(player.p2().distance_to(f.p2())), 13, Color.WHITE, 120.0)
+					_text(font, s + Vector2(-60, 24), "%s %d m" % ["FOB" if own else "FOB deles", roundi(player.p2().distance_to(f.p2()))], 13, Color.WHITE, 120.0)
 		var eye := player.cam.global_position
 		var to: Vector3 = f.heart() - eye
 		if to.length() > 110.0 or player.aim_dir().angle_to(to) > maxf(atan(1.6 / maxf(to.length(), 0.1)), 0.02):
@@ -828,6 +828,9 @@ func _minimap(font: Font) -> void:
 			MapPanel.icon(self, to.call(q.p2()), 5.5, Match.COLORS[q.team], q.landed)
 	var camp: Fob = game.fobs[game.my_team()]
 	if camp:
+		Fob.icon(self, to.call(camp.p2()), 6.0, Match.COLORS[camp.team])
+	camp = game.fobs[1 - game.my_team()]
+	if camp and camp.known:
 		Fob.icon(self, to.call(camp.p2()), 6.0, Match.COLORS[camp.team])
 	for u in game.squads[game.my_team()].units:
 		if u != player and u.alive:

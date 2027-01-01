@@ -286,6 +286,10 @@ func _draw() -> void:
 		if game.fobs[me]:
 			Fob.icon(self, at(game.fobs[me].p2()), 9.0, team)
 			_center(at(game.fobs[me].p2()) + Vector2(0, 23), "FOB", 12)
+		var foe: Fob = game.fobs[1 - me]
+		if foe and foe.known:
+			Fob.icon(self, at(foe.p2()), 9.0, Match.COLORS[1 - me])
+			_center(at(foe.p2()) + Vector2(0, 23), "FOB deles", 12)
 	var s0 := at(player.p2())
 	var f0 := Vector2(0, -1).rotated(-player.yaw + (PI if _sg() < 0.0 else 0.0))
 	draw_circle(s0, 11.0, Color(0, 0, 0, 0.45))

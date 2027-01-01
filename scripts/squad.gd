@@ -12,7 +12,7 @@ var contacts := {}                ## inimigo -> {pos, t, err}
 var cells: Array = []             ## esquadrões, cada um com seu objetivo
 var tags := {}                   ## inimigo marcado -> até quando aparece no minimapa
 var pings := {}                  ## quem indicou (botão do meio) -> {pos, t}; só o esquadrão dele vê
-var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0, "avancando": 0, "segurando": 0, "recuando": 0, "manobras": 0, "manobras_fim": 0}
+var stats := {"flancos": 0, "supressao": 0, "angulos": 0, "laterais": 0, "contornos": 0, "lances": 0, "abrigados": 0, "desvios": 0, "desvios_fim": 0, "avancando": 0, "segurando": 0, "recuando": 0, "na_fob": 0, "pela_fob": 0, "manobras": 0, "manobras_fim": 0}
 var losses: Array = []            ## onde os nossos caíram por fogo adversário: {pos, from (de onde veio o disparo), t}
 var chief: Sequencia              ## comando do time na Dominação em sequência
 var _next := 0.0
@@ -57,6 +57,10 @@ class Cell:
 	var spot := Vector2.INF       ## onde fica essa bandeira, ou o lugar que lhe cabe na Posse
 	var role := 0                 ## Dominação em sequência: o que lhe cabe agora (Sequencia)
 	var was := 0                  ## ...e da última vez que isso foi decidido
+	var camp := -1                ## FOB que lhe cabe em vez da bandeira: o time dono dela; -1 = nenhuma
+	var want := Vector2.INF       ## o objetivo que teria sem as FOBs, para medir o desvio até elas
+	var raid_t := -99.0          ## desde quando vai à FOB deles
+	var raid_off := -99.0        ## até quando não volta a tentar
 	var flag := -1                ## bandeira que cuida; -1 = nenhuma
 	var focus := Vector2.INF      ## onde está o inimigo que o esquadrão combate
 	var focus_t := -99.0
@@ -583,7 +587,11 @@ func _plan() -> void:
 				q.fallen = u
 	if live.is_empty():
 		return
-	if game.mode == "sequencia":
+	if game.mode != "dominio":           # no Domínio, as FOBs concorrem com as bandeiras em _split
+		live = _camps(live)
+	if live.is_empty():
+		pass
+	elif game.mode == "sequencia":
 		if chief == null:
 			chief = Sequencia.new(self)
 		chief.split(live)
@@ -595,6 +603,13 @@ func _plan() -> void:
 		_split_zone(live)
 	else:
 		_split_hunt(live)
+	live = cells.filter(func(q: Cell) -> bool: return not q.bots.is_empty() and is_instance_valid(q.lead) and q.lead.alive)
+	for q: Cell in live:
+		if q.camp >= 0:
+			q.spot = game.nav.free_near(legal(game.fobs[q.camp].p2()))
+			stats["na_fob" if q.camp != id else "pela_fob"] += 1
+		elif q.flag >= 0:
+			q.want = q.spot
 	_maneuver(live)
 	var all := recent(18.0)
 	for q: Cell in live:
@@ -629,7 +644,81 @@ func _pals_due(q: Cell, b: Bot) -> bool:
 	return (b.p2().distance_to(game.base(id)) < World.ZONE_R or camp != null and b.p2().distance_to(camp.p2()) < 7.0) and b.supp < 0.1 \
 		and q.men.any(func(u: Variant) -> bool: return is_instance_valid(u) and u != b and game.respawn.get(u, INF) < 7.0)
 
-## Domínio: que bandeira cada esquadrão disputa. Dois só vão à mesma quando não sobra outra que valha.
+# ---------- FOB como objetivo ----------
+## Quanto vale ir destruir a FOB adversária, na mesma conta das bandeiras do Domínio (uma neutra ao lado vale 1,5).
+## Pesa quanto ela rende a eles, o que já foi destruído, quem a protege, a força do time e a distância. -INF: não se sabe onde está.
+const RAID := 0.5                ## base; com 0,7 os bots largavam demais o objetivo e perdiam mais (medido)
+const RAID_NEAR := 0.5           ## a FOB os deixa muito mais perto do objetivo do que o spawn deles
+const RAID_WAY := 1.5            ## peso do desvio do esquadrão, em meias larguras do mapa
+const RAID_THIN := 0.15          ## com dois esquadrões ou menos, mandar um é metade do time
+const RAID_USE := 0.6            ## cheia com 4 voltas nela em 90 s
+const RAID_DONE := 0.6           ## quase caindo: vale terminar
+const RAID_TIME := 75.0          ## s tentando sem acertar nada; depois, o mesmo tempo sem tentar
+const RAID_STAY := 0.45          ## quem já foi à FOB deles termina: meia destruição não serve para nada
+const STAY := 0.35               ## quem já defende a nossa não troca à toa
+func raid_worth(q: Cell) -> float:
+	var f: Fob = game.fobs[1 - id]
+	if f == null or not f.known or q.led_by_human() or game.holds(q.lead) or q.near < mini(2, q.men.size()) or game.left < 45.0:
+		return -INF
+	if q.camp != 1 - id:
+		q.raid_t = now()
+	elif now() - q.raid_t > RAID_TIME and now() - f.hit_t > 15.0:      # não passa: volta ao objetivo
+		q.raid_off = now() + RAID_TIME
+	if now() < q.raid_off:
+		return -INF
+	if not q.bots.any(func(b: Bot) -> bool: return b.can_raze()):
+		return -INF
+	var near := recent(15.0).filter(func(k: Dictionary) -> bool: return k.pos.distance_to(f.p2()) < 40.0).size()
+	var w := q.want if q.want != Vector2.INF else q.anchor
+	var half := game.world.half * 2.0
+	var near_by := clampf((game.base(1 - id).distance_to(w) - f.p2().distance_to(w)) / game.world.half, 0.0, 1.0)
+	var way := maxf(0.0, q.anchor.distance_to(f.p2()) + f.p2().distance_to(w) - q.anchor.distance_to(w)) / half
+	return RAID + RAID_NEAR * near_by - RAID_WAY * way - (RAID_THIN if cells.size() < 3 else 0.0) + RAID_USE * minf(f.use(now()) / 4.0, 1.0) + RAID_DONE * (1.0 - float(f.hp) / Fob.HITS) + 0.25 * clampf((alive().size() + 1.0) / (foe_up() + 1.0) - 1.0, -1.0, 1.0) \
+		- 0.1 * mini(near, 5) + (RAID_STAY if q.camp == 1 - id else 0.0)
+
+## Quanto vale ir defender a nossa: só enquanto atiram nela. Ficar de guarda por precaução custava partidas (medido).
+func guard_worth(q: Cell) -> float:
+	var f: Fob = game.fobs[id]
+	if f == null or q.led_by_human() or game.holds(q.lead):
+		return -INF
+	var near := recent(15.0).filter(func(k: Dictionary) -> bool: return k.pos.distance_to(f.p2()) < 45.0).size()
+	if now() - f.hit_t > 15.0:
+		return -INF
+	return 0.8 + 0.15 * mini(near, 3) + 0.4 * (1.0 - float(f.hp) / Fob.HITS) + 0.3 * minf(f.use(now()) / 4.0, 1.0) - q.anchor.distance_to(f.p2()) / (game.world.half * 2.0) + (STAY if q.camp == id else 0.0)
+
+## Fora do Domínio: no máximo um esquadrão em cada FOB, se vale mais do que o que ele faria, e sempre sobra um para o objetivo.
+## Devolve os que ficam com o objetivo do modo.
+func _camps(live: Array) -> Array:
+	var bar := 1.0                       # o que vale o objetivo do modo
+	if game.mode == "sequencia":
+		bar += 0.2                         # a frente se decide por número: um esquadrão a menos nela pesa mais (medido)
+		var dfd := game.front(1 - id)
+		if dfd == game.home(id) and game.flags[dfd].owner == id:      # a última zona: perdê-la é perder a partida
+			bar += 0.4
+		if game.front(id) == game.home(1 - id):
+			bar += 0.2
+	var was := {}
+	for q: Cell in live:
+		was[q] = [guard_worth(q), raid_worth(q)]
+		q.camp = -1
+	var rest := live.duplicate()
+	for k in 2:
+		if rest.size() < 2:
+			break
+		var top := bar
+		var pick: Cell = null
+		for q: Cell in rest:
+			if was[q][k] > top:
+				top = was[q][k]
+				pick = q
+		if pick:
+			pick.camp = id if k == 0 else 1 - id
+			pick.role = Sequencia.GUARDA if k == 0 else Sequencia.INVADE
+			pick.flag = 0
+			rest.erase(pick)
+	return rest
+
+## Domínio: que bandeira cada esquadrão disputa, ou se vai a uma FOB. Dois só vão à mesma quando não sobra outra que valha.
 func _split(live: Array) -> void:
 	var worth := []
 	for f: Dictionary in game.flags:
@@ -645,6 +734,8 @@ func _split(live: Array) -> void:
 			s = 1.25 + (0.25 if f.owner == -1 else 0.0) + 0.3 * maxf(0.0, mine) - 0.08 * near
 			s -= f.pos.distance_to(game.base(id)) / (game.world.half * 4.4)
 		worth.append(s)
+	const RAID_I := 100
+	const GUARD_I := 101
 	var taken := {}
 	var pairs := []
 	for q: Cell in live:
@@ -656,7 +747,9 @@ func _split(live: Array) -> void:
 					taken[i] = 1
 			continue
 		for i in game.flags.size():
-			pairs.append([worth[i] - q.anchor.distance_to(game.flags[i].pos) / (game.world.half * 2.0) + (0.35 if q.flag == i else 0.0), q, i])
+			pairs.append([worth[i] - q.anchor.distance_to(game.flags[i].pos) / (game.world.half * 2.0) + (0.35 if q.flag == i and q.camp < 0 else 0.0), q, i])
+		pairs.append([raid_worth(q), q, RAID_I])
+		pairs.append([guard_worth(q), q, GUARD_I])
 	for q: Cell in live:
 		if q.flag >= 0:
 			q.spot = game.flags[q.flag].pos
@@ -669,14 +762,20 @@ func _split(live: Array) -> void:
 			if v > top:
 				top = v
 				best = p
-		best[1].flag = best[2]
-		best[1].spot = game.flags[best[2]].pos
+		best[1].camp = -1 if best[2] < RAID_I else (1 - id if best[2] == RAID_I else id)
+		if best[1].camp >= 0:
+			best[1].flag = maxi(best[1].flag, 0)
+		else:
+			best[1].flag = best[2]
+			best[1].spot = game.flags[best[2]].pos
 		taken[best[2]] = taken.get(best[2], 0) + 1
 		done[best[1]] = true
 		pairs = pairs.filter(func(p: Array) -> bool: return p[1] != best[1])
 
-## Dono do que o esquadrão disputa: bandeira, zona ou maleta.
+## Dono do que o esquadrão disputa: FOB, bandeira, zona ou maleta.
 func _owner(q: Cell) -> int:
+	if q.camp >= 0:
+		return q.camp
 	if game.mode == "zona":
 		return game.zone_team()
 	return game.case_team() if game.maleta else game.flags[q.flag].owner
@@ -749,7 +848,7 @@ func _split_zone(live: Array) -> void:
 
 ## Zona única: o esquadrão que já está nela luta sem sair.
 func _keep_in(q: Cell, p: Vector2) -> Vector2:
-	if game.mode != "zona" or q.led_by_human() or not game.hot.has(0, q.anchor):
+	if game.mode != "zona" or q.camp >= 0 or q.led_by_human() or not game.hot.has(0, q.anchor):
 		return p
 	return game.hot.at[0] + (p - game.hot.at[0]).limit_length(game.hot.radius - 6.0)
 
@@ -808,7 +907,7 @@ func _advance(q: Cell, bots: Array) -> void:
 		return
 	if dom and q.lead.p2().distance_to(obj) < 12.0:
 		var here := bots.filter(func(b: Bot) -> bool: return b.p2().distance_to(obj) < game.world.flag_r + 13.0)
-		if game.flagged() and _owner(q) != id:
+		if game.flagged() and q.camp < 0 and _owner(q) != id:
 			for b: Bot in here:
 				b.keep = obj
 		_ring(here, obj, (game.base(1 - id) - obj).normalized(), maxf(5.0, game.world.flag_r * 0.6))
@@ -1305,13 +1404,13 @@ func _engage(q: Cell, bots: Array, c: Vector2, cs: Array) -> void:
 	var flank: Array = []
 	var hold: Array = []
 	# perto da bandeira, parte do esquadrão entra nela mesmo sob contato
-	if flag != Vector2.INF and n > 1 and not q.fallen and mid.distance_to(flag) < LEASH + 4.0:
+	if flag != Vector2.INF and q.camp < 0 and n > 1 and not q.fallen and mid.distance_to(flag) < LEASH + 4.0:
 		var need := maxi(1, roundi(n * (0.25 if _owner(q) == id else 0.5)))
 		var by_flag := bots.filter(func(b: Bot) -> bool: return b.cls != "sniper" and not b in q.flankers)
 		by_flag.sort_custom(func(a: Bot, b: Bot) -> bool: return a.p2().distance_to(flag) < b.p2().distance_to(flag))
 		for b: Bot in by_flag.slice(0, need):
 			bots.erase(b)
-			if game.flagged() and _owner(q) != id:
+			if game.flagged() and q.camp < 0 and _owner(q) != id:
 				b.keep = flag
 			var off := b.p2() - flag
 			if off.length() > game.world.flag_r - 1.0:

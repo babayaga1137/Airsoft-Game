@@ -4,8 +4,8 @@ extends RefCounted
 ## que o adversário pode tomar. As regras ficam em Match (front, _chain_flag); como cada esquadrão luta, em Squad.
 ## Só usa o que o time viu ou ouviu, mais a situação das zonas e quantos há de pé, que todos veem no placar.
 
-enum { NADA, ATACA, DEFENDE, REUNE }
-const ROLES := ["", "ataca", "defende", "reúne para atacar"]
+enum { NADA, ATACA, DEFENDE, REUNE, INVADE, GUARDA }
+const ROLES := ["", "ataca", "defende", "reúne para atacar", "vai à FOB deles", "defende a FOB"]
 const BASE := 0.8               ## parte do time no ataque sem nada que pese para um lado: dividir à toa perde partidas (medido)
 const AHEAD := 0.6               ## quanto a superioridade de gente puxa para o ataque
 const FOE := 0.15                ## por adversário conhecido perto da zona a defender

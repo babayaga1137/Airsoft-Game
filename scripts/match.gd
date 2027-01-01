@@ -22,6 +22,7 @@ signal bled(who: Node3D)                ## ninguém socorreu a tempo
 signal player_out(by: Node3D, dist: float, weapon: String)
 signal crate_called(who: Node3D, p: Vector3, t0: float)      ## caixa de suprimentos a caminho
 signal fob_placed(who: Node3D, p: Vector3, t0: float)       ## base avançada montada
+signal fob_known(t: int)                ## o adversário descobriu a FOB do time t
 signal fob_broken(t: int, by: Node3D)   ## FOB do time t destruída
 signal restocked(who: Node3D)           ## encheu a munição na caixa
 signal case_moved(kind: String, who: Node3D, p: Vector3)      ## maleta: "pega", "solta", "cai" ou "volta"
@@ -1014,6 +1015,9 @@ func fob_shot(f: Fob, by: Node3D, weapon: String) -> void:
 	if client or over or not is_instance_valid(by) or by.team == f.team or weapon == "granada" or fobs[f.team] != f:
 		return
 	f.hp -= 1
+	if clock - f.hit_t > 1.0:            # quem atira nela se denuncia
+		squads[f.team].report(by, by.p2(), 5.0)
+	f.hit_t = clock
 	if f.hp <= 0:
 		fob_broken.emit(f.team, by)
 		break_fob(f.team, by)
@@ -1071,9 +1075,29 @@ func _fobs(dt: float) -> void:
 	if client or over or not comes_back() or _fob_t > 0.0:
 		return
 	_fob_t = 1.0
+	for t in 2:
+		if fobs[t] and not fobs[t].known and (fobs[t].born.size() >= Fob.TELL or squads[1 - t].alive().any(func(u: Node3D) -> bool: return _sees_fob(u, fobs[t]))):
+			fob_known.emit(t)
+			tell_fob(t)
 	for t in 2:                          # com uma pessoa no time, é ela quem escolhe; só de bots, o time monta sozinho
 		if fob_wait(t) <= 0.0 and not peers.values().any(func(u: Variant) -> bool: return is_instance_valid(u) and u.team == t):
 			_fob_auto(t)
+
+func _sees_fob(u: Node3D, f: Fob) -> bool:
+	var to: Vector2 = f.p2() - u.p2()
+	if to.length() > Fob.SIGHT or absf(angle_difference(u.yaw, atan2(-to.x, -to.y))) > 1.0:
+		return false
+	var a: Vector3 = u.global_position + Vector3.UP * u.eye + u.side(u.eye)
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, f.heart(), 1))
+	return not h.is_empty() and h.collider == f.body and bbs.view(a, f.heart()) * world.clima.clear(to.length()) * veil(a, f.heart()) > 0.15
+
+## O adversário do time t descobriu a FOB dele. Roda igual em todas as máquinas.
+func tell_fob(t: int) -> void:
+	if fobs[t] == null or fobs[t].known:
+		return
+	fobs[t].known = true
+	if t != my_team():
+		feed.emit("FOB adversária localizada", my_team())
 
 ## Time só de bots: 30 m atrás da última zona tomada; sem zona, a caminho do centro. Mantém a que ainda está no alcance.
 func _fob_auto(t: int) -> void:
@@ -1130,6 +1154,8 @@ func _physics_process(dt: float) -> void:
 			if respawn[u] <= 0.0:
 				respawn.erase(u)
 				var p := fob_spawn(u.team) if to_fob(u) else safe_spawn(u.team)
+				if to_fob(u):
+					fobs[u.team].born.append(clock)
 				_change(u)
 				u.revive(p)
 				revived.emit(u, p)

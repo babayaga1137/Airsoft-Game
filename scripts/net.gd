@@ -12,7 +12,7 @@ signal crate_denied(why: String)          ## quem hospeda recusou a caixa de sup
 signal closed(why: String)
 signal pasted(text: String)              ## Ctrl+V na tela da sala
 
-const VERSION := 53
+const VERSION := 54
 const MAX_PEOPLE := 12
 const STANCES := ["em pé", "agachado", "deitado"]
 const PX := 54.0                         ## posição em 1/54 m (cabe até 606 m)
@@ -359,6 +359,9 @@ func _from_host(d: Dictionary) -> void:
 		"fob":
 			if game:
 				game.apply_fob(game.units[int(d.a)], _v3(d.p), float(d.c))
+		"fobv":
+			if game:
+				game.tell_fob(int(d.k))
 		"fobx":
 			if game:
 				game.break_fob(int(d.k), game.units[int(d.b)])
@@ -491,6 +494,7 @@ func attach(g: Match, bbs: BBManager) -> void:
 		g.case_moved.connect(func(k: String, u: Node3D, p: Vector3) -> void: _all({"t": "mala", "k": k, "a": u.id if u else -1, "p": _a3(p)}))
 		g.crate_called.connect(func(u: Node3D, p: Vector3, t: float) -> void: _all({"t": "caixa", "a": u.id, "p": _a3(p), "c": t}))
 		g.fob_placed.connect(func(u: Node3D, p: Vector3, t: float) -> void: _all({"t": "fob", "a": u.id, "p": _a3(p), "c": t}))
+		g.fob_known.connect(func(t: int) -> void: _all({"t": "fobv", "k": t}))
 		g.fob_broken.connect(func(t: int, by: Node3D) -> void: _all({"t": "fobx", "k": t, "b": by.id}))
 		g.uav_called.connect(func() -> void: _all({"t": "uav"}))
 		g.ended.connect(func(w: int, why: String) -> void: _all({"t": "end", "w": w, "why": why, "p": g.points}))

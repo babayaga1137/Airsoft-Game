@@ -296,12 +296,15 @@ A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um 
 - Vale para o jogador. Os bots têm tempos de reação e de mira próprios, que não mudaram. Os outros não veem o atraso no boneco.
 - Teste: `tests/peso.tscn`.
 
-## FOB, base avançada (revisão 83)
+## FOB, base avançada (revisões 83 e 85)
 - Montada pelo mapa (M), na hora, a até 100 m da última zona que o time tomou e ainda é dele. Sem nenhuma, ou nos modos sem zonas a tomar (Posse e Zona única), conta do próprio spawn. Não existe na Eliminação, em que ninguém volta.
 - Uma por time a cada 4 min, a primeira já no começo. Só há uma no campo: a nova substitui a anterior. Só no chão, a céu aberto e com passagem de um lado; se o ponto não serve, vai para o mais próximo, a até 14 m.
-- 100 tiros do adversário a destroem. Não contam granada, ricochete nem tiro do próprio time. Destruir não adianta a próxima. O dono é avisado do ataque; quem mira nela vê quanto resta. O adversário não a vê no mapa.
+- 100 tiros do adversário a destroem. Não contam granada, ricochete nem tiro do próprio time. Destruir não adianta a próxima. O dono é avisado do ataque; quem mira nela vê quanto resta.
+- O adversário só a vê no mapa depois de localizá-la: alguém do time a vê a até 90 m, ou três voltas nela a denunciam. Vale igual para pessoas e bots, e o time é avisado.
 - Eliminado, a pessoa escolhe base (B) ou FOB (F), e a escolha vale até ser mudada. O tempo de espera é o mesmo. Se ela cai durante a espera, volta na base.
 - Os bots sempre renascem nela. No time com uma pessoa, só pessoas a montam; time só de bots monta a sua. Sem contato por perto, até três bots que a vejam a menos de 70 m param a 38 m e atiram até ela cair; o Sniper não.
+- A FOB entra na escolha dos esquadrões de bots (`Squad.raid_worth`, `guard_worth`). No Domínio concorre com cada bandeira, e um segundo esquadrão só vai junto quando não há zona a tomar que valha mais; nos outros modos, com o objetivo do modo, no máximo um esquadrão por FOB e sempre sobra um no objetivo. Ir destruir a deles vale mais se ela está localizada, perto do caminho, sendo usada, danificada ou com o adversário em menor número; vale menos se está longe ou guardada. Quem passa 75 s sem acertar desiste por outros 75 s. Defender a própria só entra enquanto atiram nela: guarda por precaução custava partidas.
+- Medido, 8 x 8, 10 min, contra a IA da revisão 83, trocando de lado: a versão final fez 10 vitórias, 1 empate e 5 derrotas em 16. Com base 0,7 em vez de 0,5 eram 5, 1 e 10: os bots largavam o objetivo. Amostra pequena; não prova que joga melhor.
 - Na sala, quem hospeda decide; a posição e a destruição vão por aviso, e os tiros levados, no estado.
 - Vieram do pedido: 100 m, 4 min, 100 tiros, a escolha ao morrer e a preferência dos bots. O resto é arbitrado. Teste: `tests/fob.tscn`.
 

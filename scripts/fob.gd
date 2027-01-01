@@ -7,12 +7,17 @@ const EVERY := 240.0             ## s entre duas FOBs do mesmo time (pedido do L
 const RANGE := 100.0             ## m da última zona tomada (pedido do Lucas)
 const HITS := 100                ## tiros do adversário para destruí-la (pedido do Lucas)
 const SIZE := Vector3(2.0, 1.3, 1.4)      ## o que segura BB
+const SIGHT := 90.0              ## m: de mais longe ninguém a nota [arbitrado]
+const TELL := 3                  ## voltas nela até o adversário deduzir onde fica [arbitrado]
 const WARN := 12.0               ## s entre dois avisos de ataque [arbitrado]
 
 var team := 0
 var spot := Vector3.ZERO
 var hp := HITS
 var shut: Array[Vector2i] = []   ## pontos da malha dos bots que ela fechou
+var known := false               ## o adversário sabe onde ela fica
+var hit_t := -99.0               ## último tiro levado
+var born: Array = []             ## horas em que alguém voltou nela
 var said := HITS                 ## hp no último aviso de ataque
 var said_t := -99.0
 var body := StaticBody3D.new()
@@ -64,6 +69,10 @@ func _ready() -> void:
 
 func p2() -> Vector2:
 	return Vector2(spot.x, spot.z)
+
+## Quantos voltaram nela nos últimos 90 s: o quanto ela rende ao time.
+func use(clock: float) -> int:
+	return born.filter(func(t: float) -> bool: return clock - t < 90.0).size()
 
 ## Onde os adversários miram.
 func heart() -> Vector3:
