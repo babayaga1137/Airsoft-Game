@@ -6,6 +6,7 @@ signal play(cfg: Dictionary)
 signal back
 signal repeat                    ## a mesma partida de novo
 signal pick_changed(cls: String, team: int)   ## no saguão
+signal squad_changed(i: int)      ## no saguão, índice em Squad.NAMES
 signal cfg_changed(cfg: Dictionary)
 signal customize(cls: String)     ## abre a tela de peças (Armory)
 
@@ -39,6 +40,10 @@ var _code := Label.new()
 var _people := RichTextLabel.new()
 var _quiet := false
 var _count := {0: [], 1: []}
+var _crew := {}                  ## quem está na sala, para mostrar os esquadrões
+var _me := ""
+var _wait := false               ## há uma partida em andamento, sem esta pessoa
+var _squads: Array[Button] = []
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 28)
@@ -380,6 +385,31 @@ func _build_room() -> void:
 		b.focus_mode = FOCUS_NONE
 		b.pressed.connect(q[1])
 		h.add_child(b)
+	var e := HBoxContainer.new()
+	e.add_theme_constant_override("separation", 6)
+	_box.add_child(e)
+	var l := Label.new()
+	l.text = "Esquadrão"
+	e.add_child(l)
+	for i in Squad.NAMES.size():
+		var b := Button.new()
+		b.toggle_mode = true
+		b.focus_mode = FOCUS_NONE
+		b.custom_minimum_size.y = 40
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.tooltip_text = "Mesmo esquadrão: jogam juntos. Esquadrões diferentes: cada um conduz os seus bots."
+		for st in [["pressed", "17414d", "22c3e6"], ["hover_pressed", "1c4e5c", "22c3e6"]]:
+			var x := StyleBoxFlat.new()
+			x.bg_color = Color(st[1])
+			x.border_color = Color(st[2])
+			x.set_border_width_all(2)
+			x.set_corner_radius_all(4)
+			b.add_theme_stylebox_override(st[0], x)
+		b.pressed.connect(func() -> void:
+			_show_squads()               # só muda quando quem hospeda confirma
+			squad_changed.emit(i))
+		e.add_child(b)
+		_squads.append(b)
 	_people.bbcode_enabled = true
 	_people.fit_content = true
 	_people.scroll_active = false
@@ -424,17 +454,11 @@ func show_room(people: Dictionary, me: String, c: Dictionary, running: bool) -> 
 				_ctl[k].call(c[k])
 	_quiet = false
 	_count = {0: [], 1: []}
-	var s := "[table=2]"
-	for t in 2:
-		s += "[cell padding=0,2,30,2][color=#%s][b]Time %s[/b][/color][/cell]" % [Match.COLORS[t].to_html(false), Match.TEAMS[t]]
-	var col := ["", ""]
 	for p in people:
-		var q: Dictionary = people[p]
-		_count[int(q.team)].append(q.cls)
-		col[int(q.team)] += "%s (%s)%s\n" % [q.nick, Roster.CLASSES[q.cls].title, "  você" if p == me else ""]
-	for t in 2:
-		s += "[cell padding=0,2,30,2]%s[/cell]" % (col[t] if col[t] != "" else "só bots")
-	_people.text = s + "[/table]" + ("\n[color=#9aa7b2]Partida em andamento. Você entra na próxima.[/color]" if running and not host else "")
+		_count[int(people[p].team)].append(people[p].cls)
+	_crew = people
+	_me = me
+	_wait = running and not host
 	if people.has(me):
 		team = int(people[me].team)
 		if people[me].cls != cfg.cls or team != _man_team:
@@ -442,12 +466,57 @@ func show_room(people: Dictionary, me: String, c: Dictionary, running: bool) -> 
 			pick(people[me].cls)
 	_teams()
 
+## Quem está em cada esquadrão dos dois times, com os bots que o completam, e as vagas do time de quem joga aqui.
+func _show_squads() -> void:
+	if not room:
+		return
+	var head := ""
+	var body := ""
+	for t in 2:
+		head += "[cell expand=1 padding=0,2,14,2][color=#%s][b]Time %s[/b][/color][/cell]" % [Match.COLORS[t].to_html(false), Match.TEAMS[t]]
+		var side := []
+		for p in _crew:
+			var q: Dictionary = _crew[p]
+			if int(q.team) == t:
+				side.append({"peer": p, "cls": q.cls, "squad": int(q.get("squad", 0))})
+		for c in Roster.squad(mini(cfg.allies if t == 0 else cfg.foes, 12 - side.size()), _count[t]):
+			side.append({"peer": "", "cls": c})
+		var on := Squad.used(side)
+		var which := Squad.assign(side)
+		var s := ""
+		for k in on.size():
+			var bots := 0
+			s += "[color=#6fdc8c]%s[/color]\n" % Squad.NAMES[on[k]]
+			for i in side.size():
+				if which[i] != k:
+					continue
+				if side[i].peer == "":
+					bots += 1
+				else:
+					s += "  %s (%s)%s\n" % [_crew[side[i].peer].nick, Roster.CLASSES[side[i].cls].title, "  você" if side[i].peer == _me else ""]
+			if bots > 0:
+				s += "  [color=#9aa7b2]%d bot%s[/color]\n" % [bots, "s" if bots > 1 else ""]
+		body += "[cell expand=1 padding=0,2,14,2]%s[/cell]" % (s.strip_edges(false) if s != "" else "ninguém")
+	_people.text = "[table=2]" + head + body + "[/table]" + ("\n[color=#9aa7b2]Partida em andamento. Você entra na próxima.[/color]" if _wait else "")
+	if not _crew.has(_me):
+		return
+	var n := [0, 0, 0]
+	for p in _crew:
+		if int(_crew[p].team) == int(_crew[_me].team):
+			n[int(_crew[p].get("squad", 0))] += 1
+	for i in _squads.size():
+		var mine: bool = int(_crew[_me].get("squad", 0)) == i
+		_squads[i].text = "%s %d/%d" % [Squad.NAMES[i], n[i], Squad.SIZE]
+		_squads[i].set_pressed_no_signal(mine)
+		_squads[i].disabled = n[i] >= Squad.SIZE and not mine
+
 const AGAIN := "Mesmo mapa e mesmas regras. Os bots são sorteados de novo."
 const REAL := "\nCada bot tem a sua habilidade, de fraco a muito bom. Um ou dois por time são highlanders: gritam \"não pegou, hein!\" e só caem com 3 tiros em 2 s."
 
 func _teams() -> void:
 	_fill_teams()
 	_comp.text += REAL
+	_show_squads()
 
 func _fill_teams() -> void:
 	var f := func(a: Array) -> String:

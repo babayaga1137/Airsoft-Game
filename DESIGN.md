@@ -222,7 +222,7 @@ Ricochete não conta como hit. Fogo amigo é opcional.
 - Na sala, todos voltam ao saguão e quem hospeda vê o botão ao lado de "Começar". Vale a classe e o time que cada um tiver escolhido ali; as regras são as da última partida. "Começar" sorteia outro mapa.
 
 ## IA
-**Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e as pessoas da sala ficam juntas no Alfa. A divisão sai da lista de jogadores, então é igual em todas as máquinas.
+**Time (`squad.gd`)**: junta o que todos viram e ouviram e se divide em esquadrões fixos de 4 (Alfa, Bravo, Charlie). O último fica com o resto, e ninguém fica sozinho (5 = 3 + 2). As classes se misturam, e na sala cada pessoa escolhe o seu (abaixo). A divisão sai da lista de jogadores, então é igual em todas as máquinas.
 - Quem conduz: a pessoa do esquadrão, se está de pé; senão, um bot. O esquadrão de uma pessoa vai aonde ela vai; o de bots escolhe um ponto, de preferência sem outro esquadrão do time.
 - Em marcha: dois aos lados, a uns 4 m, e um na retaguarda; em rua estreita, em fila por onde passou quem conduz. Cada um olha para um lado. Bot que conduz anda ou espera quando alguém fica para trás.
 - Parado: fecham um círculo de 4 a 5 m, cada um com um setor, e usam o abrigo mais próximo.
@@ -295,6 +295,13 @@ A arma segue o olhar por uma mola amortecida: fica para trás no giro, passa um 
 - Com luneta o mouse já gira menos (dividido pelo aumento), e o atraso diminui junto.
 - Vale para o jogador. Os bots têm tempos de reação e de mira próprios, que não mudaram. Os outros não veem o atraso no boneco.
 - Teste: `tests/peso.tscn`.
+
+## Escolher o esquadrão na sala (revisão 85)
+- No saguão, cada pessoa escolhe Alfa, Bravo ou Charlie: no mesmo, jogam juntas; em esquadrões diferentes, cada uma conduz os seus bots. A lista mostra quem está em cada um e quantos bots o completam.
+- Até 4 pessoas por esquadrão. Quem entra vai para o Alfa; cheio, para o seguinte. Ao trocar de time, fica no de mesmo nome, se há vaga.
+- A escolha das pessoas vem antes da divisão em 4: dois separados sem bots ficam um em cada; três separados com 5 bots, 3 + 3 + 2. Só existem os esquadrões usados.
+- Muda no saguão, não no meio da partida, e continua valendo nas seguintes.
+- Na rede: `squad` em cada pessoa e no plano da partida; quem hospeda confere a vaga. Teste: `tests/escolha.tscn`.
 
 ## FOB, base avançada (revisão 83)
 - Montada pelo mapa (M), na hora, a até 100 m da última zona que o time tomou e ainda é dele. Sem nenhuma, ou nos modos sem zonas a tomar (Posse e Zona única), conta do próprio spawn. Não existe na Eliminação, em que ninguém volta.

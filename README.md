@@ -18,6 +18,7 @@ Quando a partida acaba, "Repetir a partida" começa outra no mesmo mapa e com as
 ## Jogar com amigos
 Na versão de navegador: menu > Jogar com amigos > Criar sala, e passe o código de 5 letras.
 Todos abrem o mesmo endereço (servidor próprio, abaixo) ou o mesmo arquivo `servidor/AirsoftSim.html`, no Firefox ou no Chrome. Quem cria deve manter a janela visível.
+No saguão, cada um escolhe o esquadrão (Alfa, Bravo ou Charlie, até 4 pessoas): o mesmo para jogar junto, outro para ir separado. Os bots completam as vagas.
 Se a conexão falhar, uma faixa no alto mostra a etapa e o botão "Copiar detalhes".
 O microfone é opcional: sem ele, a pessoa joga e ouve os outros. Com ele, fica aberto no saguão e na partida. Na partida, a voz perde volume com a distância e some a 45 m, para os dois times.
 
@@ -109,6 +110,7 @@ Para calibrar com a sua réplica: Laboratório > Modo avançado > Calibração. 
 - Dominação em sequência: `world.gd` (`chain`, `set_chain`), `match.gd` (`front`, `_chain`) e `sequencia.gd` (quantos esquadrões atacam e defendem). Teste, com a sala: `godot --headless --path . --fixed-fps 60 tests/sequencia.tscn` (`SEQ_PARTE=mapas`, `regras`, `ia` ou `sala` roda só uma parte; `SEQ_IMG=mata`, com xvfb, para imagens)
 - Zona única: `hot.gd` (`single`), `match.gd` (`_zone`) e `squad.gd` (`_split_zone`). Teste: `godot --headless --path . --fixed-fps 60 tests/zona.tscn`; a parte da sala, com `ZONA_PARTE=3` e sem `--fixed-fps` (`ZONA_IMG=1`, com xvfb, para imagens)
 - Esquadrões: `squad.gd` (divisão, ordens) e `bot.gd` (formação). Teste: `godot --headless --path . --fixed-fps 60 tests/ze.tscn`
+- Escolher o esquadrão na sala: `net.gd` (`choose_squad`), `setup.gd` (`_show_squads`) e `squad.gd` (`used`, `assign`). Teste: `godot --headless --path . --fixed-fps 60 tests/escolha.tscn`
 - Abrigos e avanço por lances: `nav.gd` (`TIERS`, quinas), `bot.gd` (`_seek`, `bound`), `squad.gd` (`_hop`, `_study`). Teste: `godot --headless --path . --fixed-fps 60 tests/zi.tscn`
 - Avançar, segurar ou recuar em esquadrão: `squad.gd` (`_judge`, `_odds`, `_hold`, `_fallback`). Teste: `godot --headless --path . --fixed-fps 60 tests/julga.tscn`
 - Esquadrão aberto e manobra entre esquadrões: `squad.gd` (`_maneuver`, `_side_of`, `GAP`) e `bot.gd` (`_seek`). Teste: `godot --headless --path . --fixed-fps 60 tests/manobra.tscn`

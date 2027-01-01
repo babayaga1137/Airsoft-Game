@@ -587,6 +587,9 @@ func _wire_room() -> void:
 		if not net.choose(c, t):
 			setup.pick(setup.cfg.cls)
 			setup._comp.text = "Já há um Support nesse time.")
+	setup.squad_changed.connect(func(i: int) -> void:
+		if not net.choose_squad(i):
+			setup._comp.text = Net.FULL)
 	setup.cfg_changed.connect(net.set_cfg)
 	net.lobby_changed.connect(func() -> void:
 		if game:

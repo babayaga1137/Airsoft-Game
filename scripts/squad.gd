@@ -138,24 +138,66 @@ static func sizes(n: int) -> Array:
 		o[-1] = 2
 	return o
 
-## Esquadrão de cada membro do time, na ordem do plano: [{cls, peer}] -> [índice]. Pessoas juntas; classes misturadas.
-## Depende só do plano, então é igual em todas as máquinas da sala.
-static func assign(plan: Array) -> Array:
-	var room := sizes(plan.size())
-	var has := room.map(func(_n: int) -> Dictionary: return {})
+## Esquadrão (em NAMES) que cabe a cada pessoa do plano, na ordem dele; -1 para bots. Vale o que ela escolheu (squad);
+## sem escolha, ou com ele cheio, o primeiro com vaga.
+static func wishes(plan: Array) -> Array:
+	var n := [0, 0, 0]
 	var o := []
 	for d: Dictionary in plan:
+		var w := -1
+		if d.peer != "":
+			w = clampi(int(d.get("squad", 0)), 0, NAMES.size() - 1)
+			if n[w] >= SIZE:
+				w = n.find(n.min()) if n[0] >= SIZE and n[1] >= SIZE else (0 if n[0] < SIZE else 1)
+			n[w] += 1
+		o.append(w)
+	return o
+
+## Esquadrões que o time usa (em NAMES): os das pessoas e quantos mais os bots precisarem.
+static func used(plan: Array) -> Array:
+	var w := wishes(plan)
+	var o := range(NAMES.size()).filter(func(i: int) -> bool: return i in w)
+	for i in NAMES.size():
+		if o.size() < ceili(plan.size() / float(SIZE)) and not i in o:
+			o.append(i)
+	o.sort()
+	return o
+
+## Esquadrão de cada membro do time, na ordem do plano: [{cls, peer, squad}] -> [posição em used()].
+## Pessoas onde escolheram; bots completam, com as classes misturadas. Depende só do plano, então é igual em todas as máquinas da sala.
+static func assign(plan: Array) -> Array:
+	var on := used(plan)
+	var w := wishes(plan)
+	var own := on.map(func(i: int) -> int: return w.count(i))
+	var room := sizes(plan.size())
+	if on.size() > room.size():           # mais esquadrões que o necessário: bots divididos por igual
+		room = range(on.size()).map(func(i: int) -> int: return (plan.size() + on.size() - 1 - i) / on.size())
+	for i in on.size():                   # as pessoas cabem onde escolheram; a vaga sai de onde mais sobra
+		while room[i] < own[i]:
+			var most := 0
+			for j in on.size():
+				if room[j] - own[j] > room[most] - own[most]:
+					most = j
+			room[most] -= 1
+			room[i] += 1
+	var has := room.map(func(_n: int) -> Dictionary: return {})
+	for k in plan.size():
+		if w[k] >= 0:
+			var i := on.find(w[k])
+			room[i] -= 1
+			has[i][plan[k].cls] = has[i].get(plan[k].cls, 0) + 1
+	var o := []
+	for k in plan.size():
+		if w[k] >= 0:
+			o.append(on.find(w[k]))
+			continue
+		var c: String = plan[k].cls
 		var pick := -1
 		for i in room.size():
-			if room[i] <= 0:
-				continue
-			if d.peer != "":
-				pick = i
-				break
-			if pick < 0 or has[i].get(d.cls, 0) < has[pick].get(d.cls, 0):
+			if room[i] > 0 and (pick < 0 or has[i].get(c, 0) < has[pick].get(c, 0)):
 				pick = i
 		room[pick] -= 1
-		has[pick][d.cls] = has[pick].get(d.cls, 0) + 1
+		has[pick][c] = has[pick].get(c, 0) + 1
 		o.append(pick)
 	return o
 
