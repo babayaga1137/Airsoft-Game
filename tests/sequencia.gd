@@ -141,10 +141,11 @@ func rules():
 	for i in 3: stand(b[i], f[3].pos)
 	run(g, 5)
 	ok(g.front(1) == 2 and g.front(0) == 2, "os dois times disputam C")
-	stand(a[0], f[2].pos); stand(b[0], f[2].pos); stand(a[1], f[1].pos); stand(a[2], f[1].pos); run(g, 20)
-	ok(f[2].prog == 0.0, "números iguais dentro da zona: nada muda")
-	stand(a[1], f[2].pos); run(g, 14.5)
-	ok(f[2].owner == 0, "com um a mais, o Azul toma C mesmo com adversário dentro")
+	stand(a[0], f[2].pos); stand(b[0], f[2].pos); stand(a[1], f[1].pos); stand(a[2], f[1].pos); run(g, 5)
+	stand(a[1], f[2].pos); run(g, 15)
+	ok(f[2].prog == 0.0, "um adversário dentro da zona já impede a captura, mesmo em minoria")
+	stand(b[0], g.base(1)); run(g, 7.5)
+	ok(f[2].owner == 0, "sem ele, dois do Azul tomam C em 7 s")
 	for i in 3: stand(a[i], f[3].pos); stand(b[i], g.base(1))
 	stand(b[3], f[2].pos); stand(a[3], f[1].pos)
 	run(g, 5)
@@ -206,8 +207,10 @@ func orders():
 		var k = n / 4
 		var s = g.squads[1]
 		own(g, 3); known(g, 1, Vector2.ZERO, 0)
+		ok(decide(g, 1) == 2, "%d x %d, ninguém visto perto de C: 2 de %d esquadrões atacam" % [n, n, k])
+		known(g, 1, g.flags[2].pos, 2)
 		var even = decide(g, 1)
-		ok(even == (1 if k == 2 else 2), "%d x %d, equilibrado: %d de %d esquadrões atacam, os outros defendem" % [n, n, even, k])
+		ok(even == k - 1, "  dois vistos perto de C: %d atacam, os outros defendem" % even)
 		ok(s.cells.all(func(q): return q.flag == (1 if q.role == Sequencia.ATACA else 2)), "  quem ataca vai para B; quem defende, para C")
 		crowd(g, 0, n / 3)
 		ok(decide(g, 1) == k, "  adversário com um terço de pé: todos atacam")
@@ -217,7 +220,7 @@ func orders():
 		var late = decide(g, 1)
 		own(g, 2)
 		var behind = decide(g, 1)
-		ok(late < even and behind > even, "  último minuto: com mais zonas, %d atacam; com menos, %d" % [late, behind])
+		ok(late < 2 and behind == k, "  último minuto: com mais zonas, %d atacam; com menos, %d" % [late, behind])
 		g.left = 600.0
 		for i in 5: g.flags[i].owner = -1; g.flags[i].prog = 0.0
 		s.chief = null; s._plan()

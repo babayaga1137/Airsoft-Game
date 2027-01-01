@@ -6,14 +6,17 @@ extends RefCounted
 
 enum { NADA, ATACA, DEFENDE, REUNE }
 const ROLES := ["", "ataca", "defende", "reúne para atacar"]
+const BASE := 0.8               ## parte do time no ataque sem nada que pese para um lado: dividir à toa perde partidas (medido)
 const AHEAD := 0.6               ## quanto a superioridade de gente puxa para o ataque
-const FOE := 0.1                 ## por adversário conhecido perto da zona a defender
+const FOE := 0.15                ## por adversário conhecido perto da zona a defender
 const PUSHED := 0.3              ## a zona a defender está sendo tomada
 const HOME := 0.15               ## é a última que nos resta: perdê-la é perder a partida
 const KILL := 0.2                ## a zona a atacar é a última deles
+const RACE := 0.4                ## chegamos antes à zona deles do que eles à nossa: neutralizá-la já impede que tomem a nossa (Match._chain)
+const RUN := 2.5                 ## m/s: passo suposto para essa conta
 const HASTE := 0.45              ## nos últimos CLOCK s: quem está à frente defende, quem está atrás ataca
 const CLOCK := 150.0
-const SWAP := 0.65               ## só troca um esquadrão de função se a conta passa disto, em esquadrões: evita vaivém
+const SWAP := 0.55               ## só troca um esquadrão de função se a conta passa disto, em esquadrões: evita vaivém
 const NEAR := 45.0               ## m: adversário perto de uma zona
 const READY := 0.6               ## o ataque sai com esta parte da sua gente de pé e junta...
 const WAIT := 20.0               ## ...ou depois de esperar isto, s
@@ -22,7 +25,7 @@ const PACE := 55.0               ## m: um esquadrão espera pelo outro antes de 
 
 var squad: Squad
 var game: Match
-var share := 0.5                 ## parte do time que deve atacar, de 0 a 1
+var share := BASE                ## parte do time que deve atacar, de 0 a 1
 var count := -1                  ## esquadrões no ataque
 var go := true                   ## o ataque já saiu
 var go_t := 0.0
@@ -42,17 +45,36 @@ func weigh(atk: int, dfd: int) -> float:
 	var them := squad.foe_up()
 	var sg := 1.0 if squad.id == 0 else -1.0
 	var d: Dictionary = game.flags[dfd]
-	var v := 0.5 + AHEAD * clampf((us + 1.0) / (them + 1.0) - 1.0, -0.7, 1.0)
-	v -= FOE * mini(_foes(d.pos), 4)
+	var v := BASE + AHEAD * clampf((us + 1.0) / (them + 1.0) - 1.0, -0.7, 1.0)
+	v -= FOE * mini(_foes(d.pos), 5)
 	if d.prog * sg < 0.97:
 		v -= PUSHED
 	if dfd == game.home(squad.id):
 		v -= HOME
 	if atk == game.home(1 - squad.id):
 		v += KILL
+	if _first(atk, dfd):
+		v += RACE
 	if game.left < CLOCK and game.points[0] != game.points[1]:
 		v += HASTE * (-1.0 if game.points[squad.id] > game.points[1 - squad.id] else 1.0)
 	return clampf(v, 0.0, 1.0)
+
+## Neutralizamos a zona deles antes de eles neutralizarem a nossa? Distância de quem está mais perto e o que já foi feito em cada uma.
+func _first(atk: int, dfd: int) -> bool:
+	var sg := 1.0 if squad.id == 0 else -1.0
+	var a: Dictionary = game.flags[atk]
+	var d: Dictionary = game.flags[dfd]
+	var us := INF
+	for q: Squad.Cell in squad.cells:
+		if is_instance_valid(q.lead) and q.lead.alive and q.near > 1:
+			us = minf(us, maxf(0.0, q.anchor.distance_to(a.pos) - Match.FLAG_R) / RUN)
+	var them := INF
+	for k: Dictionary in squad.recent(15.0):
+		them = minf(them, maxf(0.0, k.pos.distance_to(d.pos) - Match.FLAG_R) / RUN)
+	if them == INF or us == INF:
+		return false
+	var one := Match.CHAIN_TIME / 3.0
+	return us + maxf(0.0, -a.prog * sg) * one < them + maxf(0.0, d.prog * sg) * one
 
 func split(live: Array) -> void:
 	var id := squad.id
@@ -68,11 +90,10 @@ func split(live: Array) -> void:
 		q.flag = -1
 	if game.flags[dfd].owner != id:      # nada nosso pode ser tomado agora: todos à frente
 		count = -1
-		share = 0.5
 		_open(live, atk)
 		return
 	var v := weigh(atk, dfd)
-	share = lerpf(share, v, 0.5)
+	share = lerpf(share, v, 0.5) if count >= 0 else v
 	var n := live.size()
 	if count < 0 or absf(share * n - count) > SWAP:
 		count = roundi(share * n)

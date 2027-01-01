@@ -88,7 +88,7 @@ const BIP := 3.0                 ## s entre os bips da maleta
 const GRAB_R := 1.5              ## m: quem passa a essa distância pega a maleta do chão
 const CASE_BACK := 45.0          ## s esquecida no chão até voltar ao centro
 const RATE := 0.5                ## pontos por segundo, por bandeira
-const CHAIN_TIME := 14.0         ## Dominação em sequência: s para uma pessoa a mais levar uma zona de neutra a sua; com três ou mais, um terço
+const CHAIN_TIME := 14.0         ## Dominação em sequência: s para uma pessoa levar uma zona de neutra a sua; com três ou mais, um terço
 const CHAIN_BACK := 40.0         ## s para se desfazer sozinha uma captura incompleta
 const ZONE_TIME := 3.0          ## tempo para sair do spawn adversário, s
 const WIND_TIME := 300.0         ## o vento muda a cada 5 min
@@ -1034,7 +1034,7 @@ func front(t: int) -> int:
 	return -1
 
 ## Uma zona por vez para cada time. Tomar a do adversário passa por neutralizá-la; enquanto está neutra, ele também precisa dela
-## para voltar a avançar. Vale quem tem mais gente dentro; a diferença dá a velocidade. Sem ninguém disputando, o que foi feito pela metade se desfaz aos poucos.
+## para voltar a avançar. Com gente dos dois times dentro, nada muda. Sem ninguém disputando, o que foi feito pela metade se desfaz aos poucos.
 func _chain(dt: float) -> void:
 	for i in flags.size():
 		var f: Dictionary = flags[i]
@@ -1042,13 +1042,12 @@ func _chain(dt: float) -> void:
 		for u in units:
 			if u.alive and u.p2().distance_to(f.pos) < FLAG_R:
 				n[u.team] += 1
-		var more: int = absi(n[0] - n[1])
-		if more == 0 and n[0] > 0:       # números iguais: nada muda
+		if n[0] > 0 and n[1] > 0:        # um defensor dentro segura a zona, como no Domínio
 			continue
 		var o: int = f.owner
-		var t := 0 if n[0] > n[1] else 1
-		if more > 0 and (o == t or front(t) == i):
-			f.prog = clampf(f.prog + dt * mini(more, 3) / CHAIN_TIME * (1.0 if t == 0 else -1.0), -1.0, 1.0)
+		var t := 0 if n[0] > 0 else 1
+		if n[t] > 0 and (o == t or front(t) == i):
+			f.prog = clampf(f.prog + dt * mini(n[t], 3) / CHAIN_TIME * (1.0 if t == 0 else -1.0), -1.0, 1.0)
 		else:
 			f.prog = move_toward(f.prog, [0.0, 1.0, -1.0][o + 1], dt / CHAIN_BACK)
 		if f.prog >= 1.0:
